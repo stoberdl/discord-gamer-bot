@@ -10,25 +10,32 @@ import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class MessageListener extends ListenerAdapter {
+  private static final Logger logger = LoggerFactory.getLogger(MessageListener.class);
 
-  private static final Pattern R_PATTERN = Pattern.compile("^[rR](?:\\s+(in|at)\\s+(.+))?$");
+  private static final Pattern R_PATTERN =
+      Pattern.compile("^[rR](?:\\s+(in|at)\\s+([\\w:.,\\s]{1,50}))?$");
+  private static final int MAX_MESSAGE_LENGTH = 100;
 
   @Override
   public void onMessageReceived(MessageReceivedEvent event) {
-    if (event.getAuthor().isBot()) {
-      return;
-    }
-    if (!event.isFromGuild()) {
+    if (event.getAuthor().isBot() || !event.isFromGuild()) {
       return;
     }
 
     String messageContent = event.getMessage().getContentRaw().trim();
-    Matcher matcher = R_PATTERN.matcher(messageContent);
 
+    if (messageContent.length() > MAX_MESSAGE_LENGTH) {
+      return;
+    }
+
+    Matcher matcher = R_PATTERN.matcher(messageContent);
     if (matcher.matches()) {
-      String timeType = matcher.group(1);      String timeValue = matcher.group(2);
+      String timeType = matcher.group(1);
+      String timeValue = matcher.group(2);
       handleRMessage(event, timeType, timeValue);
     }
   }
@@ -36,8 +43,12 @@ public class MessageListener extends ListenerAdapter {
   private void handleRMessage(MessageReceivedEvent event, String timeType, String timeValue) {
     String guildId = event.getGuild().getId();
     Member initiator = event.getMember();
-    String userId = initiator.getId();
+    if (initiator == null) {
+      logger.warn("Initiator member is null for guild: {}", guildId);
+      return;
+    }
 
+    String userId = initiator.getId();
     String existingCheckId = ReadyCheckManager.findActiveReadyCheckForUser(guildId, userId);
 
     if (existingCheckId != null) {
@@ -49,10 +60,10 @@ public class MessageListener extends ListenerAdapter {
         ReadyCheckManager.getSavedReadyChecks(guildId);
 
     if (savedChecks.isEmpty()) {
-      return;    }
+      return;
+    }
 
     ReadyCheckManager.SavedReadyCheck lastSavedCheck = savedChecks.getLast();
-
     startReadyCheckFromSaved(event, lastSavedCheck, initiator, timeType, timeValue);
   }
 
@@ -63,14 +74,13 @@ public class MessageListener extends ListenerAdapter {
       String timeValue,
       MessageReceivedEvent event) {
     try {
+      ReadyCheckManager.unmarkUserPassed(readyCheckId, userId);
+
       if (timeType == null) {
-        ReadyCheckManager.unmarkUserPassed(readyCheckId, userId);
         ReadyCheckManager.markUserReady(readyCheckId, userId);
       } else if ("in".equals(timeType) && timeValue != null) {
-        ReadyCheckManager.unmarkUserPassed(readyCheckId, userId);
         ReadyCheckManager.scheduleReadyAt(readyCheckId, timeValue.trim(), userId, event.getJDA());
       } else if ("at".equals(timeType) && timeValue != null) {
-        ReadyCheckManager.unmarkUserPassed(readyCheckId, userId);
         ReadyCheckManager.scheduleReadyAtSmart(
             readyCheckId, timeValue.trim(), userId, event.getJDA());
       }
@@ -81,6 +91,8 @@ public class MessageListener extends ListenerAdapter {
         ReadyCheckManager.notifyAllReady(readyCheckId, event.getJDA());
       }
     } catch (Exception e) {
+      logger.debug(
+          "[text kept private]", timeValue, userId, e.getMessage());
     }
   }
 
@@ -107,22 +119,19 @@ public class MessageListener extends ListenerAdapter {
         getValidMembersFromIds(event, savedCheck.getUserIds(), initiator.getId());
 
     if (targetMembers.isEmpty()) {
-      return;    }
+      return;
+    }
 
     String readyCheckId =
         ReadyCheckManager.createUserReadyCheck(
             event.getGuild().getId(), event.getChannel().getId(), initiator.getId(), targetMembers);
 
     ReadyCheckManager.setMentionPreference(readyCheckId, false);
-
     handleInitiatorReadyStatus(readyCheckId, initiator.getId(), timeType, timeValue, event);
 
-    createReadyCheckResponseForMessage(
-        event,
-        readyCheckId,
-        targetMembers,
-        initiator,
-        "**" + initiator.getEffectiveName() + "** started a ready check for specific users");
+    String description =
+        "**" + initiator.getEffectiveName() + "** started a ready check for specific users";
+    createReadyCheckResponseForMessage(event, readyCheckId, targetMembers, initiator, description);
   }
 
   private void handleRoleBasedSavedCheck(
@@ -133,7 +142,8 @@ public class MessageListener extends ListenerAdapter {
       String timeValue) {
     Role targetRole = event.getGuild().getRoleById(savedCheck.getRoleId());
     if (targetRole == null) {
-      return;    }
+      return;
+    }
 
     List<Member> targetMembers =
         event.getGuild().getMembersWithRoles(targetRole).stream()
@@ -141,7 +151,8 @@ public class MessageListener extends ListenerAdapter {
             .collect(Collectors.toList());
 
     if (targetMembers.isEmpty()) {
-      return;    }
+      return;
+    }
 
     String readyCheckId =
         ReadyCheckManager.createReadyCheck(
@@ -152,18 +163,14 @@ public class MessageListener extends ListenerAdapter {
             targetMembers);
 
     ReadyCheckManager.setMentionPreference(readyCheckId, false);
-
     handleInitiatorReadyStatus(readyCheckId, initiator.getId(), timeType, timeValue, event);
 
-    createReadyCheckResponseForMessage(
-        event,
-        readyCheckId,
-        targetMembers,
-        initiator,
+    String description =
         "**"
             + initiator.getEffectiveName()
             + "** started a ready check for "
-            + targetRole.getAsMention());
+            + targetRole.getAsMention();
+    createReadyCheckResponseForMessage(event, readyCheckId, targetMembers, initiator, description);
   }
 
   private void handleInitiatorReadyStatus(
@@ -182,6 +189,8 @@ public class MessageListener extends ListenerAdapter {
             readyCheckId, timeValue.trim(), userId, event.getJDA());
       }
     } catch (Exception e) {
+      logger.debug(
+          "[text kept private]", e.getMessage());
       ReadyCheckManager.markUserReady(readyCheckId, userId);
     }
   }
