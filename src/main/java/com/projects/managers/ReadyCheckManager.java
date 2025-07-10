@@ -74,50 +74,6 @@ public class ReadyCheckManager {
     }
   }
 
-  
-  private static boolean checkAndReadyUsersInVoice(ReadyCheck readyCheck) {
-    Guild guild = globalJDA.getGuildById(readyCheck.getGuildId());
-    if (guild == null) return false;
-
-    boolean anyChanges = false;
-    Set<String> allUsers = new HashSet<>(readyCheck.getTargetUsers());
-    allUsers.add(readyCheck.getInitiatorId());
-
-    for (String userId : allUsers) {
-      if (readyCheck.getReadyUsers().contains(userId)
-          || readyCheck.getPassedUsers().contains(userId)) {
-        continue;
-      }
-
-      Member member = guild.getMemberById(userId);
-      if (member == null) continue;
-
-      if (member.getVoiceState() != null && member.getVoiceState().inAudioChannel()) {
-        if (member.getVoiceState().isDeafened()) {
-          continue;        }
-
-        readyCheck.getReadyUsers().add(userId);
-
-        ScheduledUser scheduledUser = readyCheck.getScheduledUsers().remove(userId);
-        if (scheduledUser != null) {
-          scheduledUser.cancel();
-        }
-
-        ScheduledFuture<?> existingUntil = readyCheck.getScheduledUntilFutures().remove(userId);
-        if (existingUntil != null && !existingUntil.isDone()) {
-          existingUntil.cancel(false);
-        }
-
-        readyCheck.getUserTimers().remove(userId);
-        readyCheck.getUserUntilTimes().remove(userId);
-
-        anyChanges = true;
-      }
-    }
-
-    return anyChanges;
-  }
-
   public static void setJDA(JDA jda) {
     globalJDA = jda;
   }
@@ -253,7 +209,8 @@ public class ReadyCheckManager {
 
     if (input.matches("\\d+")) {
       long minutes = Long.parseLong(input);
-      if (minutes >= 1 && minutes <= 1440) {        return minutes;
+      if (minutes >= 1 && minutes <= 1440) {
+        return minutes;
       } else {
         throw new IllegalArgumentException("Minutes must be between 1 and 1440");
       }
@@ -268,7 +225,6 @@ public class ReadyCheckManager {
     return parseAsTime(timeInput.trim().toLowerCase());
   }
 
-  
   private static long parseAsTime(String input) {
     LocalTime now = LocalTime.now();
     LocalTime targetTime;
@@ -279,8 +235,7 @@ public class ReadyCheckManager {
       }
       else if (input.contains(":") && is24HourFormat(input)) {
         targetTime = parse24HourFormat(input);
-      }
-      else {
+      } else {
         targetTime = parseWithSmartDetection(input, now);
       }
 
@@ -369,26 +324,31 @@ public class ReadyCheckManager {
 
     if (currentHour >= 22 || currentHour <= 5) {
       return amTime.isAfter(now) ? amTime : pmTime;
-    } else if (currentHour <= 11) {
-      return amTime.isAfter(now) ? amTime : pmTime;
-    } else {
-      return pmTime.isAfter(now) ? pmTime : amTime.plusHours(24);
     }
+
+    if (currentHour <= 11) {
+      return amTime.isAfter(now) ? amTime : pmTime;
+    }
+
+    if (pmTime.isAfter(now)) {
+      return pmTime;
+    }
+
+    return amTime.plusHours(24);
   }
 
   private static long calculateMinutesUntil(LocalTime now, LocalTime targetTime) {
-    Duration duration = Duration.between(now, targetTime);
+    LocalDateTime nowDateTime = LocalDateTime.of(LocalDate.now(), now);
+    LocalDateTime targetDateTime;
 
-    long totalSeconds = duration.getSeconds();
-    long minutesUntil = (totalSeconds + 59) / 60;
-
-    if (minutesUntil <= 0) {
-      duration = Duration.between(now, targetTime.plusHours(24));
-      totalSeconds = duration.getSeconds();
-      minutesUntil = (totalSeconds + 59) / 60;
+    if (targetTime.isAfter(now)) {
+      targetDateTime = LocalDateTime.of(LocalDate.now(), targetTime);
+    } else {
+      targetDateTime = LocalDateTime.of(LocalDate.now().plusDays(1), targetTime);
     }
 
-    return minutesUntil;
+    Duration duration = Duration.between(nowDateTime, targetDateTime);
+    return Math.max(1, duration.toMinutes());
   }
 
   private static void cancelExistingScheduledUser(ReadyCheck readyCheck, String userId) {
@@ -443,6 +403,7 @@ public class ReadyCheckManager {
     }
 
     long minutesUntilReady = parseTimeInputAsTime(timeInput);
+
     if (minutesUntilReady <= 0) {
       throw new IllegalArgumentException("Time must be in the future");
     }
@@ -455,6 +416,7 @@ public class ReadyCheckManager {
     long currentTimeMs = System.currentTimeMillis();
     long targetTimeMs = currentTimeMs + (minutesUntilReady * 60 * 1000);
     targetTimeMs = (targetTimeMs / 60000) * 60000;
+
     ScheduledFuture<?> reminderFuture =
         scheduler.schedule(
             () -> sendReadyReminder(readyCheckId, userId, jda),
@@ -569,9 +531,9 @@ public class ReadyCheckManager {
       return false;
     }
 
-    readyCheck.getUserTimers().remove(userId);
-    readyCheck.getScheduledUsers().remove(userId);
+    cancelExistingScheduledUser(readyCheck, userId);
 
+    readyCheck.getUserTimers().remove(userId);
     readyCheck.getReadyUsers().add(userId);
 
     boolean allReady = readyCheck.getReadyUsers().containsAll(readyCheck.getTargetUsers());
@@ -686,9 +648,10 @@ public class ReadyCheckManager {
       readyCheck.getReadyUsers().remove(userId);
       return false;
     } else {
+      cancelExistingScheduledUser(readyCheck, userId);
+
       readyCheck.getReadyUsers().add(userId);
       readyCheck.getPassedUsers().remove(userId);
-      readyCheck.getScheduledUsers().remove(userId);
       readyCheck.getUserUntilTimes().remove(userId);
       return true;
     }
@@ -906,30 +869,129 @@ public class ReadyCheckManager {
     Member member = guild.getMemberById(userId);
     if (member == null) return;
 
-    if (member.getVoiceState() != null && member.getVoiceState().inAudioChannel()) {
-      if (member.getVoiceState().isDeafened()) {
-      } else {
-        readyCheck.getScheduledUsers().remove(userId);
-        readyCheck.getReadyUsers().add(userId);
-        readyCheck.getPassedUsers().remove(userId);
-        updateReadyCheckEmbed(readyCheckId, jda);
-
-        if (checkIfAllReady(readyCheckId)) {
-          notifyAllReady(readyCheckId, jda);
-        }
-
-        return;
-      }
+    if (shouldAutoReadyUser(member)) {
+      autoReadyUserFromReminder(readyCheck, userId, readyCheckId, jda);
+      return;
     }
-    TextChannel channel = guild.getTextChannelById(readyCheck.getChannelId());
-    if (channel == null) return;
 
     readyCheck.getScheduledUsers().remove(userId);
 
-    String messageLink = buildMessageLink(readyCheck);
-    String messageText = "⏰ " + member.getAsMention() + " it's time to be ready! " + messageLink;
+    TextChannel channel = guild.getTextChannelById(readyCheck.getChannelId());
+    if (channel == null) return;
 
-    channel.sendMessage(messageText).queue(message -> scheduleMessageDeletion(message, 3));
+    deleteOldMessageAndSendReminder(readyCheck, readyCheckId, userId, member, channel, jda);
+  }
+
+  private static boolean shouldAutoReadyUser(Member member) {
+    return member.getVoiceState() != null
+        && member.getVoiceState().inAudioChannel()
+        && !member.getVoiceState().isDeafened();
+  }
+
+  private static void autoReadyUserFromReminder(
+      ReadyCheck readyCheck, String userId, String readyCheckId, JDA jda) {
+    readyCheck.getScheduledUsers().remove(userId);
+    readyCheck.getReadyUsers().add(userId);
+    readyCheck.getPassedUsers().remove(userId);
+
+    updateReadyCheckEmbed(readyCheckId, jda);
+
+    if (checkIfAllReady(readyCheckId)) {
+      notifyAllReady(readyCheckId, jda);
+    }
+  }
+
+  private static void deleteOldMessageAndSendReminder(
+      ReadyCheck readyCheck,
+      String readyCheckId,
+      String userId,
+      Member member,
+      TextChannel channel,
+      JDA jda) {
+    if (readyCheck.getMessageId() != null) {
+      channel
+          .retrieveMessageById(readyCheck.getMessageId())
+          .queue(
+              oldMessage -> {
+                oldMessage.delete().queue(null, error -> {});
+                sendUpdatedReadyCheckWithReminder(readyCheckId, userId, member, jda);
+              },
+              error -> sendUpdatedReadyCheckWithReminder(readyCheckId, userId, member, jda));
+    } else {
+      sendUpdatedReadyCheckWithReminder(readyCheckId, userId, member, jda);
+    }
+  }
+
+  private static void sendUpdatedReadyCheckWithReminder(
+      String readyCheckId, String userId, Member member, JDA jda) {
+    ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);
+    if (readyCheck == null) return;
+
+    Guild guild = jda.getGuildById(readyCheck.getGuildId());
+    if (guild == null) return;
+
+    TextChannel channel = guild.getTextChannelById(readyCheck.getChannelId());
+    if (channel == null) return;
+
+    EmbedBuilder embed = buildReadyCheckEmbed(readyCheck, jda, readyCheck.getDescription());
+    List<Button> mainButtons = createMainButtons(readyCheckId);
+    List<Button> saveButton = createSaveButton(readyCheckId);
+
+    String reminderText = "⏰ " + member.getAsMention() + " it's time to be ready!";
+
+    channel
+        .sendMessage(reminderText)
+        .setEmbeds(embed.build())
+        .setComponents(ActionRow.of(mainButtons), ActionRow.of(saveButton))
+        .queue(
+            newMessage -> {
+              readyCheck.setMessageId(newMessage.getId());
+            });
+  }
+
+  private static boolean checkAndReadyUsersInVoice(ReadyCheck readyCheck) {
+    Guild guild = globalJDA.getGuildById(readyCheck.getGuildId());
+    if (guild == null) return false;
+
+    boolean anyChanges = false;
+    Set<String> allUsers = new HashSet<>(readyCheck.getTargetUsers());
+    allUsers.add(readyCheck.getInitiatorId());
+
+    for (String userId : allUsers) {
+      if (isUserAlreadyProcessed(readyCheck, userId)) {
+        continue;
+      }
+
+      Member member = guild.getMemberById(userId);
+      if (member == null) continue;
+
+      if (shouldAutoReadyUserInVoice(member)) {
+        autoReadyUserInVoice(readyCheck, userId);
+        anyChanges = true;
+      }
+    }
+
+    return anyChanges;
+  }
+
+  private static boolean isUserAlreadyProcessed(ReadyCheck readyCheck, String userId) {
+    return readyCheck.getReadyUsers().contains(userId)
+        || readyCheck.getPassedUsers().contains(userId);
+  }
+
+  private static boolean shouldAutoReadyUserInVoice(Member member) {
+    return member.getVoiceState() != null
+        && member.getVoiceState().inAudioChannel()
+        && !member.getVoiceState().isDeafened();
+  }
+
+  private static void autoReadyUserInVoice(ReadyCheck readyCheck, String userId) {
+    readyCheck.getReadyUsers().add(userId);
+
+    cancelExistingScheduledUser(readyCheck, userId);
+
+    readyCheck.getUserTimers().remove(userId);
+    readyCheck.getUserUntilTimes().remove(userId);
   }
 
   private static String buildMessageLink(ReadyCheck readyCheck) {
