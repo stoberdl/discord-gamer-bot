@@ -2,15 +2,15 @@ FROM openjdk:21-jdk-slim
 
 WORKDIR /app
 
-COPY mvnw pom.xml ./
-COPY .mvn .mvn
+RUN apt-get update && apt-get install -y maven
 
-RUN chmod +x ./mvnw
-
-RUN ./mvnw dependency:go-offline -B
-
+COPY pom.xml .
 COPY src ./src
 
-RUN ./mvnw clean package -DskipTests
+RUN mvn clean package -DskipTests
 
-CMD ["java", "-jar", "target/ready-check-bot-1.0-SNAPSHOT-jar-with-dependencies.jar"]
+RUN mkdir -p /app/data
+
+RUN cp target/ready-check-bot-1.0-SNAPSHOT-jar-with-dependencies.jar app.jar
+
+CMD ["java", "-jar", "app.jar"]
