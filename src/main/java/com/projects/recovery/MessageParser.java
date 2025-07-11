@@ -16,10 +16,9 @@ public final class MessageParser {
   private static final Pattern USER_STATUS_PATTERN =
       Pattern.compile("([❌✅⏰🚫]) ([^\\n\\r]{1,100})(?:\\s+\\([^)]{1,50}\\))?", Pattern.MULTILINE);
 
-  private static final Pattern READY_COUNT_PATTERN = Pattern.compile("(\\d+)/(\\d+) ready");
+  private static final Pattern READY_COUNT_PATTERN = Pattern.compile("(\\d{1,3})/(\\d{1,3}) ready");
 
-  private MessageParser() {
-  }
+  private MessageParser() {}
 
   public static RecoveredReadyCheckData parseEmbedContent(final String description) {
     if (description == null || description.trim().isEmpty()) {
