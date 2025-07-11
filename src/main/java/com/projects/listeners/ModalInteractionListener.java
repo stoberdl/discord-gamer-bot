@@ -112,7 +112,7 @@ public class ModalInteractionListener extends ListenerAdapter {
     event
         .reply(
             "[text kept private]"
-                + " **17:30**, **8:00**")
+                + " **3:45pm**, **17:30**, **8:00**")
         .setEphemeral(true)
         .queue(
             hook -> {
