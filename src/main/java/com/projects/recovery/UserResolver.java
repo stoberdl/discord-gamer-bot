@@ -14,7 +14,9 @@ import org.slf4j.LoggerFactory;
 public class UserResolver {
   private static final Logger logger = LoggerFactory.getLogger(UserResolver.class);
 
-  
+  private UserResolver() {
+  }
+
   public static String resolveUserId(String displayName, String guildId) {
     if (displayName == null || displayName.trim().isEmpty()) {
       return null;
@@ -83,7 +85,6 @@ public class UserResolver {
         .orElse(null);
   }
 
-  
   public static ResolvedUserStates resolveUserStates(List<UserState> userStates, String guildId) {
     Set<String> targetUsers = new HashSet<>();
     Set<String> readyUsers = new HashSet<>();
@@ -99,12 +100,8 @@ public class UserResolver {
 
         switch (userState.status()) {
           case "✅" -> readyUsers.add(userId);
-          case "🚫" -> {
-            passedUsers.add(userId);
-          }
-          case "⏰" -> {
-            scheduledUsers.add(userId);
-          }
+          case "🚫" -> passedUsers.add(userId);
+          case "⏰" -> scheduledUsers.add(userId);
           case "❌" -> {
           }
           default ->
@@ -127,7 +124,6 @@ public class UserResolver {
         targetUsers, readyUsers, passedUsers, scheduledUsers, unresolvedCount);
   }
 
-  
   public static boolean validateUserId(String userId, String guildId) {
     if (userId == null || guildId == null) {
       return false;
@@ -142,7 +138,6 @@ public class UserResolver {
     return member != null;
   }
 
-  
   public static String getCurrentDisplayName(String userId, String guildId) {
     Guild guild = ReadyCheckManager.getJDA().getGuildById(guildId);
     if (guild == null) {
@@ -153,7 +148,6 @@ public class UserResolver {
     return member != null ? member.getEffectiveName() : "Unknown User";
   }
 
-  
   public static List<String> findPotentialMatches(String displayName, String guildId) {
     Guild guild = ReadyCheckManager.getJDA().getGuildById(guildId);
     if (guild == null) {

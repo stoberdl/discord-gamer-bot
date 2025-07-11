@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import net.dv8tion.jda.api.entities.Guild;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,8 +20,10 @@ public class MessageParser {
 
   private static final Pattern READY_COUNT_PATTERN = Pattern.compile("(\\d+)/(\\d+) ready");
 
-  
-  public static RecoveredReadyCheckData parseEmbedContent(String description, Guild guild) {
+  private MessageParser() {
+  }
+
+  public static RecoveredReadyCheckData parseEmbedContent(String description) {
     if (description == null || description.trim().isEmpty()) {
       logger.debug("Empty or null embed description");
       return null;
@@ -94,10 +95,8 @@ public class MessageParser {
   }
 
   private static String cleanDisplayName(String displayName) {
-    displayName = displayName.replaceAll("\\*\\*", "").replaceAll("\\*", "");
-
-    displayName = displayName.replaceAll("~~", "");
-
+    displayName = displayName.replace("**", "").replace("*", "");
+    displayName = displayName.replace("~~", "");
     displayName = displayName.trim();
 
     if (displayName.contains(" (")) {
