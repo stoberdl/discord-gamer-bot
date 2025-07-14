@@ -32,7 +32,7 @@ public final class ReadyCheckManager {
   private static final Logger logger = LoggerFactory.getLogger(ReadyCheckManager.class);
   private static final Map<String, ReadyCheck> activeReadyChecks = new ConcurrentHashMap<>();
   private static final Map<String, Boolean> mentionPreferences = new ConcurrentHashMap<>();
-  private static final long TWO_HOURS_MS = TimeUnit.HOURS.toMillis(2);
+  private static final long EIGHT_HOURS_MS = TimeUnit.HOURS.toMillis(8);
   private static JDA globalJDA;
 
   static {
@@ -207,6 +207,20 @@ public final class ReadyCheckManager {
     return readyCheck != null && !allNonPassedReady(readyCheck);
   }
 
+  public static String findActiveReadyCheckInChannel(final String guildId, final String channelId) {
+    final long eightHoursAgo = System.currentTimeMillis() - EIGHT_HOURS_MS;
+
+    return activeReadyChecks.values().stream()
+        .filter(readyCheck -> readyCheck.getGuildId().equals(guildId))
+        .filter(readyCheck -> readyCheck.getChannelId().equals(channelId))
+        .filter(readyCheck -> readyCheck.getCreatedTime() >= eightHoursAgo)
+        .filter(readyCheck -> readyCheck.getStatus() == ReadyCheckStatus.ACTIVE)
+        .filter(readyCheck -> isReadyCheckOngoing(readyCheck.getId()))
+        .map(ReadyCheck::getId)
+        .findFirst()
+        .orElse(null);
+  }
+
   public static String findExistingReadyCheck(
       final String guildId, final SavedReadyCheck savedCheck, final String initiatorId) {
     return activeReadyChecks.values().stream()
@@ -225,16 +239,35 @@ public final class ReadyCheckManager {
   }
 
   public static String findActiveReadyCheckForUser(final String guildId, final String userId) {
-    final long twoHoursAgo = System.currentTimeMillis() - TWO_HOURS_MS;
+    final long eightHoursAgo = System.currentTimeMillis() - EIGHT_HOURS_MS;
 
     return activeReadyChecks.values().stream()
         .filter(readyCheck -> readyCheck.getGuildId().equals(guildId))
-        .filter(readyCheck -> readyCheck.getCreatedTime() >= twoHoursAgo)
+        .filter(readyCheck -> readyCheck.getCreatedTime() >= eightHoursAgo)
         .filter(readyCheck -> readyCheck.getStatus() == ReadyCheckStatus.ACTIVE)
         .filter(readyCheck -> ReadyCheckUtils.userCanEngageWithReadyCheck(readyCheck, userId))
         .map(ReadyCheck::getId)
         .findFirst()
         .orElse(null);
+  }
+
+  public static void refreshReadyCheckMessage(final String readyCheckId, final JDA jda) {
+    final ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);
+    if (readyCheck == null || readyCheck.getMessageId() == null) return;
+
+    final Guild guild = jda.getGuildById(readyCheck.getGuildId());
+    final TextChannel channel =
+        ReadyCheckUtils.getChannelFromGuild(guild, readyCheck.getChannelId());
+    if (channel == null) return;
+
+    channel
+        .retrieveMessageById(readyCheck.getMessageId())
+        .queue(
+            oldMessage -> {
+              oldMessage.delete().queue(null, error -> {});
+              sendRefreshedReadyCheck(readyCheck, channel, readyCheckId);
+            },
+            error -> sendRefreshedReadyCheck(readyCheck, channel, readyCheckId));
   }
 
   public static void createReadyCheckResponse(
@@ -332,10 +365,10 @@ public final class ReadyCheckManager {
         ReadyCheckUtils.getChannelFromGuild(guild, readyCheck.getChannelId());
     if (channel == null) return;
 
-    final EmbedBuilder embed =
+    final var embed =
         ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, jda, readyCheck.getDescription());
-    final List<Button> mainButtons = ReadyCheckUtils.createMainButtons(readyCheckId);
-    final List<Button> saveButton = ReadyCheckUtils.createSaveButton(readyCheckId);
+    final var mainButtons = ReadyCheckUtils.createMainButtons(readyCheckId);
+    final var saveButton = ReadyCheckUtils.createSaveButton(readyCheckId);
     final String mentions = ReadyCheckEmbedBuilder.createMentions(readyCheck, jda, readyCheckId);
 
     channel
@@ -372,7 +405,6 @@ public final class ReadyCheckManager {
     }
   }
 
-  // Private helper methods
   private static void scheduleRecovery() {
     ReadyCheckScheduler.getScheduler()
         .schedule(
@@ -385,6 +417,49 @@ public final class ReadyCheckManager {
             },
             10,
             TimeUnit.SECONDS);
+  }
+
+  private static void scheduleCompletionMessageDeletion(
+      final TextChannel channel, final String messageId) {
+    ReadyCheckScheduler.getScheduler()
+        .schedule(
+            () -> {
+              channel
+                  .retrieveMessageById(messageId)
+                  .queue(
+                      message ->
+                          message
+                              .delete()
+                              .queue(
+                                  success ->
+                                      logger.debug(
+                                          "Auto-deleted completion message: {}", messageId),
+                                  error ->
+                                      logger.debug(
+                                          "Failed to auto-delete completion message: {}",
+                                          error.getMessage())),
+                      error ->
+                          logger.debug(
+                              "Completion message {} already deleted or not found", messageId));
+            },
+            30,
+            TimeUnit.MINUTES);
+  }
+
+  private static void sendRefreshedReadyCheck(
+      final ReadyCheck readyCheck, final TextChannel channel, final String readyCheckId) {
+
+    final EmbedBuilder embed =
+        ReadyCheckEmbedBuilder.buildReadyCheckEmbed(
+            readyCheck, globalJDA, readyCheck.getDescription());
+    final List<Button> mainButtons = ReadyCheckUtils.createMainButtons(readyCheckId);
+    final List<Button> saveButton = ReadyCheckUtils.createSaveButton(readyCheckId);
+
+    channel
+        .sendMessage("")
+        .setEmbeds(embed.build())
+        .setComponents(ActionRow.of(mainButtons), ActionRow.of(saveButton))
+        .queue(newMessage -> readyCheck.setMessageId(newMessage.getId()));
   }
 
   private static ReadyCheck getReadyCheckOrThrow(final String readyCheckId) {
@@ -625,7 +700,11 @@ public final class ReadyCheckManager {
     channel
         .sendMessage(mentions)
         .setEmbeds(summaryEmbed.build())
-        .queue(newMessage -> readyCheck.setMessageId(newMessage.getId()));
+        .queue(
+            newMessage -> {
+              readyCheck.setCompletionMessageId(newMessage.getId());
+              scheduleCompletionMessageDeletion(channel, newMessage.getId());
+            });
   }
 
   private static String createReadyCheck(
@@ -656,7 +735,6 @@ public final class ReadyCheckManager {
         .allMatch(userId -> readyCheck.getReadyUsers().contains(userId));
   }
 
-  // Inner classes
   public record ScheduledUser(long readyTimestamp, ScheduledFuture<?> reminderFuture) {
     public void cancel() {
       if (reminderFuture != null && !reminderFuture.isDone()) {
@@ -708,7 +786,6 @@ public final class ReadyCheckManager {
       this.scheduledUntilFutures = new HashMap<>();
     }
 
-    // Getters and setters
     public String getId() {
       return id;
     }
