@@ -1,0 +1,16 @@
+version: '3.8'
+
+services:
+  gamer-bot:
+    build:
+      context: .
+      dockerfile: Dockerfile.gamer
+    container_name: gamer-bot
+    env_file:
+      - .env
+    environment:
+      - TZ=America/New_York
+    volumes:
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+    restart: unless-stopped
