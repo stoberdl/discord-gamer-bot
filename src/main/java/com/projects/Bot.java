@@ -1,9 +1,7 @@
 package com.projects;
 
 import com.projects.botconfig.BotConfig;
-import com.projects.botconfig.BotConfiguration;
 import com.projects.listeners.*;
-import com.projects.readycheck.ReadyCheckManager;
 import java.util.EnumSet;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
@@ -15,11 +13,13 @@ import net.dv8tion.jda.api.utils.cache.CacheFlag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public final class ReadyCheckBot {
-  private static final Logger logger = LoggerFactory.getLogger(ReadyCheckBot.class);
+import static com.projects.ReadyCheckManager.initializeBotAvatar;
+
+public final class Bot {
+  private static final Logger logger = LoggerFactory.getLogger(Bot.class);
   private static JDA jda;
 
-  private ReadyCheckBot() {}
+  private Bot() {}
 
   public static void main(final String[] args) {
     final String botToken = BotConfig.getBotToken();
@@ -38,18 +38,18 @@ public final class ReadyCheckBot {
               .enableCache(CacheFlag.MEMBER_OVERRIDES)
               .setMemberCachePolicy(MemberCachePolicy.ALL)
               .addEventListeners(new CommandListener())
-              .addEventListeners(new ButtonInteractionListener())
-              .addEventListeners(new ModalInteractionListener())
-              .addEventListeners(new SelectionMenuInteractionListener())
               .addEventListeners(new MessageListener())
+              .addEventListeners(new ModalListener())
+              .addEventListeners(new ButtonListener())
+              .addEventListeners(new SelectionMenuListener())
               .build();
 
       jda.awaitReady();
       logger.info("Bot is online and ready!");
 
       ReadyCheckManager.setJDA(jda);
-
       registerSlashCommands();
+      initializeBotAvatar();
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
       Thread.currentThread().interrupt();
@@ -59,7 +59,20 @@ public final class ReadyCheckBot {
   }
 
   private static void validateSupabaseConfig() {
-    BotConfiguration.getInstance().validateConfiguration();
+    String supabaseUrl = System.getenv("SUPABASE_URL");
+    String supabaseKey = System.getenv("SUPABASE_KEY");
+
+    if (supabaseUrl == null || supabaseUrl.isEmpty()) {
+      logger.error("SUPABASE_URL environment variable not set!");
+      throw new IllegalStateException("Supabase URL not configured");
+    }
+
+    if (supabaseKey == null || supabaseKey.isEmpty()) {
+      logger.error("SUPABASE_KEY environment variable not set!");
+      throw new IllegalStateException("Supabase key not configured");
+    }
+
+    logger.info("Supabase configuration validated");
   }
 
   private static void registerSlashCommands() {
@@ -71,11 +84,9 @@ public final class ReadyCheckBot {
     logger.info("Registering Slash Commands...");
     jda.updateCommands()
         .addCommands(
-            Commands.slash("info", "Displays information about the bot."),
-            Commands.slash("r", "Use saved ready checks"),
             Commands.slash("ready", "Start a ready check")
                 .addOption(
-                    OptionType.STRING, "targets", "Roles and/or users: @GameRole @Alice @Bob", true)
+                    OptionType.STRING, "targets", "Roles and/or users: @GameRole @Alice @Bob", false)
                 .addOption(
                     OptionType.BOOLEAN,
                     "people",

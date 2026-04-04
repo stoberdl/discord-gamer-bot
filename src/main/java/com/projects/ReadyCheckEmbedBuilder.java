@@ -1,4 +1,4 @@
-package com.projects.gamer;
+package com.projects;
 
 import java.awt.Color;
 import java.time.Instant;
@@ -11,19 +11,19 @@ import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
 
-public class GamerReadyCheckEmbedBuilder {
+public class ReadyCheckEmbedBuilder {
 
   private static final Random random = new Random();
 
-  private GamerReadyCheckEmbedBuilder() {}
+  private ReadyCheckEmbedBuilder() {}
 
   public static EmbedBuilder buildReadyCheckEmbed(
-      GamerReadyCheckManager.ReadyCheck readyCheck, JDA jda, String description) {
+      ReadyCheckManager.ReadyCheck readyCheck, JDA jda, String description) {
     String status;
     Color color;
 
     if (allNonPassedReady(readyCheck)) {
-      if (GamerReadyCheckManager.isSpecialMode()) {
+      if (ReadyCheckManager.isSpecialMode()) {
         status = "💀 t̴̰̅ḣ̵̰ḛ̶̈ ̶̰̈r̵̰̈ḭ̸̈ṫ̶̰ṵ̵̇ä̶̰l̵̰̇ ̶̰̈ḭ̸̈ṡ̵̱̊ ̶̰̈c̵̰̈ö̶̰m̵̱̊p̸̰̈l̶̰̈ḛ̵̈ṫ̶̰ḛ̵̈";
         color = Color.decode("#800080");
       } else {
@@ -34,7 +34,7 @@ public class GamerReadyCheckEmbedBuilder {
       int readyCount = getReadyCount(readyCheck);
       int totalCount = getNonPassedCount(readyCheck);
       
-      if (GamerReadyCheckManager.isSpecialMode()) {
+      if (ReadyCheckManager.isSpecialMode()) {
         status = String.format("⚰️ %d/%d R", readyCount, totalCount);
         color = Color.decode("#301934");
       } else {
@@ -56,7 +56,7 @@ public class GamerReadyCheckEmbedBuilder {
     return embedBuilder;
   }
 
-  private static String buildMemberList(GamerReadyCheckManager.ReadyCheck readyCheck, JDA jda) {
+  private static String buildMemberList(ReadyCheckManager.ReadyCheck readyCheck, JDA jda) {
     Set<String> allUsers = getAllUsers(readyCheck);
     return allUsers.stream()
         .map(userId -> buildMemberStatus(readyCheck, userId, jda))
@@ -64,7 +64,7 @@ public class GamerReadyCheckEmbedBuilder {
   }
 
   private static String buildMemberStatus(
-      GamerReadyCheckManager.ReadyCheck readyCheck, String userId, JDA jda) {
+      ReadyCheckManager.ReadyCheck readyCheck, String userId, JDA jda) {
     String displayName = getDisplayName(readyCheck, userId, jda);
 
     if (isUserPassed(readyCheck, userId)) {
@@ -87,85 +87,85 @@ public class GamerReadyCheckEmbedBuilder {
   }
 
   private static String getDisplayName(
-      GamerReadyCheckManager.ReadyCheck readyCheck, String userId, JDA jda) {
+      ReadyCheckManager.ReadyCheck readyCheck, String userId, JDA jda) {
     Guild guild = jda.getGuildById(readyCheck.getGuildId());
     Member member = guild != null ? guild.getMemberById(userId) : null;
     return member != null ? member.getEffectiveName() : "Unknown User";
   }
 
-  private static boolean isUserPassed(GamerReadyCheckManager.ReadyCheck readyCheck, String userId) {
+  private static boolean isUserPassed(ReadyCheckManager.ReadyCheck readyCheck, String userId) {
     return readyCheck.getPassedUsers().contains(userId);
   }
 
-  private static boolean isUserReady(GamerReadyCheckManager.ReadyCheck readyCheck, String userId) {
+  private static boolean isUserReady(ReadyCheckManager.ReadyCheck readyCheck, String userId) {
     return readyCheck.getReadyUsers().contains(userId);
   }
 
-  private static boolean isUserScheduled(GamerReadyCheckManager.ReadyCheck readyCheck, String userId) {
+  private static boolean isUserScheduled(ReadyCheckManager.ReadyCheck readyCheck, String userId) {
     return readyCheck.getScheduledUsers().containsKey(userId);
   }
 
-  private static boolean isUserMaybe(GamerReadyCheckManager.ReadyCheck readyCheck, String userId) {
+  private static boolean isUserMaybe(ReadyCheckManager.ReadyCheck readyCheck, String userId) {
     return readyCheck.getMaybeUsers().contains(userId);
   }
 
-  private static String buildPassedStatus(GamerReadyCheckManager.ReadyCheck readyCheck, String displayName) {
-    if (GamerReadyCheckManager.isSpecialMode()) {
+  private static String buildPassedStatus(ReadyCheckManager.ReadyCheck readyCheck, String displayName) {
+    if (ReadyCheckManager.isSpecialMode()) {
       return readyCheck.getStyle().passedEmoji + " ~~" + displayName + "~~ (escaped the void)";
     }
     return readyCheck.getStyle().passedEmoji + " ~~" + displayName + "~~";
   }
 
   private static String buildReadyStatus(
-      GamerReadyCheckManager.ReadyCheck readyCheck, String userId, String displayName) {
+      ReadyCheckManager.ReadyCheck readyCheck, String userId, String displayName) {
     if (hasTimer(readyCheck, userId)) {
       return buildReadyWithTimerStatus(readyCheck, userId, displayName);
     }
 
-    if (GamerReadyCheckManager.isSpecialMode()) {
+    if (ReadyCheckManager.isSpecialMode()) {
       return readyCheck.getStyle().readyEmoji + " " + displayName + " (R)";
     }
     return readyCheck.getStyle().readyEmoji + " " + displayName;
   }
 
-  private static boolean hasTimer(GamerReadyCheckManager.ReadyCheck readyCheck, String userId) {
+  private static boolean hasTimer(ReadyCheckManager.ReadyCheck readyCheck, String userId) {
     return readyCheck.getUserTimers().containsKey(userId);
   }
 
   private static String buildReadyWithTimerStatus(
-      GamerReadyCheckManager.ReadyCheck readyCheck, String userId, String displayName) {
+      ReadyCheckManager.ReadyCheck readyCheck, String userId, String displayName) {
     Integer timerMinutes = readyCheck.getUserTimers().get(userId);
     
-    if (GamerReadyCheckManager.isSpecialMode()) {
+    if (ReadyCheckManager.isSpecialMode()) {
       return readyCheck.getStyle().readyEmoji + " " + displayName + "[text kept private]" + timerMinutes + "min)";
     }
     return readyCheck.getStyle().readyEmoji + " " + displayName + " (auto-unready in " + timerMinutes + "min)";
   }
 
-  private static String buildMaybeStatus(GamerReadyCheckManager.ReadyCheck readyCheck, String displayName) {
-    if (GamerReadyCheckManager.isSpecialMode()) {
+  private static String buildMaybeStatus(ReadyCheckManager.ReadyCheck readyCheck, String displayName) {
+    if (ReadyCheckManager.isSpecialMode()) {
       return getRandomDirtyMaybeStatus(displayName);
     }
     return "🤷 " + displayName;
   }
 
   private static String buildScheduledStatus(
-      GamerReadyCheckManager.ReadyCheck readyCheck, String userId, String displayName) {
-    GamerReadyCheckManager.ScheduledUser scheduledUser = readyCheck.getScheduledUsers().get(userId);
+      ReadyCheckManager.ReadyCheck readyCheck, String userId, String displayName) {
+    ReadyCheckManager.ScheduledUser scheduledUser = readyCheck.getScheduledUsers().get(userId);
     long readyTimeMs = scheduledUser.readyTimestamp();
     long minutesLeft = calculateMinutesLeft(readyTimeMs);
 
     if (minutesLeft <= 0) {
-      if (GamerReadyCheckManager.isSpecialMode()) {
+      if (ReadyCheckManager.isSpecialMode()) {
         return readyCheck.getStyle().scheduledEmoji + " " + displayName + " (the time has come!)";
       }
       return readyCheck.getStyle().scheduledEmoji + " " + displayName + " (ready now!)";
     }
 
     String timeDisplay = formatScheduledTime(readyTimeMs, minutesLeft);
-    String timePrefix = minutesLeft >= 60 ? "summoning " : (GamerReadyCheckManager.isSpecialMode() ? "cursed for " : "ready in ");
+    String timePrefix = minutesLeft >= 60 ? "summoning " : (ReadyCheckManager.isSpecialMode() ? "cursed for " : "ready in ");
     
-    if (GamerReadyCheckManager.isSpecialMode()) {
+    if (ReadyCheckManager.isSpecialMode()) {
       return readyCheck.getStyle().scheduledEmoji + " " + displayName + " (" + timePrefix + timeDisplay + ")";
     }
     return readyCheck.getStyle().scheduledEmoji + " " + displayName + " (" + timePrefix + timeDisplay + ")";
@@ -183,24 +183,24 @@ public class GamerReadyCheckEmbedBuilder {
     } else if (minutesLeft >= 1) {
       return minutesLeft + "min";
     } else {
-      return GamerReadyCheckManager.isSpecialMode() ? "now!" : "ready now!";
+      return ReadyCheckManager.isSpecialMode() ? "now!" : "ready now!";
     }
   }
 
-  private static String buildNotReadyStatus(GamerReadyCheckManager.ReadyCheck readyCheck, String displayName) {
-    if (GamerReadyCheckManager.isSpecialMode()) {
+  private static String buildNotReadyStatus(ReadyCheckManager.ReadyCheck readyCheck, String displayName) {
+    if (ReadyCheckManager.isSpecialMode()) {
       return readyCheck.getStyle().notReadyEmoji + " " + displayName + "[text kept private]";
     }
     return readyCheck.getStyle().notReadyEmoji + " " + displayName;
   }
 
-  private static Set<String> getAllUsers(GamerReadyCheckManager.ReadyCheck readyCheck) {
+  private static Set<String> getAllUsers(ReadyCheckManager.ReadyCheck readyCheck) {
     Set<String> allUsers = new java.util.HashSet<>(readyCheck.getTargetUsers());
     allUsers.add(readyCheck.getInitiatorId());
     return allUsers;
   }
 
-  private static int getReadyCount(GamerReadyCheckManager.ReadyCheck readyCheck) {
+  private static int getReadyCount(ReadyCheckManager.ReadyCheck readyCheck) {
     Set<String> allUsers = getAllUsers(readyCheck);
     return (int) allUsers.stream()
         .filter(userId -> !readyCheck.getPassedUsers().contains(userId))
@@ -208,14 +208,14 @@ public class GamerReadyCheckEmbedBuilder {
         .count();
   }
 
-  private static int getNonPassedCount(GamerReadyCheckManager.ReadyCheck readyCheck) {
+  private static int getNonPassedCount(ReadyCheckManager.ReadyCheck readyCheck) {
     Set<String> allUsers = getAllUsers(readyCheck);
     return (int) allUsers.stream()
         .filter(userId -> !readyCheck.getPassedUsers().contains(userId))
         .count();
   }
 
-  private static boolean allNonPassedReady(GamerReadyCheckManager.ReadyCheck readyCheck) {
+  private static boolean allNonPassedReady(ReadyCheckManager.ReadyCheck readyCheck) {
     Set<String> allUsers = getAllUsers(readyCheck);
     return allUsers.stream()
         .filter(userId -> !readyCheck.getPassedUsers().contains(userId))
@@ -223,8 +223,8 @@ public class GamerReadyCheckEmbedBuilder {
   }
 
   public static String createMentions(
-      GamerReadyCheckManager.ReadyCheck readyCheck, JDA jda, String readyCheckId) {
-    boolean mentionPeople = GamerReadyCheckManager.getMentionPreference(readyCheckId);
+      ReadyCheckManager.ReadyCheck readyCheck, JDA jda, String readyCheckId) {
+    boolean mentionPeople = ReadyCheckManager.getMentionPreference(readyCheckId);
     if (!mentionPeople) {
       return "";
     }

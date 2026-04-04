@@ -2,6 +2,7 @@ package com.projects.readycheck;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
+import com.projects.ReadyCheckManager;
 import com.projects.readycheck.exceptions.DatabasePersistenceException;
 import java.io.IOException;
 import java.lang.reflect.Type;
@@ -122,8 +123,8 @@ public class SupabasePersistence {
 
   public static List<ReadyCheckManager.ReadyCheck> loadActiveReadyChecks() {
     try {
-      long twelveHoursAgo = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(12);
-      String cutoffTime = java.time.Instant.ofEpochMilli(twelveHoursAgo).toString();
+      long fourHoursAgo = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(2);
+      String cutoffTime = java.time.Instant.ofEpochMilli(fourHoursAgo).toString();
 
       Request request =
           new Request.Builder()

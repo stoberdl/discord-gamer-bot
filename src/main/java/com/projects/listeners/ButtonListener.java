@@ -1,6 +1,6 @@
-package com.projects.gamer.listeners;
+package com.projects.listeners;
 
-import com.projects.gamer.GamerReadyCheckManager;
+import com.projects.ReadyCheckManager;
 import java.util.Random;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -12,7 +12,7 @@ import net.dv8tion.jda.api.interactions.components.text.TextInput;
 import net.dv8tion.jda.api.interactions.components.text.TextInputStyle;
 import net.dv8tion.jda.api.interactions.modals.Modal;
 
-public final class GamerButtonListener extends ListenerAdapter {
+public final class ButtonListener extends ListenerAdapter {
   private static final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
   private static final Random random = new Random();
   private static final String READY_AT_PREFIX = "ready_at_";
@@ -50,14 +50,14 @@ public final class GamerButtonListener extends ListenerAdapter {
   private void handleToggleReadyButton(final ButtonInteractionEvent event, final String readyCheckId) {
     final String userId = event.getUser().getId();
 
-    GamerReadyCheckManager.ensureUserInReadyCheck(readyCheckId, userId);
-    final boolean isNowReady = GamerReadyCheckManager.toggleUserReady(readyCheckId, userId);
-    GamerReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
+    ReadyCheckManager.ensureUserInReadyCheck(readyCheckId, userId);
+    final boolean isNowReady = ReadyCheckManager.toggleUserReady(readyCheckId, userId);
+    ReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
 
-    final boolean allReady = GamerReadyCheckManager.checkIfAllReady(readyCheckId);
+    final boolean allReady = ReadyCheckManager.checkIfAllReady(readyCheckId);
 
     if (allReady && isNowReady) {
-      GamerReadyCheckManager.notifyAllReady(readyCheckId, event.getJDA());
+      ReadyCheckManager.notifyAllReady(readyCheckId, event.getJDA());
     }
 
     event.deferEdit().queue();
@@ -66,17 +66,17 @@ public final class GamerButtonListener extends ListenerAdapter {
   private void handleMaybeButton(final ButtonInteractionEvent event, final String readyCheckId) {
     final String userId = event.getUser().getId();
 
-    GamerReadyCheckManager.ensureUserInReadyCheck(readyCheckId, userId);
-    GamerReadyCheckManager.markUserMaybe(readyCheckId, userId);
-    GamerReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
+    ReadyCheckManager.ensureUserInReadyCheck(readyCheckId, userId);
+    ReadyCheckManager.markUserMaybe(readyCheckId, userId);
+    ReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
 
-    final boolean allReady = GamerReadyCheckManager.checkIfAllReady(readyCheckId);
+    final boolean allReady = ReadyCheckManager.checkIfAllReady(readyCheckId);
 
     if (allReady) {
-      GamerReadyCheckManager.notifyAllReady(readyCheckId, event.getJDA());
+      ReadyCheckManager.notifyAllReady(readyCheckId, event.getJDA());
     }
 
-    final String response = GamerReadyCheckManager.isSpecialMode()
+    final String response = ReadyCheckManager.isSpecialMode()
         ? getRandomDirtyMaybeResponse()
         : "[text kept private]";
 
@@ -85,10 +85,10 @@ public final class GamerButtonListener extends ListenerAdapter {
 
   private void handlePassButton(final ButtonInteractionEvent event, final String readyCheckId) {
     final String userId = event.getUser().getId();
-    GamerReadyCheckManager.markUserPassed(readyCheckId, userId);
-    GamerReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
+    ReadyCheckManager.markUserPassed(readyCheckId, userId);
+    ReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
 
-    final String response = GamerReadyCheckManager.isSpecialMode()
+    final String response = ReadyCheckManager.isSpecialMode()
         ? "👻 Y̶̰̅o̶̺͝ṵ̵̈ ̶̰̇ḧ̵̰ä̶̰̇v̵̰̈ḛ̶̈ ̶̰̈ḛ̵̈s̶̰̈c̵̰̈ä̶̰̇p̵̰̈ḛ̶̈d̵̰̈ ̶̰̈ṫ̵̰ḧ̶̰̈ḛ̶̈ ̵̰̇v̶̰̈ö̵̰ḭ̶̈d̵̰̈..."
         : "[text kept private]";
 
@@ -97,13 +97,13 @@ public final class GamerButtonListener extends ListenerAdapter {
 
   private void handleReadyAtButton(final ButtonInteractionEvent event, final String readyCheckId) {
     final String userId = event.getUser().getId();
-    GamerReadyCheckManager.unmarkUserPassed(readyCheckId, userId);
+    ReadyCheckManager.unmarkUserPassed(readyCheckId, userId);
 
-    final String placeholder = GamerReadyCheckManager.isSpecialMode()
+    final String placeholder = ReadyCheckManager.isSpecialMode()
         ? "ḛ̸̈ṅ̵̰ṫ̶̰ḛ̵̈r̶̰̈ ̵̰̇ÿ̶̰ö̵̰ṵ̶̈r̵̰̈ ̶̰̇f̵̰̈ä̶̰̇ṫ̶̰ḛ̵̈..."
         : "Examples: 5, 530, 5:30, 5:30pm, 17:30";
 
-    final String title = GamerReadyCheckManager.isSpecialMode()
+    final String title = ReadyCheckManager.isSpecialMode()
         ? "S̶̰̈ṵ̵̇m̶̰̈m̵̰̈ö̶̰ṉ̵̊ ̶̰̈Ṫ̵̰ḭ̸̈m̶̰̈ḛ̵̈"
         : "Ready At Specific Time";
 
@@ -113,9 +113,9 @@ public final class GamerButtonListener extends ListenerAdapter {
   }
 
   private void handleSaveReadyButton(final ButtonInteractionEvent event, final String readyCheckId) {
-    GamerReadyCheckManager.saveReadyCheck(readyCheckId);
+    ReadyCheckManager.saveReadyCheck(readyCheckId);
 
-    final String response = GamerReadyCheckManager.isSpecialMode()
+    final String response = ReadyCheckManager.isSpecialMode()
         ? "💀 R̶̰̈ḭ̸̈ṫ̶̰ṵ̵̇ä̶̰l̵̰̇ ̶̰̈ḭ̸̈ṁ̵̰p̶̰̈r̵̰̈ḭ̸̈ṅ̵̰ṫ̶̰ḛ̶̈d̵̰̈ ̶̰̈ḭ̸̈ṅ̵̰ ̶̰̇ḛ̵̈ṫ̶̰ḛ̶̈r̵̰̈ṅ̵̰ḭ̶̈ṫ̶̰ÿ̵̰! (saved)"
         : "[text kept private]";
 

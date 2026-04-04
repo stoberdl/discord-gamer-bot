@@ -1,6 +1,6 @@
 package com.projects.readycheck.utils;
 
-import com.projects.readycheck.ReadyCheckManager;
+import com.projects.ReadyCheckManager;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;

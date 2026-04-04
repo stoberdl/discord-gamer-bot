@@ -1,6 +1,6 @@
-package com.projects.gamer;
+package com.projects;
 
-import com.projects.readycheck.ReadyCheckManager;
+
 import com.projects.readycheck.SupabasePersistence;
 import com.projects.readycheck.utils.ReadyCheckTimeParser;
 import com.projects.readycheck.utils.VoiceChannelMentionFilter;
@@ -28,8 +28,8 @@ import net.dv8tion.jda.api.interactions.components.buttons.Button;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public final class GamerReadyCheckManager {
-    private static final Logger logger = LoggerFactory.getLogger(GamerReadyCheckManager.class);
+public final class ReadyCheckManager {
+    private static final Logger logger = LoggerFactory.getLogger(ReadyCheckManager.class);
     private static final Map<String, ReadyCheck> activeReadyChecks = new ConcurrentHashMap<>();
     private static final Map<String, Boolean> mentionPreferences = new ConcurrentHashMap<>();
     private static final long EIGHT_HOURS_MS = TimeUnit.HOURS.toMillis(8);
@@ -64,14 +64,14 @@ public final class GamerReadyCheckManager {
     );
 
     static {
-        GamerReadyCheckScheduler.startPeriodicUpdater();
+        ReadyCheckScheduler.startPeriodicUpdater();
         scheduleRecovery();
-        GamerReadyCheckScheduler.getScheduler().schedule(() -> {
+        ReadyCheckScheduler.getScheduler().schedule(() -> {
             scheduleSpecialModeActivation();
         }, 30, TimeUnit.SECONDS);
     }
 
-    private GamerReadyCheckManager() {}
+    private ReadyCheckManager() {}
 
     public enum ReadyCheckStatus {
         ACTIVE,
@@ -190,7 +190,7 @@ public final class GamerReadyCheckManager {
             return;
         }
 
-        GamerReadyCheckScheduler.cancelExistingScheduledUser(readyCheck, userId);
+        ReadyCheckScheduler.cancelExistingScheduledUser(readyCheck, userId);
         readyCheck.getUserTimers().remove(userId);
         readyCheck.getReadyUsers().add(userId);
         readyCheck.getPassedUsers().remove(userId);
@@ -254,14 +254,14 @@ public final class GamerReadyCheckManager {
             final String readyCheckId, final String timeInput, final String userId, final JDA jda) {
         final ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);
         if (readyCheck == null) return;
-        GamerReadyCheckScheduler.scheduleReadyAt(readyCheck, timeInput, userId, jda);
+        ReadyCheckScheduler.scheduleReadyAt(readyCheck, timeInput, userId, jda);
     }
 
     public static String scheduleReadyAtSmart(
             final String readyCheckId, final String timeInput, final String userId, final JDA jda) {
         final ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);
         if (readyCheck == null) throw new IllegalArgumentException("Ready check not found");
-        return GamerReadyCheckScheduler.scheduleReadyAtSmart(readyCheck, timeInput, userId, jda);
+        return ReadyCheckScheduler.scheduleReadyAtSmart(readyCheck, timeInput, userId, jda);
     }
 
     public static boolean checkIfAllReady(final String readyCheckId) {
@@ -283,7 +283,7 @@ public final class GamerReadyCheckManager {
                 .filter(readyCheck -> readyCheck.getCreatedTime() >= eightHoursAgo)
                 .filter(readyCheck -> readyCheck.getStatus() == ReadyCheckStatus.ACTIVE)
                 .map(ReadyCheck::getId)
-                .filter(GamerReadyCheckManager::isReadyCheckOngoing)
+                .filter(ReadyCheckManager::isReadyCheckOngoing)
                 .findFirst()
                 .orElse(null);
     }
@@ -331,17 +331,17 @@ public final class GamerReadyCheckManager {
         final String betterDescription = buildDescription(initiator, targetMembers, description);
         readyCheck.setDescription(betterDescription);
 
-        final EmbedBuilder embed = GamerReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, globalJDA, betterDescription);
+        final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, globalJDA, betterDescription);
         final List<Button> mainButtons = createMainButtons(readyCheckId);
         final List<Button> saveButton = createSaveButton(readyCheckId);
-        final String mentions = GamerReadyCheckEmbedBuilder.createMentions(readyCheck, globalJDA, readyCheckId);
+        final String mentions = ReadyCheckEmbedBuilder.createMentions(readyCheck, globalJDA, readyCheckId);
 
         channel.sendMessage(mentions)
                 .setEmbeds(embed.build())
                 .setComponents(ActionRow.of(mainButtons), ActionRow.of(saveButton))
                 .queue(message -> {
                     readyCheck.setMessageId(message.getId());
-                    SupabasePersistence.saveActiveReadyCheck(convertToOriginalReadyCheck(readyCheck));
+                    SupabasePersistence.saveActiveReadyCheck(readyCheck);
                 });
     }
 
@@ -361,10 +361,10 @@ public final class GamerReadyCheckManager {
         final String betterDescription = buildDescription(initiator, targetMembers, description);
         readyCheck.setDescription(betterDescription);
 
-        final EmbedBuilder embed = GamerReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, jda, betterDescription);
+        final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, jda, betterDescription);
         final List<Button> mainButtons = createMainButtons(readyCheckId);
         final List<Button> saveButton = createSaveButton(readyCheckId);
-        final String mentions = GamerReadyCheckEmbedBuilder.createMentions(readyCheck, jda, readyCheckId);
+        final String mentions = ReadyCheckEmbedBuilder.createMentions(readyCheck, jda, readyCheckId);
 
         handleEventResponse(event, embed, mainButtons, saveButton, mentions, readyCheckId);
     }
@@ -379,9 +379,9 @@ public final class GamerReadyCheckManager {
         final TextChannel channel = guild.getTextChannelById(readyCheck.getChannelId());
         if (channel == null) return;
 
-        GamerReadyCheckScheduler.cleanupExpiredScheduledUsers(readyCheck);
+        ReadyCheckScheduler.cleanupExpiredScheduledUsers(readyCheck);
         updateMessage(readyCheck, channel, readyCheckId);
-        SupabasePersistence.saveActiveReadyCheck(convertToOriginalReadyCheck(readyCheck));
+        SupabasePersistence.saveActiveReadyCheck(readyCheck);
     }
 
     public static void notifyAllReady(final String readyCheckId, final JDA jda) {
@@ -410,10 +410,10 @@ public final class GamerReadyCheckManager {
         final TextChannel channel = getChannelFromGuild(guild, readyCheck.getChannelId());
         if (channel == null) return;
 
-        final var embed = GamerReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, jda, readyCheck.getDescription());
+        final var embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, jda, readyCheck.getDescription());
         final var mainButtons = createMainButtons(readyCheckId);
         final var saveButton = createSaveButton(readyCheckId);
-        final String mentions = GamerReadyCheckEmbedBuilder.createMentions(readyCheck, jda, readyCheckId);
+        final String mentions = ReadyCheckEmbedBuilder.createMentions(readyCheck, jda, readyCheckId);
 
         channel.sendMessage(mentions)
                 .setEmbeds(embed.build())
@@ -430,7 +430,7 @@ public final class GamerReadyCheckManager {
 
         try {
             final boolean mentionPeople = getMentionPreference(readyCheckId);
-            SupabasePersistence.saveReadyCheck(convertToOriginalReadyCheck(readyCheck), mentionPeople);
+            SupabasePersistence.saveReadyCheck(readyCheck, mentionPeople);
         } catch (final com.projects.readycheck.exceptions.DatabasePersistenceException e) {
             logger.error("Failed to save ready check configuration: {}", e.getMessage(), e);
         }
@@ -438,12 +438,7 @@ public final class GamerReadyCheckManager {
 
     public static List<SavedReadyCheck> getSavedReadyChecks(final String guildId) {
         try {
-            final List<ReadyCheckManager.SavedReadyCheck> originalSavedChecks =
-                    SupabasePersistence.getSavedReadyChecks(guildId);
-
-            return originalSavedChecks.stream()
-                    .map(GamerReadyCheckManager::convertToGamerSavedCheck)
-                    .toList();
+            return SupabasePersistence.getSavedReadyChecks(guildId);
         } catch (Exception e) {
             logger.debug("Could not load saved checks, returning empty list: {}", e.getMessage());
             return List.of();
@@ -478,12 +473,12 @@ public final class GamerReadyCheckManager {
         logger.info("Scheduling special mode: activation in {} minutes ({}), deactivation in {} minutes ({})",
                 activationDelayMinutes, nextActivation, deactivationDelayMinutes, nextDeactivation);
 
-        GamerReadyCheckScheduler.getScheduler().schedule(() -> {
+        ReadyCheckScheduler.getScheduler().schedule(() -> {
             logger.info("Activating special mode at 8pm");
             setSpecialMode(true);
             scheduleSpecialModeActivation();        }, activationDelayMinutes, TimeUnit.MINUTES);
 
-        GamerReadyCheckScheduler.getScheduler().schedule(() -> {
+        ReadyCheckScheduler.getScheduler().schedule(() -> {
             logger.info("Deactivating special mode at 4am");
             setSpecialMode(false);
         }, deactivationDelayMinutes, TimeUnit.MINUTES);
@@ -507,69 +502,20 @@ public final class GamerReadyCheckManager {
     }
 
     private static void scheduleRecovery() {
-        GamerReadyCheckScheduler.getScheduler().schedule(() -> {
+        ReadyCheckScheduler.getScheduler().schedule(() -> {
             if (globalJDA != null) {
-                List<ReadyCheckManager.ReadyCheck> recoveredChecks = SupabasePersistence.loadActiveReadyChecks();
-                for (ReadyCheckManager.ReadyCheck originalCheck : recoveredChecks) {
-                    ReadyCheck gamerCheck = convertToGamerReadyCheck(originalCheck);
-                    activeReadyChecks.put(gamerCheck.getId(), gamerCheck);
+                List<ReadyCheck> recoveredChecks = SupabasePersistence.loadActiveReadyChecks();
+                for (ReadyCheck check : recoveredChecks) {
+                    check.setRecovered(true);
+                    activeReadyChecks.put(check.getId(), check);
                 }
                 logger.info("Recovered {} active ready checks from database", recoveredChecks.size());
             }
         }, 10, TimeUnit.SECONDS);
     }
 
-    private static SavedReadyCheck convertToGamerSavedCheck(final ReadyCheckManager.SavedReadyCheck original) {
-        if (original.isUserBased()) {
-            return new SavedReadyCheck(original.getUserIds(), true, original.getMentionPeople());
-        } else {
-            return new SavedReadyCheck(original.getRoleId(), false, original.getMentionPeople());
-        }
-    }
-
-    private static ReadyCheck convertToGamerReadyCheck(final ReadyCheckManager.ReadyCheck original) {
-        ReadyCheck gamer = new ReadyCheck(
-                original.getId(),
-                original.getGuildId(),
-                original.getChannelId(),
-                original.getInitiatorId(),
-                original.getRoleId(),
-                original.getTargetUsers().stream().toList(),
-                getRandomStyle()
-        );
-
-        gamer.getReadyUsers().addAll(original.getReadyUsers());
-        gamer.getPassedUsers().addAll(original.getPassedUsers());
-        gamer.getUserTimers().putAll(original.getUserTimers());
-        gamer.setMessageId(original.getMessageId());
-        gamer.setDescription(original.getDescription());
-        gamer.setStatus(ReadyCheckStatus.valueOf(original.getStatus().name()));
-
-        return gamer;
-    }
-
-    private static ReadyCheckManager.ReadyCheck convertToOriginalReadyCheck(final ReadyCheck gamer) {
-        ReadyCheckManager.ReadyCheck original = new ReadyCheckManager.ReadyCheck(
-                gamer.getId(),
-                gamer.getGuildId(),
-                gamer.getChannelId(),
-                gamer.getInitiatorId(),
-                gamer.getRoleId(),
-                gamer.getTargetUsers().stream().toList()
-        );
-
-        original.getReadyUsers().addAll(gamer.getReadyUsers());
-        original.getPassedUsers().addAll(gamer.getPassedUsers());
-        original.getUserTimers().putAll(gamer.getUserTimers());
-        original.setMessageId(gamer.getMessageId());
-        original.setDescription(gamer.getDescription());
-        original.setStatus(ReadyCheckManager.ReadyCheckStatus.valueOf(gamer.getStatus().name()));
-
-        return original;
-    }
-
     private static void markUserAsReady(final ReadyCheck readyCheck, final String userId) {
-        GamerReadyCheckScheduler.cancelExistingScheduledUser(readyCheck, userId);
+        ReadyCheckScheduler.cancelExistingScheduledUser(readyCheck, userId);
         readyCheck.getReadyUsers().add(userId);
         readyCheck.getPassedUsers().remove(userId);
     }
@@ -633,7 +579,7 @@ public final class GamerReadyCheckManager {
                     setReadyCheckMessageId(readyCheckId, message.getId());
                     ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);
                     if (readyCheck != null) {
-                        SupabasePersistence.saveActiveReadyCheck(convertToOriginalReadyCheck(readyCheck));
+                        SupabasePersistence.saveActiveReadyCheck(readyCheck);
                     }
                 }));
     }
@@ -648,14 +594,14 @@ public final class GamerReadyCheckManager {
                     setReadyCheckMessageId(readyCheckId, message.getId());
                     ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);
                     if (readyCheck != null) {
-                        SupabasePersistence.saveActiveReadyCheck(convertToOriginalReadyCheck(readyCheck));
+                        SupabasePersistence.saveActiveReadyCheck(readyCheck);
                     }
                 }));
     }
 
     private static void updateMessage(ReadyCheck readyCheck, TextChannel channel, String readyCheckId) {
         channel.retrieveMessageById(readyCheck.getMessageId()).queue(message -> {
-            final EmbedBuilder embed = GamerReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, globalJDA, readyCheck.getDescription());
+            final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, globalJDA, readyCheck.getDescription());
             final List<Button> mainButtons = createMainButtons(readyCheckId);
             final List<Button> saveButton = createSaveButton(readyCheckId);
 
@@ -856,6 +802,12 @@ public final class GamerReadyCheckManager {
             this.createdTime = System.currentTimeMillis();
             this.scheduledUsers = new HashMap<>();
             this.style = style;
+        }
+
+        // Constructor without style - used for database recovery
+        public ReadyCheck(final String id, final String guildId, final String channelId, final String initiatorId,
+                          final String roleId, final List<String> targetUserIds) {
+            this(id, guildId, channelId, initiatorId, roleId, targetUserIds, getRandomStyle());
         }
 
         // Getters and setters

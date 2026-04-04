@@ -1,4 +1,4 @@
-package com.projects.readycheck;
+package com.projects;
 
 import com.projects.readycheck.utils.ReadyCheckTimeParser;
 import com.projects.readycheck.utils.ReadyCheckUtils;
@@ -22,6 +22,8 @@ import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.interactions.components.ActionRow;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import static com.projects.ReadyCheckManager.updateBotAvatar;
 
 public final class ReadyCheckScheduler {
   private static final Logger logger = LoggerFactory.getLogger(ReadyCheckScheduler.class);
@@ -75,11 +77,10 @@ public final class ReadyCheckScheduler {
       delayMinutes++;
     }
 
-    final ScheduledFuture<?> reminderFuture =
-        scheduler.schedule(
-            () -> sendReadyReminder(readyCheck.getId(), userId, jda),
-            delayMinutes,
-            TimeUnit.MINUTES);
+    final ScheduledFuture<?> reminderFuture = scheduler.schedule(
+        () -> sendReadyReminder(readyCheck.getId(), userId, jda),
+        delayMinutes,
+        TimeUnit.MINUTES);
 
     final ReadyCheckManager.ScheduledUser scheduledUser =
         new ReadyCheckManager.ScheduledUser(
@@ -90,26 +91,22 @@ public final class ReadyCheckScheduler {
   }
 
   public static void startPeriodicUpdater() {
-    scheduler.scheduleWithFixedDelay(
-        () -> {
-          try {
-            updateAllReadyCheckCountdowns();
-          } catch (final Exception e) {
-            logger.error("Error in periodic updater: {}", e.getMessage(), e);
-          }
-        },
-        1,
-        1,
-        TimeUnit.MINUTES);
+    scheduler.scheduleWithFixedDelay(() -> {
+      try {
+        updateAllReadyCheckCountdowns();
+        updateBotAvatar();
+      } catch (final Exception e) {
+        logger.error("Error in periodic updater: {}", e.getMessage(), e);
+      }
+    }, 1, 1, TimeUnit.MINUTES);
   }
 
   public static void cleanupExpiredScheduledUsers(final ReadyCheckManager.ReadyCheck readyCheck) {
     final long currentTime = System.currentTimeMillis();
-    final Set<String> expiredUsers =
-        readyCheck.getScheduledUsers().entrySet().stream()
-            .filter(entry -> entry.getValue().readyTimestamp() <= currentTime)
-            .map(java.util.Map.Entry::getKey)
-            .collect(Collectors.toSet());
+    final Set<String> expiredUsers = readyCheck.getScheduledUsers().entrySet().stream()
+        .filter(entry -> entry.getValue().readyTimestamp() <= currentTime)
+        .map(java.util.Map.Entry::getKey)
+        .collect(Collectors.toSet());
 
     expiredUsers.forEach(userId -> readyCheck.getScheduledUsers().remove(userId));
   }
@@ -153,7 +150,7 @@ public final class ReadyCheckScheduler {
     final Guild guild = jda.getGuildById(readyCheck.getGuildId());
     if (guild == null) return false;
 
-    final Set<String> allUsers = ReadyCheckUtils.getAllUsers(readyCheck);
+    final Set<String> allUsers = getAllUsers(readyCheck);
     final Set<String> botUsers = new HashSet<>();
 
     for (final String userId : allUsers) {
@@ -182,31 +179,25 @@ public final class ReadyCheckScheduler {
     if (guild == null) return false;
 
     boolean anyChanges = false;
-    final Set<String> allUsers = ReadyCheckUtils.getAllUsers(readyCheck);
+    final Set<String> allUsers = getAllUsers(readyCheck);
 
     for (final String userId : allUsers) {
-      if (!shouldProcessUser(readyCheck, userId, guild)) {
+      if (isUserAlreadyProcessed(readyCheck, userId)) {
         continue;
       }
 
       final Member member = guild.getMemberById(userId);
-      if (member != null && shouldAutoReadyUserInVoice(member)) {
+      if (member == null) {
+        continue;
+      }
+
+      if (shouldAutoReadyUserInVoice(member)) {
         autoReadyUserInVoice(readyCheck, userId);
         anyChanges = true;
       }
     }
 
     return anyChanges;
-  }
-
-  private static boolean shouldProcessUser(
-      ReadyCheckManager.ReadyCheck readyCheck, String userId, Guild guild) {
-    if (isUserAlreadyProcessed(readyCheck, userId)) {
-      return false;
-    }
-
-    Member member = guild.getMemberById(userId);
-    return member != null;
   }
 
   private static void scheduleUserReady(
@@ -220,19 +211,17 @@ public final class ReadyCheckScheduler {
     final Duration delay = Duration.between(Instant.now(), targetTime);
     final long delayMinutes = Math.max(1, delay.toMinutes());
 
-    final ScheduledFuture<?> reminderFuture =
-        scheduler.schedule(
-            () -> sendReadyReminder(readyCheck.getId(), userId, jda),
-            delayMinutes,
-            TimeUnit.MINUTES);
+    final ScheduledFuture<?> reminderFuture = scheduler.schedule(
+        () -> sendReadyReminder(readyCheck.getId(), userId, jda),
+        delayMinutes,
+        TimeUnit.MINUTES);
 
     final ReadyCheckManager.ScheduledUser scheduledUser =
         new ReadyCheckManager.ScheduledUser(targetTime.toEpochMilli(), reminderFuture);
     readyCheck.getScheduledUsers().put(userId, scheduledUser);
   }
 
-  public static void sendReadyReminder(
-      final String readyCheckId, final String userId, final JDA jda) {
+  public static void sendReadyReminder(final String readyCheckId, final String userId, final JDA jda) {
     final ReadyCheckManager.ReadyCheck readyCheck =
         ReadyCheckManager.getActiveReadyCheck(readyCheckId);
     if (readyCheck == null) return;
@@ -284,14 +273,12 @@ public final class ReadyCheckScheduler {
       final TextChannel channel,
       final JDA jda) {
     if (readyCheck.getMessageId() != null) {
-      channel
-          .retrieveMessageById(readyCheck.getMessageId())
-          .queue(
-              oldMessage -> {
-                oldMessage.delete().queue(null, error -> {});
-                sendUpdatedReadyCheckWithReminder(readyCheckId, member, jda);
-              },
-              error -> sendUpdatedReadyCheckWithReminder(readyCheckId, member, jda));
+      channel.retrieveMessageById(readyCheck.getMessageId()).queue(
+          oldMessage -> {
+            oldMessage.delete().queue(null, error -> {});
+            sendUpdatedReadyCheckWithReminder(readyCheckId, member, jda);
+          },
+          error -> sendUpdatedReadyCheckWithReminder(readyCheckId, member, jda));
     } else {
       sendUpdatedReadyCheckWithReminder(readyCheckId, member, jda);
     }
@@ -304,32 +291,29 @@ public final class ReadyCheckScheduler {
     if (readyCheck == null) return;
 
     final Guild guild = jda.getGuildById(readyCheck.getGuildId());
-    final TextChannel channel =
-        ReadyCheckUtils.getChannelFromGuild(guild, readyCheck.getChannelId());
+    final TextChannel channel = getChannelFromGuild(guild, readyCheck.getChannelId());
     if (channel == null) return;
 
-    final var embed =
-        ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, jda, readyCheck.getDescription());
-    final var mainButtons = ReadyCheckUtils.createMainButtons(readyCheckId);
-    final var saveButton = ReadyCheckUtils.createSaveButton(readyCheckId);
-    final String reminderText = "⏰ " + member.getAsMention() + " it's time to be ready!";
+    final var embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, jda, readyCheck.getDescription());
+    final var mainButtons = createMainButtons(readyCheckId);
+    final var saveButton = createSaveButton(readyCheckId);
+    
+    final String reminderText = ReadyCheckManager.isSpecialMode() 
+        ? "⚰️ " + member.getAsMention() + " y̴̰̅o̶̺͝ṵ̵̈r̶̰̈ ̶̰̇ṫ̵̰ḭ̸̈m̶̰̈ḛ̵̈ ̶̰̈ḧ̵̰ä̶̰̇s̵̱̊ ̸̰̈c̶̰̈ö̵̰m̶̰̈ḛ̵̈"
+        : "⏰ " + member.getAsMention() + " it's time to be ready!";
 
-    channel
-        .sendMessage(reminderText)
+    channel.sendMessage(reminderText)
         .setEmbeds(embed.build())
         .setComponents(ActionRow.of(mainButtons), ActionRow.of(saveButton))
         .queue(newMessage -> readyCheck.setMessageId(newMessage.getId()));
   }
 
-  private static void ensureUserInTargets(
-      final ReadyCheckManager.ReadyCheck readyCheck, final String userId) {
+  private static void ensureUserInTargets(final ReadyCheckManager.ReadyCheck readyCheck, final String userId) {
     readyCheck.getTargetUsers().add(userId);
   }
 
-  private static boolean isUserAlreadyProcessed(
-      final ReadyCheckManager.ReadyCheck readyCheck, final String userId) {
-    return readyCheck.getReadyUsers().contains(userId)
-        || readyCheck.getPassedUsers().contains(userId);
+  private static boolean isUserAlreadyProcessed(final ReadyCheckManager.ReadyCheck readyCheck, final String userId) {
+    return readyCheck.getReadyUsers().contains(userId) || readyCheck.getPassedUsers().contains(userId) || readyCheck.getMaybeUsers().contains(userId);
   }
 
   private static boolean shouldAutoReadyUserInVoice(final Member member) {
@@ -338,10 +322,33 @@ public final class ReadyCheckScheduler {
         && !member.getVoiceState().isDeafened();
   }
 
-  private static void autoReadyUserInVoice(
-      final ReadyCheckManager.ReadyCheck readyCheck, final String userId) {
-    readyCheck.getReadyUsers().add(userId);
+  private static void autoReadyUserInVoice(final ReadyCheckManager.ReadyCheck readyCheck, final String userId) {
+    if (!readyCheck.getMaybeUsers().contains(userId)) {
+      readyCheck.getReadyUsers().add(userId);
+    }
     cancelExistingScheduledUser(readyCheck, userId);
     readyCheck.getUserTimers().remove(userId);
+  }
+
+  private static Set<String> getAllUsers(final ReadyCheckManager.ReadyCheck readyCheck) {
+    final Set<String> allUsers = new HashSet<>(readyCheck.getTargetUsers());
+    allUsers.add(readyCheck.getInitiatorId());
+    return allUsers;
+  }
+
+  private static TextChannel getChannelFromGuild(final Guild guild, final String channelId) {
+    return guild != null ? guild.getTextChannelById(channelId) : null;
+  }
+
+  private static java.util.List<net.dv8tion.jda.api.interactions.components.buttons.Button> createMainButtons(final String readyCheckId) {
+    return java.util.List.of(
+        net.dv8tion.jda.api.interactions.components.buttons.Button.success("toggle_ready_" + readyCheckId, "Toggle Ready"),
+        net.dv8tion.jda.api.interactions.components.buttons.Button.primary("ready_at_" + readyCheckId, "Ready At..."),
+        net.dv8tion.jda.api.interactions.components.buttons.Button.secondary("maybe_" + readyCheckId, "Maybe"),
+        net.dv8tion.jda.api.interactions.components.buttons.Button.danger("pass_" + readyCheckId, "Pass"));
+  }
+
+  private static java.util.List<net.dv8tion.jda.api.interactions.components.buttons.Button> createSaveButton(final String readyCheckId) {
+    return java.util.List.of(net.dv8tion.jda.api.interactions.components.buttons.Button.secondary("save_ready_" + readyCheckId, "💾"));
   }
 }

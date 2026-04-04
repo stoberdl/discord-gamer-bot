@@ -1,6 +1,6 @@
-package com.projects.gamer.listeners;
+package com.projects.listeners;
 
-import com.projects.gamer.GamerReadyCheckManager;
+import com.projects.ReadyCheckManager;
 import java.util.List;
 import java.util.Objects;
 import net.dv8tion.jda.api.entities.Member;
@@ -9,7 +9,7 @@ import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 
-public final class GamerSelectionMenuListener extends ListenerAdapter {
+public final class SelectionMenuListener extends ListenerAdapter {
   private static final String SELECT_SAVED_READY = "select_saved_ready";
 
   @Override
@@ -55,7 +55,7 @@ public final class GamerSelectionMenuListener extends ListenerAdapter {
 
     final String hashCode = parts[1];
 
-    final GamerReadyCheckManager.SavedReadyCheck savedCheck =
+    final ReadyCheckManager.SavedReadyCheck savedCheck =
         findSavedCheckByHashCode(guildId, hashCode);
     if (savedCheck == null) {
       event.reply("The selected saved configuration no longer exists!").setEphemeral(true).queue();
@@ -63,9 +63,9 @@ public final class GamerSelectionMenuListener extends ListenerAdapter {
     }
 
     final String existingCheckId =
-        GamerReadyCheckManager.findExistingReadyCheck(guildId, savedCheck, initiator.getId());
-    if (existingCheckId != null && GamerReadyCheckManager.isReadyCheckOngoing(existingCheckId)) {
-      GamerReadyCheckManager.resendExistingReadyCheck(existingCheckId, event.getJDA());
+        ReadyCheckManager.findExistingReadyCheck(guildId, savedCheck, initiator.getId());
+    if (existingCheckId != null && ReadyCheckManager.isReadyCheckOngoing(existingCheckId)) {
+      ReadyCheckManager.resendExistingReadyCheck(existingCheckId, event.getJDA());
       event
           .reply(
               "♻️ Found an existing ready check with the same members! Refreshing that one"
@@ -86,18 +86,18 @@ public final class GamerSelectionMenuListener extends ListenerAdapter {
     }
 
     final String readyCheckId =
-        GamerReadyCheckManager.createUserReadyCheck(
+        ReadyCheckManager.createUserReadyCheck(
             guildId, channel.getId(), initiator.getId(), targetMembers);
 
     final boolean useMentions =
         componentId.equals(SELECT_SAVED_READY) ? savedCheck.getMentionPeople() : mentionPeople;
-    GamerReadyCheckManager.setMentionPreference(readyCheckId, useMentions);
+    ReadyCheckManager.setMentionPreference(readyCheckId, useMentions);
 
-    final String description = GamerReadyCheckManager.isSpecialMode()
+    final String description = ReadyCheckManager.isSpecialMode()
         ? "**" + initiator.getEffectiveName() + "** s̶̰̈ṵ̵̇m̶̰̈m̵̰̈ö̶̰ṉ̵̊ḛ̸̈d̶̰̈ ̶̰̈ä̵̰ ̶̰̇d̵̰̈ä̶̰̇ṟ̵̊k̸̰̈ ̶̰̈r̵̰̈ḭ̸̈ṫ̶̰ṵ̵̇ä̶̰l̵̰̇ for specific souls"
         : "**" + initiator.getEffectiveName() + "[text kept private]";
 
-    GamerReadyCheckManager.createReadyCheckResponse(
+    ReadyCheckManager.createReadyCheckResponse(
         event,
         readyCheckId,
         targetMembers,
@@ -119,8 +119,8 @@ public final class GamerSelectionMenuListener extends ListenerAdapter {
       return;
     }
 
-    final GamerReadyCheckManager.SavedReadyCheck savedCheck =
-        GamerReadyCheckManager.getSavedReadyChecks(guildId).stream()
+    final ReadyCheckManager.SavedReadyCheck savedCheck =
+        ReadyCheckManager.getSavedReadyChecks(guildId).stream()
             .filter(check -> !check.isUserBased() && selectedRoleId.equals(check.getRoleId()))
             .findFirst()
             .orElse(null);
@@ -139,20 +139,20 @@ public final class GamerSelectionMenuListener extends ListenerAdapter {
     }
 
     final String readyCheckId =
-        GamerReadyCheckManager.createReadyCheck(
+        ReadyCheckManager.createReadyCheck(
             guildId, channel.getId(), initiator.getId(), targetRole.getId(), targetMembers);
 
     final boolean useMentions =
         componentId.equals(SELECT_SAVED_READY) && savedCheck != null
             ? savedCheck.getMentionPeople()
             : mentionPeople;
-    GamerReadyCheckManager.setMentionPreference(readyCheckId, useMentions);
+    ReadyCheckManager.setMentionPreference(readyCheckId, useMentions);
 
-    final String description = GamerReadyCheckManager.isSpecialMode()
+    final String description = ReadyCheckManager.isSpecialMode()
         ? "**" + initiator.getEffectiveName() + "** s̶̰̈ṵ̵̇m̶̰̈m̵̰̈ö̶̰ṉ̵̊ḛ̸̈d̶̰̈ ̶̰̈ä̵̰ ̶̰̇d̵̰̈ä̶̰̇ṟ̵̊k̸̰̈ ̶̰̈r̵̰̈ḭ̸̈ṫ̶̰ṵ̵̇ä̶̰l̵̰̇ for " + targetRole.getAsMention()
         : "**" + initiator.getEffectiveName() + "** started a ready check for " + targetRole.getAsMention();
 
-    GamerReadyCheckManager.createReadyCheckResponse(
+    ReadyCheckManager.createReadyCheckResponse(
         event,
         readyCheckId,
         targetMembers,
@@ -160,9 +160,9 @@ public final class GamerSelectionMenuListener extends ListenerAdapter {
         description);
   }
 
-  private GamerReadyCheckManager.SavedReadyCheck findSavedCheckByHashCode(
+  private ReadyCheckManager.SavedReadyCheck findSavedCheckByHashCode(
       final String guildId, final String hashCode) {
-    return GamerReadyCheckManager.getSavedReadyChecks(guildId).stream()
+    return ReadyCheckManager.getSavedReadyChecks(guildId).stream()
         .filter(
             check ->
                 check.isUserBased()
