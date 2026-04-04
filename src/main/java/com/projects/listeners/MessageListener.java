@@ -1,13 +1,20 @@
 package com.projects.listeners;
 
 import com.projects.ReadyCheckManager;
+import com.projects.ai.ClaudeCliRunner;
+import com.projects.botconfig.AiConfig;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.dv8tion.jda.api.entities.Member;
+import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.slf4j.Logger;
@@ -17,6 +24,10 @@ public final class MessageListener extends ListenerAdapter {
   private static final Logger logger = LoggerFactory.getLogger(MessageListener.class);
   private static final Random random = new Random();
   private static final Pattern R_PATTERN = Pattern.compile("^[rR](?:\\s+(in|at)\\s+([\\w:.,\\s]{1,50}))?$");
+  private static final int MAX_DISCORD_LENGTH = 2000;
+  private static final int MAX_CHUNKS = 5;
+  private final Map<String, Long> aiCooldowns = new ConcurrentHashMap<>();
+  private final Map<String, Boolean> processedMessages = new ConcurrentHashMap<>();
 
   private static final List<String> NORMAL_RESPONSES = Arrays.asList(
           "oh great, another ping",
@@ -98,6 +109,16 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
+    // Deduplicate - JDA can fire the same message event twice
+    final String msgId = event.getMessageId();
+    if (processedMessages.putIfAbsent(msgId, Boolean.TRUE) != null) {
+      return;
+    }
+    // Prevent memory leak - cap at 500 entries
+    if (processedMessages.size() > 500) {
+      processedMessages.clear();
+    }
+
     final String messageContent = event.getMessage().getContentRaw().trim();
 
     if (event.getMessage().getMentions().isMentioned(event.getJDA().getSelfUser())) {
@@ -118,6 +139,16 @@ public final class MessageListener extends ListenerAdapter {
   }
 
   private void handleBotMention(final MessageReceivedEvent event) {
+    final String raw = event.getMessage().getContentRaw().trim();
+    final String selfId = event.getJDA().getSelfUser().getId();
+    final String mentionText = raw.replaceAll("<@!?" + selfId + ">", "").trim();
+    logger.debug("Bot mention - raw: '{}', mentionText: '{}'", raw, mentionText);
+
+    if (!mentionText.isEmpty()) {
+      handleAiChat(event, mentionText);
+      return;
+    }
+
     boolean isSpecialMode = ReadyCheckManager.isSpecialMode();
     String response;
 
@@ -131,6 +162,203 @@ public final class MessageListener extends ListenerAdapter {
     }
 
     event.getChannel().sendMessage(response).queue();
+  }
+
+  private void handleAiChat(final MessageReceivedEvent event, final String mentionText) {
+    final String userId = event.getAuthor().getId();
+
+    String model = "sonnet";
+    String message = mentionText;
+    if (mentionText.startsWith("o ") || mentionText.equals("o")) {
+      model = "opus";
+      message = mentionText.substring(1).trim();
+    }
+
+    if ("opus".equals(model) && !AiConfig.canUseOpus(userId)) {
+      event.getChannel().sendMessage("no").queue();
+      return;
+    }
+
+    if (message.isEmpty()) {
+      event.getChannel().sendMessage("Say something.").queue();
+      return;
+    }
+
+    final long now = System.currentTimeMillis();
+    final Long lastUsed = aiCooldowns.get(userId);
+    if (lastUsed != null && (now - lastUsed) < AiConfig.getRateLimitMs()) {
+      final long remaining = (AiConfig.getRateLimitMs() - (now - lastUsed)) / 1000;
+      event.getChannel().sendMessage("Cooldown. Wait " + remaining + "s.").queue();
+      return;
+    }
+    aiCooldowns.put(userId, now);
+
+    if (message.length() > MAX_DISCORD_LENGTH) {
+      message = message.substring(0, MAX_DISCORD_LENGTH);
+    }
+
+    final String finalMessage = message;
+    final String finalModel = model;
+
+    Thread.startVirtualThread(() -> {
+      // Keep typing indicator alive every 8s until response is ready
+      final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
+      Thread.startVirtualThread(() -> {
+        while (!typingStop.get()) {
+          event.getChannel().sendTyping().queue();
+          try { Thread.sleep(8000); } catch (InterruptedException e) { break; }
+        }
+      });
+
+      try {
+        final String allowedTools = AiConfig.getAllowedToolsFlag(userId);
+        final String conversationContext = wantsChatHistory(finalMessage)
+            ? buildFullChannelContext(event)
+            : buildConversationContext(event);
+        final String response = ClaudeCliRunner.run(finalMessage, finalModel, allowedTools, conversationContext);
+        sendChunked(event, response);
+      } finally {
+        typingStop.set(true);
+      }
+    });
+  }
+
+  private String buildConversationContext(final MessageReceivedEvent event) {
+    try {
+      final long selfId = event.getJDA().getSelfUser().getIdLong();
+      final String selfIdStr = event.getJDA().getSelfUser().getId();
+      final List<Message> history = event.getChannel().getHistory().retrievePast(50).complete();
+
+      if (history == null || history.isEmpty()) {
+        return null;
+      }
+
+      // History comes newest-first, reverse to chronological
+      final List<Message> chronological = new ArrayList<>(history);
+      Collections.reverse(chronological);
+
+      final List<String> turns = new ArrayList<>();
+
+      for (int i = 0; i < chronological.size(); i++) {
+        final Message msg = chronological.get(i);
+        final String content = msg.getContentRaw().trim();
+
+        if (content.isEmpty()) {
+          continue;
+        }
+
+        if (!msg.getAuthor().isBot() && msg.getMentions().isMentioned(event.getJDA().getSelfUser())) {
+          final String cleaned = content.replaceAll("<@!?" + selfIdStr + ">", "").trim();
+          if (!cleaned.isEmpty()) {
+            final String truncated = cleaned.length() > 500 ? cleaned.substring(0, 500) + "..." : cleaned;
+            turns.add("User (" + msg.getAuthor().getName() + "): " + truncated);
+          }
+          continue;
+        }
+
+        if (msg.getAuthor().getIdLong() == selfId && msg.getEmbeds().isEmpty()) {
+          if (!turns.isEmpty() && turns.get(turns.size() - 1).startsWith("User")) {
+            final String truncated = content.length() > 500 ? content.substring(0, 500) + "..." : content;
+            turns.add("Assistant: " + truncated);
+          }
+        }
+      }
+
+      if (turns.isEmpty()) {
+        return null;
+      }
+
+      return "Previous conversation in this channel:\n" + String.join("\n", turns);
+
+    } catch (final Exception e) {
+      logger.debug("Failed to build conversation context: {}", e.getMessage());
+      return null;
+    }
+  }
+
+  private static final Pattern CHAT_HISTORY_PATTERN = Pattern.compile(
+      "(?i)("
+      + "[text kept private]"
+      + "|tldr|tl;dr"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "|last.*(message|few|\\d+)"
+      + "|what did \\S+ say"
+      + "|who said"
+      + "|what.*(in here|in this)"
+      + "|fill me in"
+      + "|bring me up to speed"
+      + "|what.*(missed|miss)"
+      + ")"
+  );
+
+  private boolean wantsChatHistory(final String message) {
+    return CHAT_HISTORY_PATTERN.matcher(message).find();
+  }
+
+  private String buildFullChannelContext(final MessageReceivedEvent event) {
+    try {
+      final long selfId = event.getJDA().getSelfUser().getIdLong();
+      final List<Message> history = event.getChannel().getHistory().retrievePast(50).complete();
+
+      if (history == null || history.isEmpty()) {
+        return null;
+      }
+
+      final List<Message> chronological = new ArrayList<>(history);
+      Collections.reverse(chronological);
+
+      final List<String> lines = new ArrayList<>();
+
+      for (final Message msg : chronological) {
+        final String content = msg.getContentRaw().trim();
+        if (content.isEmpty()) {
+          continue;
+        }
+
+        if (msg.getAuthor().getIdLong() == selfId && !msg.getEmbeds().isEmpty()) {
+          continue;
+        }
+
+        final String author = msg.getAuthor().getIdLong() == selfId
+            ? "R (you)"
+            : msg.getAuthor().getName();
+        final String truncated = content.length() > 300 ? content.substring(0, 300) + "..." : content;
+        lines.add(author + ": " + truncated);
+      }
+
+      if (lines.isEmpty()) {
+        return null;
+      }
+
+      return "[text kept private]" + String.join("\n", lines);
+
+    } catch (final Exception e) {
+      logger.debug("[text kept private]", e.getMessage());
+      return null;
+    }
+  }
+
+  private void sendChunked(final MessageReceivedEvent event, final String text) {
+    if (text.length() <= MAX_DISCORD_LENGTH) {
+      event.getChannel().sendMessage(text).queue();
+      return;
+    }
+
+    int sent = 0;
+    int offset = 0;
+    while (offset < text.length() && sent < MAX_CHUNKS) {
+      int end = Math.min(offset + MAX_DISCORD_LENGTH, text.length());
+      if (end < text.length()) {
+        final int newline = text.lastIndexOf('\n', end);
+        if (newline > offset) {
+          end = newline;
+        }
+      }
+      event.getChannel().sendMessage(text.substring(offset, end)).queue();
+      offset = end;
+      sent++;
+    }
   }
 
   private void handleRMessage(

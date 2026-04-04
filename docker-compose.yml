@@ -7,8 +7,13 @@ services:
     env_file:
       - .env
     environment:
-      - TZ=America/New_York
+      - TZ=America/Chicago
+      - AI_USERS_OPUS=${AI_USERS_OPUS}
+      - AI_TOOLS_NONE=${AI_TOOLS_NONE}
+      - AI_TOOLS_READ=${AI_TOOLS_READ}
+      - AI_TOOLS_FULL=${AI_TOOLS_FULL}
     volumes:
       - /etc/timezone:/etc/timezone:ro
       - /etc/localtime:/etc/localtime:ro
+      - ~/.claude:/root/.claude:ro
     restart: unless-stopped

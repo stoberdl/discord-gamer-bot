@@ -1,0 +1,133 @@
+package com.projects.ai;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public final class ClaudeCliRunner {
+  private static final Logger logger = LoggerFactory.getLogger(ClaudeCliRunner.class);
+  private static final int TIMEOUT_SECONDS = 60;
+  private static final Semaphore CONCURRENCY = new Semaphore(1);
+
+  private ClaudeCliRunner() {}
+
+  /**
+   * Runs claude CLI and returns the response.
+   *
+   * @param message        the user's message
+   * @param model          "sonnet" or "opus"
+   * @param allowedTools   tool flag value, or null to omit (use claude defaults)
+   * @return claude's response text, or an error message
+   */
+  public static String run(final String message, final String model, final String allowedTools,
+      final String conversationContext) {
+    if (!CONCURRENCY.tryAcquire()) {
+      return "[text kept private]";
+    }
+    try {
+      return execute(message, model, allowedTools, conversationContext);
+    } finally {
+      CONCURRENCY.release();
+    }
+  }
+
+  private static String execute(final String message, final String model, final String allowedTools,
+      final String conversationContext) {
+    final List<String> command = buildCommand(message, model, allowedTools, conversationContext);
+    logger.info("Running claude CLI: model={}, tools={}", model, allowedTools);
+
+    try {
+      final ProcessBuilder pb = new ProcessBuilder(command);
+      pb.redirectInput(new File(getDevNull()));
+      final Process process = pb.start();
+
+      final StringBuilder stdout = new StringBuilder();
+      final StringBuilder stderr = new StringBuilder();
+
+      final Thread stderrThread = Thread.startVirtualThread(() -> {
+        try (BufferedReader reader = new BufferedReader(
+            new InputStreamReader(process.getErrorStream(), StandardCharsets.UTF_8))) {
+          String line;
+          while ((line = reader.readLine()) != null) {
+            if (!stderr.isEmpty()) {
+              stderr.append("\n");
+            }
+            stderr.append(line);
+          }
+        } catch (final Exception ignored) {}
+      });
+
+      try (BufferedReader reader = new BufferedReader(
+          new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+          if (!stdout.isEmpty()) {
+            stdout.append("\n");
+          }
+          stdout.append(line);
+        }
+      }
+
+      final boolean finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+      if (!finished) {
+        process.destroyForcibly();
+        logger.warn("Claude CLI timed out after {}s", TIMEOUT_SECONDS);
+        return "Request timed out.";
+      }
+
+      stderrThread.join(5000);
+      if (!stderr.isEmpty()) {
+        logger.warn("Claude CLI stderr: {}", stderr);
+      }
+
+      final int exitCode = process.exitValue();
+      if (exitCode != 0) {
+        logger.warn("Claude CLI exited with code {}: {}", exitCode, stderr);
+        return "[text kept private]" + exitCode + ").";
+      }
+
+      final String result = stdout.toString().trim();
+      return result.isEmpty() ? "No response." : result;
+
+    } catch (final Exception e) {
+      logger.error("Failed to run claude CLI", e);
+      return "Failed to run Claude: " + e.getMessage();
+    }
+  }
+
+  private static String getDevNull() {
+    return System.getProperty("os.name").toLowerCase().contains("win") ? "NUL" : "/dev/null";
+  }
+
+  private static final String SYSTEM_PROMPT =
+      "[text kept private]"
+      + "[text kept private]";
+
+  private static List<String> buildCommand(final String message, final String model,
+      final String allowedTools, final String conversationContext) {
+    final List<String> cmd = new ArrayList<>();
+    cmd.add("claude");
+    cmd.add("--print");
+    cmd.add("--model");
+    cmd.add(model);
+    cmd.add("--system-prompt");
+    cmd.add(SYSTEM_PROMPT);
+    if (allowedTools != null) {
+      cmd.add("--allowedTools");
+      cmd.add(allowedTools);
+    }
+    if (conversationContext != null && !conversationContext.isEmpty()) {
+      cmd.add("--append-system-prompt");
+      cmd.add(conversationContext);
+    }
+    cmd.add(message);
+    return cmd;
+  }
+}
