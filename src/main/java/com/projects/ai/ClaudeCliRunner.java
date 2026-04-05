@@ -47,10 +47,24 @@ public final class ClaudeCliRunner {
       final ProcessBuilder pb = new ProcessBuilder(command);
       pb.directory(new File("/app/project"));
       pb.redirectInput(new File(getDevNull()));
+      logger.debug("Starting claude CLI process: model={}", model);
       final Process process = pb.start();
 
       final StringBuilder stdout = new StringBuilder();
       final StringBuilder stderr = new StringBuilder();
+
+      final Thread stdoutThread = Thread.startVirtualThread(() -> {
+        try (BufferedReader reader = new BufferedReader(
+            new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+          String line;
+          while ((line = reader.readLine()) != null) {
+            if (!stdout.isEmpty()) {
+              stdout.append("\n");
+            }
+            stdout.append(line);
+          }
+        } catch (final Exception ignored) {}
+      });
 
       final Thread stderrThread = Thread.startVirtualThread(() -> {
         try (BufferedReader reader = new BufferedReader(
@@ -65,25 +79,18 @@ public final class ClaudeCliRunner {
         } catch (final Exception ignored) {}
       });
 
-      try (BufferedReader reader = new BufferedReader(
-          new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-        String line;
-        while ((line = reader.readLine()) != null) {
-          if (!stdout.isEmpty()) {
-            stdout.append("\n");
-          }
-          stdout.append(line);
-        }
-      }
-
       final boolean finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
       if (!finished) {
         process.destroyForcibly();
-        logger.warn("Claude CLI timed out after {}s", TIMEOUT_SECONDS);
+        stdoutThread.join(3000);
+        stderrThread.join(3000);
+        logger.warn("Claude CLI timed out after {}s. stderr: {}", TIMEOUT_SECONDS, stderr);
         return "Request timed out.";
       }
 
+      stdoutThread.join(5000);
       stderrThread.join(5000);
+
       if (!stderr.isEmpty()) {
         logger.warn("Claude CLI stderr: {}", stderr);
       }
