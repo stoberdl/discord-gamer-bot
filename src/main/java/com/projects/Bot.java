@@ -2,6 +2,8 @@ package com.projects;
 
 import com.projects.botconfig.BotConfig;
 import com.projects.listeners.*;
+import java.io.File;
+import java.nio.file.Files;
 import java.util.EnumSet;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
@@ -50,6 +52,7 @@ public final class Bot {
       ReadyCheckManager.setJDA(jda);
       registerSlashCommands();
       initializeBotAvatar();
+      reportBuildFailure();
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
       Thread.currentThread().interrupt();
@@ -73,6 +76,26 @@ public final class Bot {
     }
 
     logger.info("Supabase configuration validated");
+  }
+
+  private static void reportBuildFailure() {
+    try {
+      final File errorFile = new File("/app/last-build-error.txt");
+      if (errorFile.exists()) {
+        final String error = Files.readString(errorFile.toPath());
+        logger.warn("Previous build failed: {}", error);
+        jda.getGuilds().stream().findFirst().ifPresent(guild ->
+            guild.getTextChannels().stream().findFirst().ifPresent(channel -> {
+              final String msg = error.length() > 1800
+                  ? error.substring(0, 1800) + "..." : error;
+              channel.sendMessage("**Build failed — rolled back to last good version.**\n```\n"
+                  + msg + "\n```").queue();
+            }));
+        errorFile.delete();
+      }
+    } catch (final Exception e) {
+      logger.error("Failed to report build error", e);
+    }
   }
 
   private static void registerSlashCommands() {

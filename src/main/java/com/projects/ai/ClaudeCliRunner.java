@@ -45,6 +45,7 @@ public final class ClaudeCliRunner {
 
     try {
       final ProcessBuilder pb = new ProcessBuilder(command);
+      pb.directory(new File("/app/project"));
       pb.redirectInput(new File(getDevNull()));
       final Process process = pb.start();
 
@@ -134,14 +135,14 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "All templates accept: title, color (hex like #5865F2), footer (optional), "
       + "[text kept private]"
+      + "For image_url: Search for a direct image URL using your web search tool.\n"
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
-      + "[text kept private]"
+      + "NEVER guess or invent a URL. The URL must be a real direct image link.\n\n"
       + "IMPORTANT: Do NOT use markdown (**bold**, *italic*) inside card data. The card renderer handles all styling. Just use plain text.\n\n"
-      + "[text kept private]"
-      + "[text kept private]"
+      + "ONLY use send_card when the user specifically asks for a tier list. For everything else, use plain text.\n\n"
       + "DISCORD ACTIONS:\n"
       + "[text kept private]"
       + "[text kept private]"
@@ -159,6 +160,7 @@ public final class ClaudeCliRunner {
     final List<String> cmd = new ArrayList<>();
     cmd.add("claude");
     cmd.add("--print");
+    cmd.add("--dangerously-skip-permissions");
     cmd.add("--model");
     cmd.add(model);
     cmd.add("--system-prompt");

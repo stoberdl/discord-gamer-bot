@@ -123,6 +123,11 @@ public final class MessageListener extends ListenerAdapter {
 
     final String messageContent = event.getMessage().getContentRaw().trim();
 
+    if (messageContent.startsWith("!rebuild")) {
+      handleRebuild(event, messageContent);
+      return;
+    }
+
     if (event.getMessage().getMentions().isMentioned(event.getJDA().getSelfUser())) {
       handleBotMention(event);
       return;
@@ -138,6 +143,41 @@ public final class MessageListener extends ListenerAdapter {
       final String timeValue = matcher.group(2);
       handleRMessage(event, timeType, timeValue);
     }
+  }
+
+  private void handleRebuild(final MessageReceivedEvent event, final String messageContent) {
+    final String userId = event.getAuthor().getId();
+
+    if (!AiConfig.canUseOpus(userId)) {
+      return;
+    }
+
+    final String instruction = messageContent.length() > 8
+        ? messageContent.substring(8).trim() : "";
+
+    if (instruction.isEmpty()) {
+      event.getChannel().sendMessage("Rebuilding and restarting...").queue(
+          msg -> System.exit(42));
+      return;
+    }
+
+    event.getChannel().sendMessage("Working on it...").queue();
+    event.getChannel().sendTyping().queue();
+
+    Thread.startVirtualThread(() -> {
+      try {
+        final String tools = AiConfig.getAllowedToolsFlag(userId);
+        final String response = ClaudeCliRunner.run(instruction, "opus", tools, null);
+
+        final String truncated = response.length() > 1800
+            ? response.substring(0, 1800) + "..." : response;
+        event.getChannel().sendMessage(truncated + "\n\nRebuilding...").queue(
+            msg -> System.exit(42));
+      } catch (final Exception e) {
+        logger.error("Rebuild instruction failed", e);
+        event.getChannel().sendMessage("Failed: " + e.getMessage()).queue();
+      }
+    });
   }
 
   private void handleBotMention(final MessageReceivedEvent event) {

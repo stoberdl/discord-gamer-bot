@@ -4,6 +4,7 @@ services:
   gamer-bot:
     build: .
     container_name: gamer-bot
+    entrypoint: ["/bin/bash", "/app/project/scripts/dev-entrypoint.sh"]
     env_file:
       - .env
     environment:
@@ -13,7 +14,21 @@ services:
       - AI_TOOLS_READ=${AI_TOOLS_READ}
       - AI_TOOLS_FULL=${AI_TOOLS_FULL}
     volumes:
+      - .:/app/project
       - /etc/timezone:/etc/timezone:ro
       - /etc/localtime:/etc/localtime:ro
       - ~/.claude:/root/.claude:ro
+      - ~/.gitconfig:/root/.gitconfig:ro
+      - ~/.ssh:/root/.ssh:ro
+    restart: unless-stopped
+
+  watchtower:
+    image: containrrr/watchtower
+    container_name: watchtower
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - WATCHTOWER_CLEANUP=true
+      - WATCHTOWER_POLL_INTERVAL=120
+      - WATCHTOWER_INCLUDE_STOPPED=false
     restart: unless-stopped
