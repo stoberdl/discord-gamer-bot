@@ -29,15 +29,20 @@ public final class AiConfig {
     return RATE_LIMIT_MS;
   }
 
-  
+  /**
+   * Returns the --allowedTools flag value for a user.
+   * Full tools = all tools including web, file, and bash access.
+   * Read tools = file reading + web search
+   * None = web search only (safe default)
+   */
   public static String getAllowedToolsFlag(final String userId) {
     if (TOOLS_FULL_USERS.contains(userId)) {
-      return null;
+      return "WebSearch,WebFetch,Read,Glob,Grep,Edit,Write,Bash,Agent";
     }
     if (TOOLS_READ_USERS.contains(userId)) {
-      return "Read,Glob,Grep";
+      return "WebSearch,WebFetch,Read,Glob,Grep";
     }
-    return "";
+    return "WebSearch,WebFetch";
   }
 
   private static Set<String> parseIds(final String envVarName) {

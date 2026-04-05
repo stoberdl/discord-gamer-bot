@@ -3,11 +3,18 @@ FROM eclipse-temurin:21-jdk
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y maven curl \
+    libnss3 libatk-bridge2.0-0 libdrm2 libxkbcommon0 libgbm1 \
+    libpango-1.0-0 libcairo2 libasound2t64 libxshmfence1 \
+    libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+    fonts-noto-color-emoji \
     && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && apt-get install -y nodejs \
     && rm -rf /var/lib/apt/lists/*
 
 RUN npm install -g @anthropic-ai/claude-code
+
+COPY scripts ./scripts
+RUN cd scripts && npm install
 
 COPY pom.xml .
 COPY src ./src

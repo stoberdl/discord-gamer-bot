@@ -1,0 +1,7 @@
+{
+  "name": "discord-card-renderer",
+  "private": true,
+  "dependencies": {
+    "puppeteer": "^23.0.0"
+  }
+}

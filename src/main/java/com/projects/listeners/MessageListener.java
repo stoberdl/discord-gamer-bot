@@ -2,7 +2,9 @@ package com.projects.listeners;
 
 import com.projects.ReadyCheckManager;
 import com.projects.ai.ClaudeCliRunner;
+import com.projects.ai.DiscordCommandExecutor;
 import com.projects.botconfig.AiConfig;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -216,7 +218,26 @@ public final class MessageListener extends ListenerAdapter {
             ? buildFullChannelContext(event)
             : buildConversationContext(event);
         final String response = ClaudeCliRunner.run(finalMessage, finalModel, allowedTools, conversationContext);
-        sendChunked(event, response);
+
+        final var result = DiscordCommandExecutor.parseAndExecute(
+            response, event.getJDA(), event.getChannel().getId());
+
+        if (result.hasImages()) {
+          for (final String imagePath : result.imagePaths()) {
+            final File imageFile = new File(imagePath);
+            if (imageFile.exists()) {
+              event.getChannel()
+                  .sendFiles(net.dv8tion.jda.api.utils.FileUpload.fromData(imageFile, "card.png"))
+                  .queue(msg -> imageFile.delete());
+            }
+          }
+        }
+        if (result.hasEmbeds()) {
+          event.getChannel().sendMessageEmbeds(result.embeds()).queue();
+        }
+        if (result.hasText()) {
+          sendChunked(event, result.text());
+        }
       } finally {
         typingStop.set(true);
       }
