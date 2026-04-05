@@ -153,6 +153,12 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
+      + "[text kept private]"
+      + "GIT SAFETY RULES:\n"
+      + "- You are on the dev/bot branch. NEVER switch to main or master.\n"
+      + "- NEVER run: git push to main, git push --force, git reset --hard, git branch -D, git checkout main.\n"
+      + "- Commit freely on dev/bot. The entrypoint auto-pushes dev/bot after successful builds.\n"
+      + "- To deploy to main, tell the user to merge dev/bot into main via a PR.\n"
       + "[text kept private]";
 
   private static List<String> buildCommand(final String message, final String model,
