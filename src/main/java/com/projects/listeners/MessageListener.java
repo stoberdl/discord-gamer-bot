@@ -250,9 +250,15 @@ public final class MessageListener extends ListenerAdapter {
 
       try {
         final String allowedTools = AiConfig.getAllowedToolsFlag(userId);
-        final String conversationContext = wantsChatHistory(finalMessage)
+        String conversationContext = wantsChatHistory(finalMessage)
             ? buildFullChannelContext(event)
             : buildConversationContext(event);
+        if ("opus".equals(finalModel)) {
+          final String opusNote = "[text kept private]";
+          conversationContext = (conversationContext == null || conversationContext.isEmpty())
+              ? opusNote
+              : conversationContext + "\n\n" + opusNote;
+        }
         final String response = ClaudeCliRunner.run(finalMessage, finalModel, allowedTools, conversationContext);
 
         final var result = DiscordCommandExecutor.parseAndExecute(

@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y maven curl git openssh-client \
     && apt-get install -y nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-RUN useradd -m -s /bin/bash botuser \
+RUN useradd -m -s /bin/bash -u 1001 botuser \
     && mkdir -p /app && chown -R botuser:botuser /app
 
 RUN npm install -g @anthropic-ai/claude-code
@@ -20,6 +20,8 @@ COPY scripts ./scripts
 RUN cd scripts && npm install
 
 COPY pom.xml .
+RUN mvn dependency:go-offline -q
+
 COPY src ./src
 COPY normal.png .
 COPY scary.jpg .
