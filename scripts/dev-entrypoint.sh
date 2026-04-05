@@ -9,9 +9,10 @@ if [ "$BRANCH" = "main" ] || [ "$BRANCH" = "master" ]; then
   git checkout dev/bot 2>/dev/null || git checkout -b dev/bot
 fi
 
-cat > /usr/local/bin/safe-git << 'WRAPPER'
+mkdir -p /home/botuser/bin
+cat > /home/botuser/bin/git << 'WRAPPER'
 #!/bin/bash
-
+REAL_GIT=/usr/bin/git
 ARGS="$*"
 
 if echo "$ARGS" | grep -qiE "push.*main|push.*master|push.*--force|push.*-f"; then
@@ -35,13 +36,11 @@ if echo "$ARGS" | grep -qiE "reset.*--hard"; then
   exit 1
 fi
 
-exec /usr/bin/git "$@"
+exec $REAL_GIT "$@"
 WRAPPER
-chmod +x /usr/local/bin/safe-git
+chmod +x /home/botuser/bin/git
 
-export PATH="/usr/local/bin:$PATH"
-ln -sf /usr/local/bin/safe-git /usr/local/bin/git 2>/dev/null || true
-
+export PATH="/home/botuser/bin:$PATH"
 REAL_GIT=/usr/bin/git
 
 echo "=== Initial build ==="

@@ -216,10 +216,6 @@ public final class MessageListener extends ListenerAdapter {
       message = mentionText.substring(1).trim();
     }
 
-    if ("opus".equals(model) && !AiConfig.canUseOpus(userId)) {
-      event.getChannel().sendMessage("no").queue();
-      return;
-    }
 
     if (message.isEmpty()) {
       event.getChannel().sendMessage("Say something.").queue();
