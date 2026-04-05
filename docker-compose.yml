@@ -18,7 +18,7 @@ services:
       - /etc/timezone:/etc/timezone:ro
       - /etc/localtime:/etc/localtime:ro
       - ~/.claude:/home/botuser/.claude
-      - ~/.claude.json:/home/botuser/.claude.json:ro
+      - ~/.claude.json:/home/botuser/.claude.json
       - ~/.gitconfig:/home/botuser/.gitconfig:ro
       - ~/.ssh:/home/botuser/.ssh:ro
     restart: unless-stopped
