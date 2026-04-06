@@ -4,6 +4,9 @@ import com.projects.ReadyCheckManager;
 import com.projects.foodle.FoodleEmbedBuilder;
 import com.projects.foodle.FoodleGame;
 import com.projects.foodle.FoodleManager;
+import com.projects.loldle.LoldleEmbedBuilder;
+import com.projects.loldle.LoldleGame;
+import com.projects.loldle.LoldleManager;
 import java.util.Objects;
 import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
@@ -21,6 +24,11 @@ public final class ModalListener extends ListenerAdapter {
 
     if (modalId.equals("foodle_guess_modal")) {
       handleFoodleGuessModal(event);
+      return;
+    }
+
+    if (modalId.equals("loldle_guess_modal")) {
+      handleLoldleGuessModal(event);
       return;
     }
 
@@ -73,6 +81,53 @@ public final class ModalListener extends ListenerAdapter {
           .addActionRow(
               Button.primary("foodle_guess", "📝 Guess"),
               Button.danger("foodle_giveup", "🏳️ Give Up"))
+          .setEphemeral(true)
+          .queue();
+    }
+  }
+
+  private void handleLoldleGuessModal(final ModalInteractionEvent event) {
+    final String playerId = event.getUser().getId();
+    final String input = Objects.requireNonNull(event.getValue("champion")).getAsString().trim();
+
+    final LoldleManager.GuessStatus result = LoldleManager.submitGuess(playerId, input);
+
+    switch (result.status()) {
+      case INVALID_CHAMPION -> {
+        event.reply("\u26A0\uFE0F \"" + input + "[text kept private]")
+            .setEphemeral(true).queue();
+        return;
+      }
+      case DUPLICATE_GUESS -> {
+        event.reply("[text kept private]").setEphemeral(true).queue();
+        return;
+      }
+      case ALREADY_FINISHED -> {
+        event.reply("[text kept private]")
+            .setEphemeral(true).queue();
+        return;
+      }
+      default -> {}
+    }
+
+    final LoldleGame game = result.game();
+
+    if (game.isFinished()) {
+      event.replyEmbeds(LoldleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
+
+      final String playerName = event.getMember() != null
+          ? event.getMember().getEffectiveName() : event.getUser().getName();
+      final String msg = game.isWon()
+          ? LoldleEmbedBuilder.getWinHypeMessage(game.getAttemptCount(), playerName)
+          : LoldleEmbedBuilder.getLossMessage(playerName, game.getAnswer().name());
+      event.getChannel().sendMessage(msg).queue();
+      event.getChannel().sendMessageEmbeds(
+          LoldleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
+    } else {
+      event.replyEmbeds(LoldleEmbedBuilder.buildBoard(game))
+          .addActionRow(
+              net.dv8tion.jda.api.interactions.components.buttons.Button.primary("loldle_guess", "\uD83C\uDFAE Guess"),
+              net.dv8tion.jda.api.interactions.components.buttons.Button.danger("loldle_giveup", "\uD83C\uDFF3\uFE0F Give Up"))
           .setEphemeral(true)
           .queue();
     }

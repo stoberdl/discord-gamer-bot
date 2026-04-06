@@ -118,7 +118,10 @@ public final class Bot {
             Commands.slash("foodle", "Start today's Foodle puzzle"),
             Commands.slash("foodle-stats", "View your Foodle stats"),
             Commands.slash("foodle-leaderboard", "View the Foodle leaderboard"),
-            Commands.slash("foodle-giveup", "Give up on today's Foodle"))
+            Commands.slash("foodle-giveup", "Give up on today's Foodle"),
+            Commands.slash("loldle", "Start today's Loldle puzzle — guess the champion!"),
+            Commands.slash("loldle-stats", "View your Loldle stats"),
+            Commands.slash("loldle-leaderboard", "View the Loldle leaderboard"))
         .queue(
             success -> logger.info("Slash commands registered successfully!"),
             failure -> logger.error("Failed to register slash commands: ", failure));

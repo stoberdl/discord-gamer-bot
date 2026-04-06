@@ -5,6 +5,10 @@ import com.projects.foodle.FoodleEmbedBuilder;
 import com.projects.foodle.FoodleGame;
 import com.projects.foodle.FoodleManager;
 import com.projects.foodle.FoodleStats;
+import com.projects.loldle.LoldleEmbedBuilder;
+import com.projects.loldle.LoldleGame;
+import com.projects.loldle.LoldleManager;
+import com.projects.loldle.LoldleStats;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -44,6 +48,9 @@ public class CommandListener extends ListenerAdapter {
       case "foodle-stats" -> handleFoodleStats(event);
       case "foodle-leaderboard" -> handleFoodleLeaderboard(event);
       case "foodle-giveup" -> handleFoodleGiveUp(event);
+      case "loldle" -> handleLoldle(event);
+      case "loldle-stats" -> handleLoldleStats(event);
+      case "loldle-leaderboard" -> handleLoldleLeaderboard(event);
       default -> {}
     }
   }
@@ -98,6 +105,39 @@ public class CommandListener extends ListenerAdapter {
       event.getChannel().sendMessageEmbeds(
           FoodleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
     }
+  }
+
+
+  private void handleLoldle(final SlashCommandInteractionEvent event) {
+    final String playerId = event.getUser().getId();
+    final LoldleGame game = LoldleManager.getOrCreateGame(playerId);
+
+    if (game.isFinished()) {
+      event.replyEmbeds(LoldleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
+    } else {
+      event.replyEmbeds(LoldleEmbedBuilder.buildBoard(game))
+          .addActionRow(
+              Button.primary("loldle_guess", "\uD83C\uDFAE Guess"),
+              Button.danger("loldle_giveup", "\uD83C\uDFF3\uFE0F Give Up"))
+          .setEphemeral(true)
+          .queue();
+    }
+  }
+
+  private void handleLoldleStats(final SlashCommandInteractionEvent event) {
+    final String playerId = event.getUser().getId();
+    final String playerName = event.getMember() != null
+        ? event.getMember().getEffectiveName() : event.getUser().getName();
+    final LoldleStats stats = LoldleManager.getStats(playerId);
+    event.replyEmbeds(LoldleEmbedBuilder.buildStats(stats, playerName)).setEphemeral(true).queue();
+  }
+
+  private void handleLoldleLeaderboard(final SlashCommandInteractionEvent event) {
+    final var entries = LoldleManager.getLeaderboard(10);
+    event.replyEmbeds(LoldleEmbedBuilder.buildLeaderboard(entries, userId -> {
+      final Member m = event.getGuild().getMemberById(userId);
+      return m != null ? m.getEffectiveName() : "Unknown";
+    })).setEphemeral(true).queue();
   }
 
   private void handleReadyCommand(final SlashCommandInteractionEvent event) {
