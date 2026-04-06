@@ -7,6 +7,7 @@ import java.time.ZoneId;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 
 
 public final class LoldleEngine {
@@ -14,6 +15,13 @@ public final class LoldleEngine {
   private static final ZoneId ZONE = ZoneId.of("America/New_York");
 
   private LoldleEngine() {}
+
+  
+  public static LoldleChampion getRandomChampion() {
+    final List<LoldleChampion> all = LoldleChampionData.getAll();
+    if (all.isEmpty()) throw new IllegalStateException("No champions loaded for Loldle");
+    return all.get(ThreadLocalRandom.current().nextInt(all.size()));
+  }
 
   
   public static LoldleChampion getDailyChampion() {

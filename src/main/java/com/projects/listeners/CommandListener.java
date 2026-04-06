@@ -112,16 +112,11 @@ public class CommandListener extends ListenerAdapter {
     final String playerId = event.getUser().getId();
     final LoldleGame game = LoldleManager.getOrCreateGame(playerId);
 
-    if (game.isFinished()) {
-      event.replyEmbeds(LoldleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
-    } else {
-      event.replyEmbeds(LoldleEmbedBuilder.buildBoard(game))
-          .addActionRow(
-              Button.primary("loldle_guess", "\uD83C\uDFAE Guess"),
-              Button.danger("loldle_giveup", "\uD83C\uDFF3\uFE0F Give Up"))
-          .setEphemeral(true)
-          .queue();
-    }
+    event.replyEmbeds(LoldleEmbedBuilder.buildBoard(game))
+        .addActionRow(
+            Button.primary("loldle_guess", "\uD83C\uDFAE Guess"),
+            Button.danger("loldle_giveup", "\uD83C\uDFF3\uFE0F Give Up"))
+        .queue(hook -> hook.retrieveOriginal().queue(msg -> game.setBoardMessageId(msg.getId())));
   }
 
   private void handleLoldleStats(final SlashCommandInteractionEvent event) {
@@ -129,7 +124,7 @@ public class CommandListener extends ListenerAdapter {
     final String playerName = event.getMember() != null
         ? event.getMember().getEffectiveName() : event.getUser().getName();
     final LoldleStats stats = LoldleManager.getStats(playerId);
-    event.replyEmbeds(LoldleEmbedBuilder.buildStats(stats, playerName)).setEphemeral(true).queue();
+    event.replyEmbeds(LoldleEmbedBuilder.buildStats(stats, playerName)).queue();
   }
 
   private void handleLoldleLeaderboard(final SlashCommandInteractionEvent event) {
@@ -137,7 +132,7 @@ public class CommandListener extends ListenerAdapter {
     event.replyEmbeds(LoldleEmbedBuilder.buildLeaderboard(entries, userId -> {
       final Member m = event.getGuild().getMemberById(userId);
       return m != null ? m.getEffectiveName() : "Unknown";
-    })).setEphemeral(true).queue();
+    })).queue();
   }
 
   private void handleReadyCommand(final SlashCommandInteractionEvent event) {

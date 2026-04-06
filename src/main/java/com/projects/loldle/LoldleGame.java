@@ -11,6 +11,7 @@ public final class LoldleGame {
   private final List<LoldleGuessResult> guesses = new ArrayList<>();
   private boolean won;
   private boolean gaveUp;
+  private String boardMessageId;
 
   public LoldleGame(final String playerId, final LoldleChampion answer, final int puzzleNumber) {
     this.playerId = playerId;
@@ -67,6 +68,9 @@ public final class LoldleGame {
   public List<LoldleGuessResult> getGuesses() {
     return List.copyOf(guesses);
   }
+
+  public String getBoardMessageId() { return boardMessageId; }
+  public void setBoardMessageId(final String id) { this.boardMessageId = id; }
 
   public boolean alreadyGuessed(final String championName) {
     return guesses.stream()

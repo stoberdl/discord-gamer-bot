@@ -40,11 +40,15 @@ public final class LoldleManager {
   private LoldleManager() {}
 
   public static LoldleGame getOrCreateGame(final String playerId) {
-    return ACTIVE_GAMES.get(playerId, id -> {
-      final LoldleChampion answer = LoldleEngine.getDailyChampion();
-      final int puzzleNum = LoldleEngine.getPuzzleNumber();
-      return new LoldleGame(id, answer, puzzleNum);
-    });
+    final LoldleGame existing = ACTIVE_GAMES.getIfPresent(playerId);
+    if (existing != null && !existing.isFinished()) {
+      return existing;
+    }
+    final LoldleChampion answer = LoldleEngine.getRandomChampion();
+    final int gameNum = getStats(playerId).getGamesPlayed() + 1;
+    final LoldleGame game = new LoldleGame(playerId, answer, gameNum);
+    ACTIVE_GAMES.put(playerId, game);
+    return game;
   }
 
   public static LoldleGame getGame(final String playerId) {

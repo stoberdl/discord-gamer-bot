@@ -112,11 +112,16 @@ public final class ModalListener extends ListenerAdapter {
 
     final LoldleGame game = result.game();
 
-    if (game.isFinished()) {
-      event.replyEmbeds(LoldleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
+    final String oldMsgId = game.getBoardMessageId();
+    if (oldMsgId != null) {
+      event.getChannel().editMessageComponentsById(oldMsgId, java.util.Collections.emptyList()).queue(null, err -> {});
+    }
 
-      final String playerName = event.getMember() != null
-          ? event.getMember().getEffectiveName() : event.getUser().getName();
+    final String playerName = event.getMember() != null
+        ? event.getMember().getEffectiveName() : event.getUser().getName();
+
+    if (game.isFinished()) {
+      event.replyEmbeds(LoldleEmbedBuilder.buildBoard(game)).queue();
       final String msg = game.isWon()
           ? LoldleEmbedBuilder.getWinHypeMessage(game.getAttemptCount(), playerName)
           : LoldleEmbedBuilder.getLossMessage(playerName, game.getAnswer().name());
@@ -128,8 +133,7 @@ public final class ModalListener extends ListenerAdapter {
           .addActionRow(
               net.dv8tion.jda.api.interactions.components.buttons.Button.primary("loldle_guess", "\uD83C\uDFAE Guess"),
               net.dv8tion.jda.api.interactions.components.buttons.Button.danger("loldle_giveup", "\uD83C\uDFF3\uFE0F Give Up"))
-          .setEphemeral(true)
-          .queue();
+          .queue(hook -> hook.retrieveOriginal().queue(msg -> game.setBoardMessageId(msg.getId())));
     }
   }
 

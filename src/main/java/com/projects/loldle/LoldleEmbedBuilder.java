@@ -4,6 +4,7 @@ import java.awt.Color;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 
@@ -13,7 +14,8 @@ public final class LoldleEmbedBuilder {
   private static final Color WIN_COLOR = new Color(0x57F287);
   private static final Color LOSS_COLOR = new Color(0xED4245);
 
-  private static final String HEADER = "`Champion  ` `Gen` `Pos` `Spc` `Rng` `Res` `Reg` `Year`";
+  private static final String COLUMN_HEADER =
+      "*🚻 Gender  •  📍 Position(s)  •  🧬 Species  •  🏹 Range  •  💧 Resource  •  🗺️ Region  •  📅 Year*";
 
   private static final String[] WIN_MESSAGES = {
       "🤯 ONE GUESS?! YUH KNOW EVERY CHAMPION INNA DI GAME!!",
@@ -31,7 +33,7 @@ public final class LoldleEmbedBuilder {
   
   public static MessageEmbed buildBoard(final LoldleGame game) {
     final EmbedBuilder eb = new EmbedBuilder();
-    eb.setTitle("Loldle #" + game.getPuzzleNumber());
+    eb.setTitle("🎮 Loldle — Game #" + game.getPuzzleNumber());
 
     if (game.isWon()) {
       eb.setColor(WIN_COLOR);
@@ -42,27 +44,30 @@ public final class LoldleEmbedBuilder {
     }
 
     final StringBuilder board = new StringBuilder();
-    board.append(HEADER).append("\n");
+    board.append(COLUMN_HEADER).append("\n\n");
 
-    for (final LoldleGuessResult r : game.getGuesses()) {
-      board.append(formatGuessRow(r)).append("\n");
+    final List<LoldleGuessResult> guesses = game.getGuesses();
+    for (int i = 0; i < guesses.size(); i++) {
+      board.append(formatGuessRow(guesses.get(i), i + 1)).append("\n\n");
     }
 
     final int remaining = LoldleEngine.MAX_ATTEMPTS - game.getAttemptCount();
-    for (int i = 0; i < remaining; i++) {
-      board.append("`...       ` `...` `...` `...` `...` `...` `...` `... `\n");
+    if (!game.isFinished() && remaining > 0) {
+      for (int i = game.getAttemptCount() + 1; i <= LoldleEngine.MAX_ATTEMPTS; i++) {
+        board.append("*[").append(i).append("] ...*\n");
+      }
     }
 
-    eb.setDescription(board.toString());
+    eb.setDescription(board.toString().trim());
 
     if (game.isWon()) {
       final int attempts = game.getAttemptCount();
-      eb.setFooter(attempts + "/" + LoldleEngine.MAX_ATTEMPTS + " \u2714 " + getWinFooter(attempts));
+      eb.setFooter("✔ " + attempts + "/" + LoldleEngine.MAX_ATTEMPTS + "  |  " + getWinFooter(attempts));
     } else if (game.isFinished()) {
       eb.setFooter("X/" + LoldleEngine.MAX_ATTEMPTS + "  |  The champion was: " + game.getAnswer().name());
     } else {
       eb.setFooter("Attempt " + (game.getAttemptCount() + 1) + "/" + LoldleEngine.MAX_ATTEMPTS
-          + "  |  Guess a champion!");
+          + "  |  Type a champion name to guess!");
     }
 
     return eb.build();
@@ -158,21 +163,28 @@ public final class LoldleEmbedBuilder {
     return eb.build();
   }
 
-  private static String formatGuessRow(final LoldleGuessResult r) {
-    final String name = padRight(r.guessed().name(), 10);
-    return "`" + name + "` "
-        + "`" + r.gender().getEmoji() + " ` "
-        + "`" + r.positions().getEmoji() + " ` "
-        + "`" + r.species().getEmoji() + " ` "
-        + "`" + r.range().getEmoji() + " ` "
-        + "`" + r.resource().getEmoji() + " ` "
-        + "`" + r.region().getEmoji() + " ` "
-        + "`" + r.releaseYear().getEmoji() + " `";
+  private static String formatGuessRow(final LoldleGuessResult r, final int index) {
+    final LoldleChampion c = r.guessed();
+    final String positions = c.positions().stream().collect(Collectors.joining("/"));
+    final String yearStr = formatYear(c.releaseYear(), r.releaseYear());
+
+    return "**[" + index + "] " + c.name() + "**\n"
+        + "🚻 " + c.gender() + " " + r.gender().getEmoji()
+        + "  •  📍 " + positions + " " + r.positions().getEmoji()
+        + "  •  🧬 " + c.species() + " " + r.species().getEmoji()
+        + "  •  🏹 " + c.range() + " " + r.range().getEmoji() + "\n"
+        + "💧 " + c.resource() + " " + r.resource().getEmoji()
+        + "  •  🗺️ " + c.region() + " " + r.region().getEmoji()
+        + "  •  📅 " + yearStr;
   }
 
-  private static String padRight(final String s, final int n) {
-    if (s.length() >= n) return s.substring(0, n);
-    return s + " ".repeat(n - s.length());
+  private static String formatYear(final int year, final LoldleAttributeResult result) {
+    return switch (result) {
+      case CORRECT -> year + " ✅";
+      case HIGHER -> year + " 🔼 (answer is newer)";
+      case LOWER -> year + " 🔽 (answer is older)";
+      default -> year + " ❌";
+    };
   }
 
   public static String getWinHypeMessage(final int attempts, final String playerName) {

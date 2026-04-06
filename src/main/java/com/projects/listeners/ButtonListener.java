@@ -115,8 +115,6 @@ public final class ButtonListener extends ListenerAdapter {
       event.editMessageEmbeds(LoldleEmbedBuilder.buildBoard(game))
           .setComponents()
           .queue();
-      event.getHook().sendMessage("[text kept private]"
-          + game.getAnswer().name() + "**.").setEphemeral(true).queue();
       event.getChannel().sendMessage("\uD83D\uDE02 **" + playerName
           + "[text kept private]"
           + game.getAnswer().name() + "**. Shame! \uD83E\uDEA6").queue();
