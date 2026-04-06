@@ -154,7 +154,7 @@ public class CommandListener extends ListenerAdapter {
     event.deferReply().queue();
 
     try {
-      final ProcessBuilder pb = new ProcessBuilder("sh", "-c", "ccusage daily --json 2>/dev/null");
+      final ProcessBuilder pb = new ProcessBuilder("sh", "-c", "[text kept private]");
       pb.environment().put("HOME", "/home/botuser");
       final Process proc = pb.start();
 
