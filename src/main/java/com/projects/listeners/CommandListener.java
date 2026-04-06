@@ -154,9 +154,8 @@ public class CommandListener extends ListenerAdapter {
     event.deferReply().queue();
 
     try {
-      final ProcessBuilder pb = new ProcessBuilder("sh", "-c", "ccusage daily --json");
+      final ProcessBuilder pb = new ProcessBuilder("sh", "-c", "ccusage daily --json 2>/dev/null");
       pb.environment().put("HOME", "/home/botuser");
-      pb.redirectErrorStream(true);
       final Process proc = pb.start();
 
       final StringBuilder sb = new StringBuilder();
@@ -166,7 +165,11 @@ public class CommandListener extends ListenerAdapter {
       }
       proc.waitFor();
 
-      final JsonObject root = JsonParser.parseString(sb.toString()).getAsJsonObject();
+      // Strip any non-JSON prefix (ANSI codes, warnings, etc.) before the first '{'
+      final String raw = sb.toString();
+      final int jsonStart = raw.indexOf('{');
+      if (jsonStart < 0) throw new IllegalStateException("No JSON in ccusage output: " + raw);
+      final JsonObject root = JsonParser.parseString(raw.substring(jsonStart)).getAsJsonObject();
       final JsonArray daily = root.getAsJsonArray("daily");
 
       if (daily == null || daily.size() == 0) {
