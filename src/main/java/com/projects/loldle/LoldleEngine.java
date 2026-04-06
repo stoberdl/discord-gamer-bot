@@ -92,6 +92,6 @@ public final class LoldleEngine {
 
   private static LoldleAttributeResult compareYear(final int guess, final int answer) {
     if (guess == answer) return LoldleAttributeResult.CORRECT;
-    return guess > answer ? LoldleAttributeResult.HIGHER : LoldleAttributeResult.LOWER;
+    return guess > answer ? LoldleAttributeResult.LOWER : LoldleAttributeResult.HIGHER;
   }
 }
