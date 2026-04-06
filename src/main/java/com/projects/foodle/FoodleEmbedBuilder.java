@@ -11,7 +11,22 @@ public final class FoodleEmbedBuilder {
   private static final Color FOODLE_COLOR = new Color(0xF5C518);
   private static final Color WIN_COLOR = new Color(0x538D4E);
   private static final Color LOSS_COLOR = new Color(0x3A3A3C);
-  private static final String EMPTY_TILE = "⬜";
+  private static final String EMPTY_TILE = "⬜ ";
+
+  private static final String[] WIN_MESSAGES = {
+    "🤯 ONE GUESS?! YUH A CHEATA OR YUH A PROPHET?? ABSOLUTE MADNESS!!",
+    "🔥🔥 TWO GUESSES BREDDA!! DAT IS NEXT LEVEL TING RIGHT DERE!!",
+    "💪 THREE GUESSES MON!! DAT IS ELITE STATUS — BIG UP YUHSELF!!",
+    "✅ Four guesses — solid work bredrin, yuh nuh miss!!",
+    "😅 Five guesses... di struggle was REAL but yuh pull through mon!",
+    "😤 Six guesses... yuh barely survive but A WIN IS A WIN!!",
+  };
+
+  private static final String[] LOSS_MESSAGES = {
+    "[text kept private]",
+    "[text kept private]",
+    "[text kept private]",
+  };
 
   private FoodleEmbedBuilder() {}
 
@@ -35,12 +50,13 @@ public final class FoodleEmbedBuilder {
     for (int row = 0; row < FoodleEngine.MAX_ATTEMPTS; row++) {
       if (row < guesses.size()) {
         final TileResult[] result = results.get(row);
-        for (final TileResult t : result) {
-          board.append(t.getEmoji());
+        final String guess = guesses.get(row);
+        for (int i = 0; i < result.length; i++) {
+          if (i > 0) board.append(" ");
+          board.append(result[i].getEmoji()).append(Character.toUpperCase(guess.charAt(i)));
         }
-        board.append("  `").append(guesses.get(row).toUpperCase()).append("`");
       } else {
-        board.append(EMPTY_TILE.repeat(FoodleEngine.WORD_LENGTH));
+        board.append(EMPTY_TILE.repeat(FoodleEngine.WORD_LENGTH).trim());
       }
       board.append("\n");
     }
@@ -49,11 +65,12 @@ public final class FoodleEmbedBuilder {
     eb.addField("", buildKeyboard(game.getKeyboard()), false);
 
     if (game.isWon()) {
-      eb.setFooter("YUH GET IT BREDRIN! " + game.getAttemptCount() + "/" + FoodleEngine.MAX_ATTEMPTS);
+      final int attempts = game.getAttemptCount();
+      eb.setFooter(attempts + "/" + FoodleEngine.MAX_ATTEMPTS + " ✔ " + getWinFooter(attempts));
     } else if (game.isFinished()) {
-      eb.setFooter("The word was: " + game.getAnswer().toUpperCase() + " | Come back tomorrow!");
+      eb.setFooter("X/" + FoodleEngine.MAX_ATTEMPTS + "  |  The word was: " + game.getAnswer().toUpperCase());
     } else {
-      eb.setFooter("Attempt " + (game.getAttemptCount() + 1) + "/" + FoodleEngine.MAX_ATTEMPTS + " | /fg <word> to guess");
+      eb.setFooter("Attempt " + (game.getAttemptCount() + 1) + "/" + FoodleEngine.MAX_ATTEMPTS + "  |  Use the buttons below to guess");
     }
 
     return eb.build();
@@ -68,7 +85,7 @@ public final class FoodleEmbedBuilder {
         ? game.getAttemptCount() + "/" + FoodleEngine.MAX_ATTEMPTS
         : "X/" + FoodleEngine.MAX_ATTEMPTS;
 
-    eb.setTitle("Foodle #" + game.getPuzzleNumber() + " — " + playerName + " — " + result);
+    eb.setTitle("🍽 Foodle #" + game.getPuzzleNumber() + "  " + playerName + "  " + result);
 
     final StringBuilder grid = new StringBuilder();
     for (final TileResult[] row : game.getResults()) {
@@ -80,9 +97,9 @@ public final class FoodleEmbedBuilder {
     eb.setDescription(grid.toString());
 
     if (game.isWon()) {
-      eb.setFooter("Yuh get it! \uD83C\uDF7D\uFE0F");
+      eb.setFooter("🍽️ Foodle  |  " + getWinFooter(game.getAttemptCount()));
     } else {
-      eb.setFooter("Better luck tomorrow \uD83D\uDE14");
+      eb.setFooter("🍽️ Foodle  |  Come back tomorrow 😔");
     }
 
     return eb.build();
@@ -147,23 +164,39 @@ public final class FoodleEmbedBuilder {
 
   private static String buildKeyboard(final Map<Character, TileResult> keyboard) {
     final String[] rows = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-    final StringBuilder sb = new StringBuilder("```\n");
+    final StringBuilder sb = new StringBuilder();
     for (final String row : rows) {
       for (final char c : row.toCharArray()) {
         final TileResult r = keyboard.get(c);
-        if (r == null) {
-          sb.append(Character.toUpperCase(c)).append(" ");
-        } else {
-          switch (r) {
-            case CORRECT -> sb.append("[").append(Character.toUpperCase(c)).append("]");
-            case PRESENT -> sb.append("(").append(Character.toUpperCase(c)).append(")");
-            case ABSENT -> sb.append(" . ");
-          }
-        }
+        final String square = r == null ? "⬜" : r.getEmoji();
+        sb.append(square).append(Character.toUpperCase(c)).append(" ");
       }
       sb.append("\n");
     }
-    sb.append("```");
-    return sb.toString();
+    return sb.toString().trim();
+  }
+
+  private static String getWinFooter(final int attempts) {
+    return switch (attempts) {
+      case 1 -> "ONE GUESS?! ARE YUH A GOD?!";
+      case 2 -> "TWO GUESSES — ELITE BREDRIN!";
+      case 3 -> "Three guesses — sharp like a knife!";
+      case 4 -> "Four guesses — solid work mon!";
+      case 5 -> "Five guesses... di struggle was real 😅";
+      default -> "Six guesses... barely survive but a win!!";
+    };
+  }
+
+  
+  public static String getWinHypeMessage(final int attempts, final String playerName) {
+    final String base = WIN_MESSAGES[Math.min(attempts - 1, WIN_MESSAGES.length - 1)];
+    return "**" + playerName + "** got today's Foodle! " + base;
+  }
+
+  
+  public static String getLossMessage(final String playerName, final String answer) {
+    final String[] msgs = LOSS_MESSAGES;
+    final String template = msgs[(playerName.hashCode() & Integer.MAX_VALUE) % msgs.length];
+    return template.replace("{name}", "**" + playerName + "**").replace("{word}", answer.toUpperCase());
   }
 }

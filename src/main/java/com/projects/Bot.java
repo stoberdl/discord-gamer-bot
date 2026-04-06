@@ -116,8 +116,6 @@ public final class Bot {
                     "Whether to @mention people in messages (default: true)",
                     false),
             Commands.slash("foodle", "Start today's Foodle puzzle"),
-            Commands.slash("fg", "Guess a word in Foodle")
-                .addOption(OptionType.STRING, "word", "Your 5-letter guess", true),
             Commands.slash("foodle-stats", "View your Foodle stats"),
             Commands.slash("foodle-leaderboard", "View the Foodle leaderboard"),
             Commands.slash("foodle-giveup", "Give up on today's Foodle"))

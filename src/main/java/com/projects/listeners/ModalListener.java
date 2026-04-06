@@ -1,9 +1,13 @@
 package com.projects.listeners;
 
 import com.projects.ReadyCheckManager;
+import com.projects.foodle.FoodleEmbedBuilder;
+import com.projects.foodle.FoodleGame;
+import com.projects.foodle.FoodleManager;
 import java.util.Objects;
 import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
+import net.dv8tion.jda.api.interactions.components.buttons.Button;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,8 +19,62 @@ public final class ModalListener extends ListenerAdapter {
   public void onModalInteraction(final ModalInteractionEvent event) {
     final String modalId = event.getModalId();
 
+    if (modalId.equals("foodle_guess_modal")) {
+      handleFoodleGuessModal(event);
+      return;
+    }
+
     if (modalId.startsWith(READY_AT_PREFIX)) {
       handleReadyAtModal(event, modalId);
+    }
+  }
+
+  private void handleFoodleGuessModal(final ModalInteractionEvent event) {
+    final String playerId = event.getUser().getId();
+    final String word = Objects.requireNonNull(event.getValue("word")).getAsString().trim().toLowerCase();
+
+    final FoodleManager.GuessResult result = FoodleManager.submitGuess(playerId, word);
+
+    switch (result.getStatus()) {
+      case WRONG_LENGTH -> {
+        event.reply("⚠️ Word must be 5 letters, bredrin.").setEphemeral(true).queue();
+        return;
+      }
+      case INVALID_WORD -> {
+        event.reply("⚠️ \"" + word + "\" nuh inna di word list.").setEphemeral(true).queue();
+        return;
+      }
+      case DUPLICATE_GUESS -> {
+        event.reply("⚠️ Yuh already guess dat one.").setEphemeral(true).queue();
+        return;
+      }
+      case ALREADY_FINISHED -> {
+        event.reply("[text kept private]").setEphemeral(true).queue();
+        return;
+      }
+      default -> {}
+    }
+
+    final FoodleGame game = result.getGame();
+
+    if (game.isFinished()) {
+      event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
+
+      final String playerName = event.getMember() != null
+          ? event.getMember().getEffectiveName() : event.getUser().getName();
+      final String hypeMsg = game.isWon()
+          ? FoodleEmbedBuilder.getWinHypeMessage(game.getAttemptCount(), playerName)
+          : FoodleEmbedBuilder.getLossMessage(playerName, game.getAnswer());
+      event.getChannel().sendMessage(hypeMsg).queue();
+      event.getChannel().sendMessageEmbeds(
+          FoodleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
+    } else {
+      event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game))
+          .addActionRow(
+              Button.primary("foodle_guess", "📝 Guess"),
+              Button.danger("foodle_giveup", "🏳️ Give Up"))
+          .setEphemeral(true)
+          .queue();
     }
   }
 

@@ -1,6 +1,9 @@
 package com.projects.listeners;
 
 import com.projects.ReadyCheckManager;
+import com.projects.foodle.FoodleEmbedBuilder;
+import com.projects.foodle.FoodleGame;
+import com.projects.foodle.FoodleManager;
 import java.util.Random;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -20,12 +23,18 @@ public final class ButtonListener extends ListenerAdapter {
   private static final String MAYBE_PREFIX = "maybe_";
   private static final String PASS_PREFIX = "pass_";
   private static final String SAVE_READY_PREFIX = "save_ready_";
+  private static final String FOODLE_GUESS = "foodle_guess";
+  private static final String FOODLE_GIVEUP = "foodle_giveup";
 
   @Override
   public void onButtonInteraction(final ButtonInteractionEvent event) {
     final String buttonId = event.getComponentId();
 
-    if (buttonId.startsWith(TOGGLE_READY_PREFIX)) {
+    if (buttonId.equals(FOODLE_GUESS)) {
+      handleFoodleGuessButton(event);
+    } else if (buttonId.equals(FOODLE_GIVEUP)) {
+      handleFoodleGiveUpButton(event);
+    } else if (buttonId.startsWith(TOGGLE_READY_PREFIX)) {
       handleToggleReadyButton(event, extractReadyCheckId(buttonId, TOGGLE_READY_PREFIX));
     } else if (buttonId.startsWith(MAYBE_PREFIX)) {
       handleMaybeButton(event, extractReadyCheckId(buttonId, MAYBE_PREFIX));
@@ -35,6 +44,42 @@ public final class ButtonListener extends ListenerAdapter {
       handleReadyAtButton(event, extractReadyCheckId(buttonId, READY_AT_PREFIX));
     } else if (buttonId.startsWith(SAVE_READY_PREFIX)) {
       handleSaveReadyButton(event, extractReadyCheckId(buttonId, SAVE_READY_PREFIX));
+    }
+  }
+
+  private void handleFoodleGuessButton(final ButtonInteractionEvent event) {
+    final TextInput wordInput = TextInput.create("word", "Your 5-letter guess", TextInputStyle.SHORT)
+        .setPlaceholder("e.g. CRANE")
+        .setMinLength(5)
+        .setMaxLength(5)
+        .build();
+    final Modal modal = Modal.create("foodle_guess_modal", "Foodle Guess")
+        .addActionRow(wordInput)
+        .build();
+    event.replyModal(modal).queue();
+  }
+
+  private void handleFoodleGiveUpButton(final ButtonInteractionEvent event) {
+    final String playerId = event.getUser().getId();
+    final FoodleGame game = FoodleManager.giveUp(playerId);
+
+    final String playerName = event.getMember() != null
+        ? event.getMember().getEffectiveName() : event.getUser().getName();
+
+    if (game.getAttemptCount() == 0 && game.isGaveUp()) {
+      event.editMessageEmbeds(FoodleEmbedBuilder.buildBoard(game))
+          .setComponents()
+          .queue();
+      event.getHook().sendMessage("[text kept private]" + game.getAnswer().toUpperCase() + "**.").setEphemeral(true).queue();
+      event.getChannel().sendMessage("😂 **" + playerName + "** gave up without even trying! "
+          + "The word was **" + game.getAnswer().toUpperCase() + "**. Big shame pon dem 🪦").queue();
+    } else {
+      event.editMessageEmbeds(FoodleEmbedBuilder.buildBoard(game))
+          .setComponents()
+          .queue();
+      event.getChannel().sendMessage(FoodleEmbedBuilder.getLossMessage(playerName, game.getAnswer())).queue();
+      event.getChannel().sendMessageEmbeds(
+          FoodleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
     }
   }
 

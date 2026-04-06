@@ -19,6 +19,7 @@ import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEve
 import net.dv8tion.jda.api.events.session.ReadyEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
+import net.dv8tion.jda.api.interactions.components.buttons.Button;
 import net.dv8tion.jda.api.interactions.components.selections.StringSelectMenu;
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
@@ -40,7 +41,6 @@ public class CommandListener extends ListenerAdapter {
     switch (event.getName()) {
       case "ready" -> handleReadyCommand(event);
       case "foodle" -> handleFoodle(event);
-      case "fg" -> handleFoodleGuess(event);
       case "foodle-stats" -> handleFoodleStats(event);
       case "foodle-leaderboard" -> handleFoodleLeaderboard(event);
       case "foodle-giveup" -> handleFoodleGiveUp(event);
@@ -52,43 +52,16 @@ public class CommandListener extends ListenerAdapter {
   private void handleFoodle(final SlashCommandInteractionEvent event) {
     final String playerId = event.getUser().getId();
     final FoodleGame game = FoodleManager.getOrCreateGame(playerId);
-    event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
-  }
-
-  private void handleFoodleGuess(final SlashCommandInteractionEvent event) {
-    final String playerId = event.getUser().getId();
-    final String word = event.getOption("word", "", OptionMapping::getAsString).trim().toLowerCase();
-
-    final FoodleManager.GuessResult result = FoodleManager.submitGuess(playerId, word);
-
-    switch (result.getStatus()) {
-      case WRONG_LENGTH -> {
-        event.reply("⚠️ Word must be 5 letters, bredrin.").setEphemeral(true).queue();
-        return;
-      }
-      case INVALID_WORD -> {
-        event.reply("⚠️ \"" + word + "\" nuh inna di word list.").setEphemeral(true).queue();
-        return;
-      }
-      case DUPLICATE_GUESS -> {
-        event.reply("⚠️ Yuh already guess dat one.").setEphemeral(true).queue();
-        return;
-      }
-      case ALREADY_FINISHED -> {
-        event.reply("[text kept private]").setEphemeral(true).queue();
-        return;
-      }
-      default -> {}
-    }
-
-    final FoodleGame game = result.getGame();
-    event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
 
     if (game.isFinished()) {
-      final String playerName = event.getMember() != null
-          ? event.getMember().getEffectiveName() : event.getUser().getName();
-      event.getChannel().sendMessageEmbeds(
-          FoodleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
+      event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
+    } else {
+      event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game))
+          .addActionRow(
+              Button.primary("foodle_guess", "📝 Guess"),
+              Button.danger("foodle_giveup", "🏳️ Give Up"))
+          .setEphemeral(true)
+          .queue();
     }
   }
 
@@ -112,13 +85,16 @@ public class CommandListener extends ListenerAdapter {
     final String playerId = event.getUser().getId();
     final FoodleGame game = FoodleManager.giveUp(playerId);
 
+    final String playerName = event.getMember() != null
+        ? event.getMember().getEffectiveName() : event.getUser().getName();
     if (game.getAttemptCount() == 0 && game.isGaveUp()) {
       event.reply("[text kept private]" + game.getAnswer().toUpperCase() + "**.")
           .setEphemeral(true).queue();
+      event.getChannel().sendMessage("😂 **" + playerName + "** gave up without even trying! "
+          + "The word was **" + game.getAnswer().toUpperCase() + "**. Big shame pon dem 🪦").queue();
     } else {
       event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
-      final String playerName = event.getMember() != null
-          ? event.getMember().getEffectiveName() : event.getUser().getName();
+      event.getChannel().sendMessage(FoodleEmbedBuilder.getLossMessage(playerName, game.getAnswer())).queue();
       event.getChannel().sendMessageEmbeds(
           FoodleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
     }
