@@ -116,7 +116,6 @@ public final class ClaudeCliRunner {
 
   private static final String SYSTEM_PROMPT =
       "[text kept private]"
-      + "[text kept private]"
       + "PERSONALITY:\n"
       + "[text kept private]"
       + "[text kept private]"
@@ -168,9 +167,9 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
+      + "4. gelbooru.com amazing\n"
       + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
+      + "user member2 loves tristana and all the yordle babes\n"
       + "[text kept private]"
       + "[text kept private]"
       + "DISCORD ACTIONS:\n"
