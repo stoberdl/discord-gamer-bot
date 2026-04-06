@@ -111,29 +111,48 @@ public final class ModalListener extends ListenerAdapter {
     }
 
     final LoldleGame game = result.game();
-
-    final String oldMsgId = game.getBoardMessageId();
-    if (oldMsgId != null) {
-      event.getChannel().editMessageComponentsById(oldMsgId, java.util.Collections.emptyList()).queue(null, err -> {});
-    }
-
     final String playerName = event.getMember() != null
         ? event.getMember().getEffectiveName() : event.getUser().getName();
+    final String boardMsgId = game.getBoardMessageId();
 
-    if (game.isFinished()) {
-      event.replyEmbeds(LoldleEmbedBuilder.buildBoard(game)).queue();
-      final String msg = game.isWon()
-          ? LoldleEmbedBuilder.getWinHypeMessage(game.getAttemptCount(), playerName)
-          : LoldleEmbedBuilder.getLossMessage(playerName, game.getAnswer().name());
-      event.getChannel().sendMessage(msg).queue();
-      event.getChannel().sendMessageEmbeds(
-          LoldleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
+    event.deferReply(true).queue(hook -> hook.deleteOriginal().queue(null, err -> {}));
+
+    if (boardMsgId != null) {
+      if (game.isFinished()) {
+        event.getChannel().editMessageEmbedsById(boardMsgId, LoldleEmbedBuilder.buildBoard(game))
+            .setComponents(java.util.Collections.emptyList())
+            .queue();
+        final String msg = game.isWon()
+            ? LoldleEmbedBuilder.getWinHypeMessage(game.getAttemptCount(), playerName)
+            : LoldleEmbedBuilder.getLossMessage(playerName, game.getAnswer().name());
+        event.getChannel().sendMessage(msg).queue();
+        event.getChannel().sendMessageEmbeds(
+            LoldleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
+      } else {
+        event.getChannel().editMessageEmbedsById(boardMsgId, LoldleEmbedBuilder.buildBoard(game))
+            .setActionRow(
+                net.dv8tion.jda.api.interactions.components.buttons.Button.primary("loldle_guess", "\uD83C\uDFAE Guess"),
+                net.dv8tion.jda.api.interactions.components.buttons.Button.danger("loldle_giveup", "\uD83C\uDFF3\uFE0F Give Up"))
+            .queue();
+      }
     } else {
-      event.replyEmbeds(LoldleEmbedBuilder.buildBoard(game))
-          .addActionRow(
-              net.dv8tion.jda.api.interactions.components.buttons.Button.primary("loldle_guess", "\uD83C\uDFAE Guess"),
-              net.dv8tion.jda.api.interactions.components.buttons.Button.danger("loldle_giveup", "\uD83C\uDFF3\uFE0F Give Up"))
-          .queue(hook -> hook.retrieveOriginal().queue(msg -> game.setBoardMessageId(msg.getId())));
+      if (game.isFinished()) {
+        event.getChannel().sendMessageEmbeds(LoldleEmbedBuilder.buildBoard(game))
+            .setComponents(java.util.Collections.emptyList())
+            .queue();
+        final String msg = game.isWon()
+            ? LoldleEmbedBuilder.getWinHypeMessage(game.getAttemptCount(), playerName)
+            : LoldleEmbedBuilder.getLossMessage(playerName, game.getAnswer().name());
+        event.getChannel().sendMessage(msg).queue();
+        event.getChannel().sendMessageEmbeds(
+            LoldleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
+      } else {
+        event.getChannel().sendMessageEmbeds(LoldleEmbedBuilder.buildBoard(game))
+            .setActionRow(
+                net.dv8tion.jda.api.interactions.components.buttons.Button.primary("loldle_guess", "\uD83C\uDFAE Guess"),
+                net.dv8tion.jda.api.interactions.components.buttons.Button.danger("loldle_giveup", "\uD83C\uDFF3\uFE0F Give Up"))
+            .queue(msg -> game.setBoardMessageId(msg.getId()));
+      }
     }
   }
 
