@@ -61,6 +61,12 @@ public final class DiscordCommandExecutor {
               imagePaths.add(imgPath);
             }
           }
+          case "send_image" -> {
+            final String imgPath = executeFetchImage(cmd);
+            if (imgPath != null) {
+              imagePaths.add(imgPath);
+            }
+          }
           default -> logger.warn("Unknown command action: {}", action);
         }
       } catch (final Exception e) {
@@ -189,6 +195,57 @@ public final class DiscordCommandExecutor {
 
     } catch (final Exception e) {
       logger.error("Failed to render card", e);
+      return null;
+    }
+  }
+
+  private static String executeFetchImage(final JsonObject cmd) {
+    if (!cmd.has("url")) {
+      logger.warn("send_image action missing url parameter");
+      return null;
+    }
+    final String url = cmd.get("url").getAsString();
+    try {
+      final java.net.URL imageUrl = new java.net.URL(url);
+      final java.net.HttpURLConnection conn = (java.net.HttpURLConnection) imageUrl.openConnection();
+      conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+      conn.setRequestProperty("Referer", imageUrl.getProtocol() + "://" + imageUrl.getHost() + "/");
+      conn.setConnectTimeout(10000);
+      conn.setReadTimeout(20000);
+      conn.setInstanceFollowRedirects(true);
+
+      String ext = "jpg";
+      final String contentType = conn.getContentType();
+      if (contentType != null) {
+        if (contentType.contains("png")) {
+          ext = "png";
+        } else if (contentType.contains("gif")) {
+          ext = "gif";
+        } else if (contentType.contains("webp")) {
+          ext = "webp";
+        }
+      } else {
+        final String path = imageUrl.getPath().toLowerCase();
+        if (path.endsWith(".png")) {
+          ext = "png";
+        } else if (path.endsWith(".gif")) {
+          ext = "gif";
+        } else if (path.endsWith(".webp")) {
+          ext = "webp";
+        }
+      }
+
+      final File tmpFile = File.createTempFile("fanart_", "." + ext);
+      try (final java.io.InputStream in = conn.getInputStream();
+           final java.io.FileOutputStream out = new java.io.FileOutputStream(tmpFile)) {
+        in.transferTo(out);
+      }
+
+      logger.info("Fetched image from {} to {}", url, tmpFile.getAbsolutePath());
+      return tmpFile.getAbsolutePath();
+
+    } catch (final Exception e) {
+      logger.error("[text kept private]", url, e);
       return null;
     }
   }

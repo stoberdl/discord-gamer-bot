@@ -269,7 +269,7 @@ public final class MessageListener extends ListenerAdapter {
             final File imageFile = new File(imagePath);
             if (imageFile.exists()) {
               event.getChannel()
-                  .sendFiles(net.dv8tion.jda.api.utils.FileUpload.fromData(imageFile, "card.png"))
+                  .sendFiles(net.dv8tion.jda.api.utils.FileUpload.fromData(imageFile, imageFile.getName()))
                   .queue(msg -> imageFile.delete());
             }
           }
