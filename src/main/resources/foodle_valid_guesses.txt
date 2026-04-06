@@ -7,7 +7,7 @@ bread
 broil
 broth
 candy
-cheese
+churn
 chile
 chips
 chive
@@ -78,7 +78,7 @@ cabal
 cater
 chili
 clove
-cob
+corns
 coral
 diner
 drink
@@ -114,7 +114,7 @@ saute
 serve
 shank
 shell
-simmer
+skein
 skirt
 slice
 smoke

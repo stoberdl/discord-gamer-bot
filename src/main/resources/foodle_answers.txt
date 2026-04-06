@@ -7,7 +7,7 @@ bread
 broil
 broth
 candy
-cheese
+chili
 chile
 chips
 chive
@@ -17,7 +17,6 @@ crisp
 crumb
 curry
 dough
-feast
 feast
 flour
 fruit
@@ -45,7 +44,7 @@ olive
 onion
 peach
 pecan
-pepper
+pilaf
 pesto
 pizza
 plums

@@ -13,7 +13,7 @@ import org.slf4j.LoggerFactory;
 
 public final class ClaudeCliRunner {
   private static final Logger logger = LoggerFactory.getLogger(ClaudeCliRunner.class);
-  private static final int TIMEOUT_SECONDS = 300;
+  private static final int TIMEOUT_SECONDS = 1200;
   private static final Semaphore CONCURRENCY = new Semaphore(1);
 
   private ClaudeCliRunner() {}

@@ -114,7 +114,13 @@ public final class Bot {
                     OptionType.BOOLEAN,
                     "people",
                     "Whether to @mention people in messages (default: true)",
-                    false))
+                    false),
+            Commands.slash("foodle", "Start today's Foodle puzzle"),
+            Commands.slash("fg", "Guess a word in Foodle")
+                .addOption(OptionType.STRING, "word", "Your 5-letter guess", true),
+            Commands.slash("foodle-stats", "View your Foodle stats"),
+            Commands.slash("foodle-leaderboard", "View the Foodle leaderboard"),
+            Commands.slash("foodle-giveup", "Give up on today's Foodle"))
         .queue(
             success -> logger.info("Slash commands registered successfully!"),
             failure -> logger.error("Failed to register slash commands: ", failure));
