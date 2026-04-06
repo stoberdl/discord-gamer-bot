@@ -1,5 +1,8 @@
 package com.projects.listeners;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.projects.ReadyCheckManager;
 import com.projects.foodle.FoodleEmbedBuilder;
 import com.projects.foodle.FoodleGame;
@@ -9,10 +12,13 @@ import com.projects.loldle.LoldleEmbedBuilder;
 import com.projects.loldle.LoldleGame;
 import com.projects.loldle.LoldleManager;
 import com.projects.loldle.LoldleStats;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -51,6 +57,7 @@ public class CommandListener extends ListenerAdapter {
       case "loldle" -> handleLoldle(event);
       case "loldle-stats" -> handleLoldleStats(event);
       case "loldle-leaderboard" -> handleLoldleLeaderboard(event);
+      case "usage" -> handleUsage(event);
       default -> {}
     }
   }
@@ -133,6 +140,66 @@ public class CommandListener extends ListenerAdapter {
       final Member m = event.getGuild().getMemberById(userId);
       return m != null ? m.getEffectiveName() : "Unknown";
     })).queue();
+  }
+
+  private static final String[] ENV_JOKES = {
+    "consumed **%d trees**, **%,d gallons of water**, and enough electricity to power a small Caribbean island for **%d days** 🌴💧⚡",
+    "vaporized **%d ancient redwoods**, boiled **%,d gallons of ocean water**, and drained **%d diesel generators** dry 🌲🌊🔋",
+    "personally deforested **%d hectares**, evaporated **%,d gallons** of pristine glacier water, and blacked out **%d cities** for a week 🌍💀⚡",
+    "killed **%d endangered trees**, wasted **%,d gallons** of drinking water, and used enough electricity to charge **%d Teslas** from empty 🌳🥲🚗",
+    "made **%d polar bears homeless**, steam-cleaned **%,d gallons** of the Pacific Ocean, and powered **%d crypto farms** for a month 🐻‍❄️🌊⛏️"
+  };
+
+  private void handleUsage(final SlashCommandInteractionEvent event) {
+    event.deferReply().queue();
+
+    try {
+      final ProcessBuilder pb = new ProcessBuilder("ccusage", "daily", "--json");
+      pb.environment().put("HOME", "/home/botuser");
+      pb.redirectErrorStream(true);
+      final Process proc = pb.start();
+
+      final StringBuilder sb = new StringBuilder();
+      try (final BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
+        String line;
+        while ((line = br.readLine()) != null) sb.append(line);
+      }
+      proc.waitFor();
+
+      final JsonObject root = JsonParser.parseString(sb.toString()).getAsJsonObject();
+      final JsonArray daily = root.getAsJsonArray("daily");
+
+      if (daily == null || daily.size() == 0) {
+        event.getHook().sendMessage("[text kept private]").queue();
+        return;
+      }
+
+      // Get today's entry (last in the sorted array)
+      final JsonObject today = daily.get(daily.size() - 1).getAsJsonObject();
+      final String date = today.get("date").getAsString();
+      final long totalTokens = today.get("totalTokens").getAsLong();
+      final double cost = today.get("totalCost").getAsDouble();
+      final long inputTokens = today.get("inputTokens").getAsLong();
+      final long outputTokens = today.get("outputTokens").getAsLong();
+      final long cacheRead = today.has("cacheReadTokens") ? today.get("cacheReadTokens").getAsLong() : 0L;
+
+      final String line1 = String.format(
+          "📊 **Usage for %s**\n> 🔤 Tokens: **%,d** (in: %,d | out: %,d | cache: %,d)\n> 💸 Cost: **$%.4f**",
+          date, totalTokens, inputTokens, outputTokens, cacheRead, cost);
+
+      final Random rng = new Random();
+      final String template = ENV_JOKES[rng.nextInt(ENV_JOKES.length)];
+      final int trees = rng.nextInt(40) + 10;
+      final int water = (rng.nextInt(500) + 200) * 1000;
+      final int elec = rng.nextInt(15) + 5;
+      final String line2 = "🌿 *Today's session also* " + String.format(template, trees, water, elec);
+
+      event.getHook().sendMessage(line1 + "\n\n" + line2).queue();
+
+    } catch (final Exception e) {
+      logger.error("Failed to fetch ccusage data", e);
+      event.getHook().sendMessage("❌ Couldn't fetch usage data: `" + e.getMessage() + "`").queue();
+    }
   }
 
   private void handleReadyCommand(final SlashCommandInteractionEvent event) {

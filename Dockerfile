@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y maven curl git openssh-client \
 RUN useradd -m -s /bin/bash -u 1001 botuser \
     && mkdir -p /app && chown -R botuser:botuser /app
 
-RUN npm install -g @anthropic-ai/claude-code
+RUN npm install -g @anthropic-ai/claude-code ccusage
 
 COPY scripts ./scripts
 RUN cd scripts && npm install
