@@ -117,6 +117,13 @@ public final class ClaudeCliRunner {
   private static final String SYSTEM_PROMPT =
       "[text kept private]"
       + "[text kept private]"
+      + "PERSONALITY:\n"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
       + "RESPONSE RULES:\n"
       + "[text kept private]"
       + "- Never repeat the user's question back to them.\n"
