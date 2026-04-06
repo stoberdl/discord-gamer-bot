@@ -15,6 +15,7 @@ import com.projects.loldle.LoldleStats;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -152,57 +153,69 @@ public class CommandListener extends ListenerAdapter {
 
   private void handleUsage(final SlashCommandInteractionEvent event) {
     event.deferReply().queue();
+    logger.info("[text kept private]");
 
-    try {
-      final ProcessBuilder pb = new ProcessBuilder("sh", "-c", "[text kept private]");
-      pb.environment().put("HOME", "/home/botuser");
-      final Process proc = pb.start();
+    Thread.ofVirtual().start(() -> {
+      try {
+        final String ccusagePath = "/home/botuser/.npm/_npx/5032fdcfd7bcf20e/node_modules/.bin/ccusage";
+        logger.info("[usage] Running: {} daily --json", ccusagePath);
+        final ProcessBuilder pb = new ProcessBuilder("sh", "-c", ccusagePath + " daily --json 2>&1");
+        pb.environment().put("HOME", "/home/botuser");
+        final Process proc = pb.start();
 
-      final StringBuilder sb = new StringBuilder();
-      try (final BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
-        String line;
-        while ((line = br.readLine()) != null) sb.append(line);
+        final StringBuilder sb = new StringBuilder();
+        try (final BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
+          String line;
+          while ((line = br.readLine()) != null) sb.append(line);
+        }
+        final boolean finished = proc.waitFor(10, TimeUnit.SECONDS);
+        if (!finished) {
+          proc.destroyForcibly();
+          throw new IllegalStateException("ccusage timed out after 10s");
+        }
+
+        final String raw = sb.toString();
+        logger.info("[usage] ccusage raw output (first 200 chars): {}", raw.length() > 200 ? raw.substring(0, 200) : raw);
+
+        // Strip any non-JSON prefix (ANSI codes, warnings, etc.) before the first '{'
+        final int jsonStart = raw.indexOf('{');
+        if (jsonStart < 0) throw new IllegalStateException("No JSON in ccusage output: " + raw);
+        final JsonObject root = JsonParser.parseString(raw.substring(jsonStart)).getAsJsonObject();
+        final JsonArray daily = root.getAsJsonArray("daily");
+
+        if (daily == null || daily.size() == 0) {
+          event.getHook().sendMessage("[text kept private]").queue();
+          return;
+        }
+
+        // Get today's entry (last in the sorted array)
+        final JsonObject today = daily.get(daily.size() - 1).getAsJsonObject();
+        final String date = today.get("date").getAsString();
+        final long totalTokens = today.get("totalTokens").getAsLong();
+        final double cost = today.get("totalCost").getAsDouble();
+        final long inputTokens = today.get("inputTokens").getAsLong();
+        final long outputTokens = today.get("outputTokens").getAsLong();
+        final long cacheRead = today.has("cacheReadTokens") ? today.get("cacheReadTokens").getAsLong() : 0L;
+
+        final String line1 = String.format(
+            "📊 **Usage for %s**\n> 🔤 Tokens: **%,d** (in: %,d | out: %,d | cache: %,d)\n> 💸 Cost: **$%.4f**",
+            date, totalTokens, inputTokens, outputTokens, cacheRead, cost);
+
+        final Random rng = new Random();
+        final String template = ENV_JOKES[rng.nextInt(ENV_JOKES.length)];
+        final int trees = rng.nextInt(40) + 10;
+        final int water = (rng.nextInt(500) + 200) * 1000;
+        final int elec = rng.nextInt(15) + 5;
+        final String line2 = "🌿 *Today's session also* " + String.format(template, trees, water, elec);
+
+        logger.info("[text kept private]", date, cost);
+        event.getHook().sendMessage(line1 + "\n\n" + line2).queue();
+
+      } catch (final Exception e) {
+        logger.error("[usage] Failed to fetch ccusage data", e);
+        event.getHook().sendMessage("❌ Couldn't fetch usage data: `" + e.getMessage() + "`").queue();
       }
-      proc.waitFor();
-
-      // Strip any non-JSON prefix (ANSI codes, warnings, etc.) before the first '{'
-      final String raw = sb.toString();
-      final int jsonStart = raw.indexOf('{');
-      if (jsonStart < 0) throw new IllegalStateException("No JSON in ccusage output: " + raw);
-      final JsonObject root = JsonParser.parseString(raw.substring(jsonStart)).getAsJsonObject();
-      final JsonArray daily = root.getAsJsonArray("daily");
-
-      if (daily == null || daily.size() == 0) {
-        event.getHook().sendMessage("[text kept private]").queue();
-        return;
-      }
-
-      // Get today's entry (last in the sorted array)
-      final JsonObject today = daily.get(daily.size() - 1).getAsJsonObject();
-      final String date = today.get("date").getAsString();
-      final long totalTokens = today.get("totalTokens").getAsLong();
-      final double cost = today.get("totalCost").getAsDouble();
-      final long inputTokens = today.get("inputTokens").getAsLong();
-      final long outputTokens = today.get("outputTokens").getAsLong();
-      final long cacheRead = today.has("cacheReadTokens") ? today.get("cacheReadTokens").getAsLong() : 0L;
-
-      final String line1 = String.format(
-          "📊 **Usage for %s**\n> 🔤 Tokens: **%,d** (in: %,d | out: %,d | cache: %,d)\n> 💸 Cost: **$%.4f**",
-          date, totalTokens, inputTokens, outputTokens, cacheRead, cost);
-
-      final Random rng = new Random();
-      final String template = ENV_JOKES[rng.nextInt(ENV_JOKES.length)];
-      final int trees = rng.nextInt(40) + 10;
-      final int water = (rng.nextInt(500) + 200) * 1000;
-      final int elec = rng.nextInt(15) + 5;
-      final String line2 = "🌿 *Today's session also* " + String.format(template, trees, water, elec);
-
-      event.getHook().sendMessage(line1 + "\n\n" + line2).queue();
-
-    } catch (final Exception e) {
-      logger.error("Failed to fetch ccusage data", e);
-      event.getHook().sendMessage("❌ Couldn't fetch usage data: `" + e.getMessage() + "`").queue();
-    }
+    });
   }
 
   private void handleReadyCommand(final SlashCommandInteractionEvent event) {
