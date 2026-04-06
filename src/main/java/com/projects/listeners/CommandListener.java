@@ -37,8 +37,90 @@ public class CommandListener extends ListenerAdapter {
 
   @Override
   public void onSlashCommandInteraction(@NotNull SlashCommandInteractionEvent event) {
-    if ("ready".equals(event.getName())) {
-      handleReadyCommand(event);
+    switch (event.getName()) {
+      case "ready" -> handleReadyCommand(event);
+      case "foodle" -> handleFoodle(event);
+      case "fg" -> handleFoodleGuess(event);
+      case "foodle-stats" -> handleFoodleStats(event);
+      case "foodle-leaderboard" -> handleFoodleLeaderboard(event);
+      case "foodle-giveup" -> handleFoodleGiveUp(event);
+      default -> {}
+    }
+  }
+
+
+  private void handleFoodle(final SlashCommandInteractionEvent event) {
+    final String playerId = event.getUser().getId();
+    final FoodleGame game = FoodleManager.getOrCreateGame(playerId);
+    event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
+  }
+
+  private void handleFoodleGuess(final SlashCommandInteractionEvent event) {
+    final String playerId = event.getUser().getId();
+    final String word = event.getOption("word", "", OptionMapping::getAsString).trim().toLowerCase();
+
+    final FoodleManager.GuessResult result = FoodleManager.submitGuess(playerId, word);
+
+    switch (result.getStatus()) {
+      case WRONG_LENGTH -> {
+        event.reply("⚠️ Word must be 5 letters, bredrin.").setEphemeral(true).queue();
+        return;
+      }
+      case INVALID_WORD -> {
+        event.reply("⚠️ \"" + word + "\" nuh inna di word list.").setEphemeral(true).queue();
+        return;
+      }
+      case DUPLICATE_GUESS -> {
+        event.reply("⚠️ Yuh already guess dat one.").setEphemeral(true).queue();
+        return;
+      }
+      case ALREADY_FINISHED -> {
+        event.reply("[text kept private]").setEphemeral(true).queue();
+        return;
+      }
+      default -> {}
+    }
+
+    final FoodleGame game = result.getGame();
+    event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
+
+    if (game.isFinished()) {
+      final String playerName = event.getMember() != null
+          ? event.getMember().getEffectiveName() : event.getUser().getName();
+      event.getChannel().sendMessageEmbeds(
+          FoodleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
+    }
+  }
+
+  private void handleFoodleStats(final SlashCommandInteractionEvent event) {
+    final String playerId = event.getUser().getId();
+    final String playerName = event.getMember() != null
+        ? event.getMember().getEffectiveName() : event.getUser().getName();
+    final FoodleStats stats = FoodleManager.getStats(playerId);
+    event.replyEmbeds(FoodleEmbedBuilder.buildStats(stats, playerName)).setEphemeral(true).queue();
+  }
+
+  private void handleFoodleLeaderboard(final SlashCommandInteractionEvent event) {
+    final var entries = FoodleManager.getLeaderboard(10);
+    event.replyEmbeds(FoodleEmbedBuilder.buildLeaderboard(entries, userId -> {
+      final Member m = event.getGuild().getMemberById(userId);
+      return m != null ? m.getEffectiveName() : "Unknown";
+    })).setEphemeral(true).queue();
+  }
+
+  private void handleFoodleGiveUp(final SlashCommandInteractionEvent event) {
+    final String playerId = event.getUser().getId();
+    final FoodleGame game = FoodleManager.giveUp(playerId);
+
+    if (game.getAttemptCount() == 0 && game.isGaveUp()) {
+      event.reply("[text kept private]" + game.getAnswer().toUpperCase() + "**.")
+          .setEphemeral(true).queue();
+    } else {
+      event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
+      final String playerName = event.getMember() != null
+          ? event.getMember().getEffectiveName() : event.getUser().getName();
+      event.getChannel().sendMessageEmbeds(
+          FoodleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
     }
   }
 
