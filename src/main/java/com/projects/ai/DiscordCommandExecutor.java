@@ -11,6 +11,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -91,14 +92,25 @@ public final class DiscordCommandExecutor {
     logger.info("Deleting {} messages in channel {}", count, channelId);
 
     final List<Message> messages = channel.getHistory().retrievePast(count).complete();
+    logger.info("[text kept private]", messages.size(), channelId);
     if (messages.isEmpty()) {
       return;
     }
 
     if (messages.size() == 1) {
       messages.get(0).delete().complete();
+      logger.info("Deleted 1 message");
     } else {
-      channel.purgeMessages(messages);
+      final List<CompletableFuture<Void>> futures = channel.purgeMessages(messages);
+      logger.info("purgeMessages submitted {} futures", futures.size());
+      for (final CompletableFuture<Void> future : futures) {
+        try {
+          future.get(10, TimeUnit.SECONDS);
+        } catch (final Exception e) {
+          logger.error("[text kept private]", e);
+        }
+      }
+      logger.info("purgeMessages done");
     }
   }
 
