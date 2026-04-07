@@ -153,7 +153,10 @@ public class CommandListener extends ListenerAdapter {
 
   private void handleUsage(final SlashCommandInteractionEvent event) {
     event.deferReply().queue();
-    logger.info("[text kept private]");
+    final String reportType = event.getOption("report") != null
+        ? event.getOption("report").getAsString()
+        : "today";
+    logger.info("[usage] deferReply sent, report type={}, starting ccusage fetch on background thread", reportType);
 
     Thread.ofVirtual().start(() -> {
       try {
@@ -184,31 +187,56 @@ public class CommandListener extends ListenerAdapter {
         final JsonArray daily = root.getAsJsonArray("daily");
 
         if (daily == null || daily.size() == 0) {
-          event.getHook().sendMessage("[text kept private]").queue();
+          event.getHook().sendMessage("No usage data found, yuh nuh use Claude yet? 🤷").queue();
           return;
         }
 
-        // Get today's entry (last in the sorted array)
-        final JsonObject today = daily.get(daily.size() - 1).getAsJsonObject();
-        final String date = today.get("date").getAsString();
-        final long totalTokens = today.get("totalTokens").getAsLong();
-        final double cost = today.get("totalCost").getAsDouble();
-        final long inputTokens = today.get("inputTokens").getAsLong();
-        final long outputTokens = today.get("outputTokens").getAsLong();
-        final long cacheRead = today.has("cacheReadTokens") ? today.get("cacheReadTokens").getAsLong() : 0L;
+        final String line1;
+        if ("today".equals(reportType)) {
+          // Get today's entry (last in the sorted array)
+          final JsonObject today = daily.get(daily.size() - 1).getAsJsonObject();
+          final String date = today.get("date").getAsString();
+          final long totalTokens = today.get("totalTokens").getAsLong();
+          final double cost = today.get("totalCost").getAsDouble();
+          final long inputTokens = today.get("inputTokens").getAsLong();
+          final long outputTokens = today.get("outputTokens").getAsLong();
+          final long cacheRead = today.has("cacheReadTokens") ? today.get("cacheReadTokens").getAsLong() : 0L;
+          line1 = String.format(
+              "📊 **Usage for %s**\n> 🔤 Tokens: **%,d** (in: %,d | out: %,d | cache: %,d)\n> 💸 Cost: **$%.4f**",
+              date, totalTokens, inputTokens, outputTokens, cacheRead, cost);
 
-        final String line1 = String.format(
-            "📊 **Usage for %s**\n> 🔤 Tokens: **%,d** (in: %,d | out: %,d | cache: %,d)\n> 💸 Cost: **$%.4f**",
-            date, totalTokens, inputTokens, outputTokens, cacheRead, cost);
+        } else {
+          // Aggregate entries: weekly = last 7, total = all
+          final int count = "weekly".equals(reportType) ? Math.min(7, daily.size()) : daily.size();
+          final int startIdx = daily.size() - count;
+          long totalTokens = 0, inputTokens = 0, outputTokens = 0, cacheRead = 0;
+          double cost = 0;
+          final String firstDate = daily.get(startIdx).getAsJsonObject().get("date").getAsString();
+          final String lastDate = daily.get(daily.size() - 1).getAsJsonObject().get("date").getAsString();
+          for (int i = startIdx; i < daily.size(); i++) {
+            final JsonObject d = daily.get(i).getAsJsonObject();
+            totalTokens += d.get("totalTokens").getAsLong();
+            inputTokens += d.get("inputTokens").getAsLong();
+            outputTokens += d.get("outputTokens").getAsLong();
+            cacheRead += d.has("cacheReadTokens") ? d.get("cacheReadTokens").getAsLong() : 0L;
+            cost += d.get("totalCost").getAsDouble();
+          }
+          final String label = "weekly".equals(reportType)
+              ? String.format("Weekly Report (%s → %s)", firstDate, lastDate)
+              : String.format("All-time Total (%s → %s)", firstDate, lastDate);
+          line1 = String.format(
+              "📊 **%s**\n> 🔤 Tokens: **%,d** (in: %,d | out: %,d | cache: %,d)\n> 💸 Cost: **$%.4f**",
+              label, totalTokens, inputTokens, outputTokens, cacheRead, cost);
+        }
 
         final Random rng = new Random();
         final String template = ENV_JOKES[rng.nextInt(ENV_JOKES.length)];
         final int trees = rng.nextInt(40) + 10;
         final int water = (rng.nextInt(500) + 200) * 1000;
         final int elec = rng.nextInt(15) + 5;
-        final String line2 = "🌿 *Today's session also* " + String.format(template, trees, water, elec);
+        final String line2 = "🌿 *Session also* " + String.format(template, trees, water, elec);
 
-        logger.info("[text kept private]", date, cost);
+        logger.info("[usage] Sending response for reportType={} cost={}", reportType, line1);
         event.getHook().sendMessage(line1 + "\n\n" + line2).queue();
 
       } catch (final Exception e) {

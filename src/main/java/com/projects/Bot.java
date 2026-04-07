@@ -5,10 +5,13 @@ import com.projects.listeners.*;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.EnumSet;
+import java.util.List;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
+import net.dv8tion.jda.api.interactions.commands.Command;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
+import net.dv8tion.jda.api.interactions.commands.build.OptionData;
 import net.dv8tion.jda.api.requests.GatewayIntent;
 import net.dv8tion.jda.api.utils.MemberCachePolicy;
 import net.dv8tion.jda.api.utils.cache.CacheFlag;
@@ -122,7 +125,12 @@ public final class Bot {
             Commands.slash("loldle", "Start today's Loldle puzzle — guess the champion!"),
             Commands.slash("loldle-stats", "View your Loldle stats"),
             Commands.slash("loldle-leaderboard", "View the Loldle leaderboard"),
-            Commands.slash("usage", "Show today's Claude AI usage stats"))
+            Commands.slash("usage", "Show Claude AI usage stats")
+                .addOptions(new OptionData(OptionType.STRING, "report", "Report type (default: today)", false)
+                    .addChoices(
+                        new Command.Choice("Today", "today"),
+                        new Command.Choice("Weekly (last 7 days)", "weekly"),
+                        new Command.Choice("All-time total", "total"))))
         .queue(
             success -> logger.info("Slash commands registered successfully!"),
             failure -> logger.error("Failed to register slash commands: ", failure));
