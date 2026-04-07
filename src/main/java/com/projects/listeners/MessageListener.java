@@ -3,6 +3,7 @@ package com.projects.listeners;
 import com.projects.ReadyCheckManager;
 import com.projects.ai.ClaudeCliRunner;
 import com.projects.ai.DiscordCommandExecutor;
+import com.projects.ai.JailbreakFilter;
 import com.projects.botconfig.AiConfig;
 import java.io.File;
 import java.util.ArrayList;
@@ -219,6 +220,12 @@ public final class MessageListener extends ListenerAdapter {
 
     if (message.isEmpty()) {
       event.getChannel().sendMessage("Say something.").queue();
+      return;
+    }
+
+    if (JailbreakFilter.isJailbreakAttempt(message)) {
+      event.getChannel().sendMessage(
+          "Yuh really ah try dat? 😒 Mi nuh swing dat way widout consent bredda. Step off.").queue();
       return;
     }
 
