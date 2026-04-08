@@ -452,6 +452,10 @@ public final class MessageListener extends ListenerAdapter {
     }
   }
 
+  private static final String MEMBER3_USER_ID = "100000000000000018";
+  private static final List<String> MEMBER3_OVERRIDE_USERS =
+      java.util.List.of("100000000000000001", "100000000000000023");
+
   private void handleRMessage(
           final MessageReceivedEvent event, final String timeType, final String timeValue) {
     final String guildId = event.getGuild().getId();
@@ -474,6 +478,13 @@ public final class MessageListener extends ListenerAdapter {
     if (existingCheckId != null) {
       ReadyCheckManager.ensureUserInReadyCheck(existingCheckId, userId);
       handleExistingReadyCheck(existingCheckId, userId, timeType, timeValue, event);
+      return;
+    }
+
+    if (MEMBER3_USER_ID.equals(userId)) {
+      final ReadyCheckManager.SavedReadyCheck override =
+          new ReadyCheckManager.SavedReadyCheck(MEMBER3_OVERRIDE_USERS, true, true);
+      startReadyCheckFromSaved(event, override, initiator, timeType, timeValue);
       return;
     }
 
