@@ -1,0 +1,75 @@
+package com.projects.ai;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+
+public final class ConversationLogger {
+
+  private static final Logger logger = LoggerFactory.getLogger(ConversationLogger.class);
+  private static final String LOG_DIR = "/app/project/logs/conversations";
+  private static final ZoneId EST = ZoneId.of("America/New_York");
+  private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
+  private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+
+  private ConversationLogger() {}
+
+  /**
+   * Log a user message received from Discord.
+   */
+  public static void logMessage(final String username, final String userId, final String message) {
+    writeEntry("[" + formatTime() + " EST] **" + username + "** (`" + userId + "`)", message);
+  }
+
+  /**
+   * Log a response sent by R (the bot).
+   */
+  public static void logResponse(final String message) {
+    writeEntry("[" + formatTime() + " EST] **R (bot)**", message);
+  }
+
+  private static String formatTime() {
+    return ZonedDateTime.now(EST).format(TIME_FMT);
+  }
+
+  private static String formatDate() {
+    return ZonedDateTime.now(EST).format(DATE_FMT);
+  }
+
+  private static void writeEntry(final String header, final String body) {
+    try {
+      final Path dir = Paths.get(LOG_DIR);
+      if (!Files.exists(dir)) {
+        Files.createDirectories(dir);
+      }
+
+      final String date = formatDate();
+      final Path logFile = dir.resolve(date + ".md");
+
+      // Write header if this is a new file
+      if (!Files.exists(logFile)) {
+        Files.writeString(logFile,
+            "# Discord Conversation Log — " + date + "\n\n",
+            StandardCharsets.UTF_8);
+      }
+
+      // Truncate very long messages in the log
+      final String truncated = body.length() > 1000 ? body.substring(0, 1000) + "..." : body;
+      final String entry = header + "\n" + truncated + "\n\n---\n\n";
+
+      Files.writeString(logFile, entry, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+
+    } catch (final IOException e) {
+      logger.warn("Failed to write conversation log: {}", e.getMessage());
+    }
+  }
+}

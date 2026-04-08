@@ -1,5 +1,6 @@
 package com.projects;
 
+import com.projects.ai.NightlyCompactionScheduler;
 import com.projects.botconfig.BotConfig;
 import com.projects.listeners.*;
 import java.io.File;
@@ -56,6 +57,7 @@ public final class Bot {
       registerSlashCommands();
       initializeBotAvatar();
       reportBuildFailure();
+      NightlyCompactionScheduler.start();
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
       Thread.currentThread().interrupt();

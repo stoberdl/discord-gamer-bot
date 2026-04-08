@@ -2,6 +2,7 @@ package com.projects.listeners;
 
 import com.projects.ReadyCheckManager;
 import com.projects.ai.ClaudeCliRunner;
+import com.projects.ai.ConversationLogger;
 import com.projects.ai.DiscordCommandExecutor;
 import com.projects.ai.JailbreakFilter;
 import com.projects.botconfig.AiConfig;
@@ -123,6 +124,9 @@ public final class MessageListener extends ListenerAdapter {
     }
 
     final String messageContent = event.getMessage().getContentRaw().trim();
+
+    ConversationLogger.logMessage(
+        event.getAuthor().getName(), event.getAuthor().getId(), messageContent);
 
     if (messageContent.startsWith("!rebuild")) {
       handleRebuild(event, messageContent);
@@ -270,6 +274,10 @@ public final class MessageListener extends ListenerAdapter {
 
         final var result = DiscordCommandExecutor.parseAndExecute(
             response, event.getJDA(), event.getChannel().getId());
+
+        if (result.hasText()) {
+          ConversationLogger.logResponse(result.text());
+        }
 
         if (result.hasImages()) {
           for (final String imagePath : result.imagePaths()) {
