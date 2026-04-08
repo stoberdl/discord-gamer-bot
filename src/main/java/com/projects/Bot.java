@@ -1,5 +1,6 @@
 package com.projects;
 
+import com.projects.ai.DailyMessageScheduler;
 import com.projects.ai.NightlyCompactionScheduler;
 import com.projects.botconfig.BotConfig;
 import com.projects.listeners.*;
@@ -58,6 +59,7 @@ public final class Bot {
       initializeBotAvatar();
       reportBuildFailure();
       NightlyCompactionScheduler.start();
+      DailyMessageScheduler.start(jda);
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
       Thread.currentThread().interrupt();

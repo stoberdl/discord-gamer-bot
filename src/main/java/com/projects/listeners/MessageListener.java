@@ -191,8 +191,21 @@ public final class MessageListener extends ListenerAdapter {
     final String mentionText = raw.replaceAll("<@!?" + selfId + ">", "").trim();
     logger.debug("Bot mention - raw: '{}', mentionText: '{}'", raw, mentionText);
 
-    if (!mentionText.isEmpty()) {
-      handleAiChat(event, mentionText);
+    final Message referencedMessage = event.getMessage().getReferencedMessage();
+    String replyContext = "";
+    if (referencedMessage != null) {
+      final String refContent = referencedMessage.getContentRaw().trim();
+      final String refAuthor = referencedMessage.getAuthor().getName();
+      if (!refContent.isEmpty()) {
+        final String truncated = refContent.length() > 500 ? refContent.substring(0, 500) + "..." : refContent;
+        replyContext = "[Replying to " + refAuthor + ": \"" + truncated + "\"]\n";
+      }
+    }
+
+    final String fullMessage = replyContext.isEmpty() ? mentionText : replyContext + mentionText;
+
+    if (!fullMessage.isEmpty()) {
+      handleAiChat(event, fullMessage);
       return;
     }
 
