@@ -486,17 +486,21 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
+    if (MEMBER3_USER_ID.equals(userId)) {
+      if (existingCheckId != null) {
+        handleExistingReadyCheck(existingCheckId, userId, timeType, timeValue, event);
+        return;
+      }
+      final ReadyCheckManager.SavedReadyCheck override =
+          new ReadyCheckManager.SavedReadyCheck(MEMBER3_OVERRIDE_USERS, true, true);
+      startReadyCheckFromSaved(event, override, initiator, timeType, timeValue);
+      return;
+    }
+
     existingCheckId = ReadyCheckManager.findActiveReadyCheckInChannel(guildId, channelId);
     if (existingCheckId != null) {
       ReadyCheckManager.ensureUserInReadyCheck(existingCheckId, userId);
       handleExistingReadyCheck(existingCheckId, userId, timeType, timeValue, event);
-      return;
-    }
-
-    if (MEMBER3_USER_ID.equals(userId)) {
-      final ReadyCheckManager.SavedReadyCheck override =
-          new ReadyCheckManager.SavedReadyCheck(MEMBER3_OVERRIDE_USERS, true, true);
-      startReadyCheckFromSaved(event, override, initiator, timeType, timeValue);
       return;
     }
 
