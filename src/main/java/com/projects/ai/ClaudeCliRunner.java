@@ -38,6 +38,28 @@ public final class ClaudeCliRunner {
     }
   }
 
+  /**
+   * Like run(), but waits up to waitSeconds for the semaphore instead of failing immediately.
+   * Use this for background/scheduled tasks that must not silently drop.
+   */
+  public static String runWaiting(final String message, final String model, final String allowedTools,
+      final String conversationContext, final int waitSeconds) {
+    try {
+      if (!CONCURRENCY.tryAcquire(waitSeconds, TimeUnit.SECONDS)) {
+        logger.warn("runWaiting: timed out waiting {}s for semaphore", waitSeconds);
+        return null;
+      }
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return null;
+    }
+    try {
+      return execute(message, model, allowedTools, conversationContext);
+    } finally {
+      CONCURRENCY.release();
+    }
+  }
+
   private static String execute(final String message, final String model, final String allowedTools,
       final String conversationContext) {
     final List<String> command = buildCommand(message, model, allowedTools, conversationContext);
