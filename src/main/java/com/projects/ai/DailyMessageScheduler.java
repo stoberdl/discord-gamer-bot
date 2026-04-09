@@ -38,12 +38,31 @@ public final class DailyMessageScheduler {
     final long delaySeconds = secondsUntilTenAm();
     logger.info("[text kept private]", delaySeconds, delaySeconds / 3600);
 
+    final ZonedDateTime now = ZonedDateTime.now(EST);
+    final ZonedDateTime tenAm = now.toLocalDate().atTime(10, 0, 0).atZone(EST);
+    final long minutesPast = ChronoUnit.MINUTES.between(tenAm, now);
+    if (minutesPast >= 0 && minutesPast <= 30) {
+      logger.info("[text kept private]");
+      scheduler.schedule(() -> runDailyMessage(jda, channelId), 5, TimeUnit.SECONDS);
+    }
+
     scheduler.scheduleAtFixedRate(
         () -> runDailyMessage(jda, channelId),
         delaySeconds,
         TimeUnit.DAYS.toSeconds(1),
         TimeUnit.SECONDS
     );
+  }
+
+  
+  public static void triggerNow(final JDA jda) {
+    final String channelId = System.getenv("DAILY_MSG_CHANNEL_ID");
+    if (channelId == null || channelId.isEmpty()) {
+      logger.warn("[text kept private]");
+      return;
+    }
+    logger.info("Manual trigger of daily message");
+    scheduler.submit(() -> runDailyMessage(jda, channelId));
   }
 
   private static long secondsUntilTenAm() {

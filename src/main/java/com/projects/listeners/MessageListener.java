@@ -133,6 +133,13 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
+    if (messageContent.equalsIgnoreCase("!daily-test")
+        && "100000000000000001".equals(event.getAuthor().getId())) {
+      com.projects.ai.DailyMessageScheduler.triggerNow(event.getJDA());
+      event.getChannel().sendMessage("daily message triggered ✅").queue();
+      return;
+    }
+
     if (event.getMessage().getMentions().isMentioned(event.getJDA().getSelfUser())) {
       handleBotMention(event);
       return;
