@@ -36,6 +36,7 @@ public final class DiscordCommandExecutor {
       final String channelId) {
     final List<MessageEmbed> embeds = new ArrayList<>();
     final List<String> imagePaths = new ArrayList<>();
+    final List<String> gifUrls = new ArrayList<>();
     final Matcher matcher = CMD_PATTERN.matcher(rawResponse);
     final StringBuilder cleanedText = new StringBuilder();
     int lastEnd = 0;
@@ -68,6 +69,14 @@ public final class DiscordCommandExecutor {
               imagePaths.add(imgPath);
             }
           }
+          case "send_gif" -> {
+            if (cmd.has("url")) {
+              gifUrls.add(cmd.get("url").getAsString());
+              logger.info("Queued GIF URL: {}", cmd.get("url").getAsString());
+            } else {
+              logger.warn("send_gif missing url parameter");
+            }
+          }
           default -> logger.warn("Unknown command action: {}", action);
         }
       } catch (final Exception e) {
@@ -76,7 +85,7 @@ public final class DiscordCommandExecutor {
     }
 
     cleanedText.append(rawResponse, lastEnd, rawResponse.length());
-    return new Result(cleanedText.toString().trim(), embeds, imagePaths);
+    return new Result(cleanedText.toString().trim(), embeds, imagePaths, gifUrls);
   }
 
   private static void executeDeleteMessages(final JDA jda, final String channelId,
@@ -289,7 +298,7 @@ public final class DiscordCommandExecutor {
     return eb.build();
   }
 
-  public record Result(String text, List<MessageEmbed> embeds, List<String> imagePaths) {
+  public record Result(String text, List<MessageEmbed> embeds, List<String> imagePaths, List<String> gifUrls) {
     public boolean hasEmbeds() {
       return embeds != null && !embeds.isEmpty();
     }
@@ -300,6 +309,10 @@ public final class DiscordCommandExecutor {
 
     public boolean hasImages() {
       return imagePaths != null && !imagePaths.isEmpty();
+    }
+
+    public boolean hasGifs() {
+      return gifUrls != null && !gifUrls.isEmpty();
     }
   }
 }

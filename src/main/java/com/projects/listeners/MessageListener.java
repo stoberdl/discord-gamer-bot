@@ -302,6 +302,11 @@ public final class MessageListener extends ListenerAdapter {
             }
           }
         }
+        if (result.hasGifs()) {
+          for (final String gifUrl : result.gifUrls()) {
+            event.getChannel().sendMessage(gifUrl).queue();
+          }
+        }
         if (result.hasEmbeds()) {
           event.getChannel().sendMessageEmbeds(result.embeds()).queue();
         }
