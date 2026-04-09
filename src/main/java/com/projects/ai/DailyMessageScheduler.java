@@ -1,8 +1,12 @@
 package com.projects.ai;
 
+import java.io.FileWriter;
+import java.io.IOException;
+import java.io.PrintWriter;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -74,27 +78,52 @@ public final class DailyMessageScheduler {
     return ChronoUnit.SECONDS.between(now, next);
   }
 
+  private static final String DEBUG_LOG = "[text kept private]";
+  private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("[text kept private]");
+
+  private static void debugLog(final String msg) {
+    final String line = "[" + ZonedDateTime.now(EST).format(FMT) + "] " + msg;
+    logger.info("DAILY-DEBUG: {}", msg);
+    try (PrintWriter pw = new PrintWriter(new FileWriter(DEBUG_LOG, true))) {
+      pw.println(line);
+    } catch (final IOException ignored) {}
+  }
+
   private static void runDailyMessage(final JDA jda, final String channelId) {
+    debugLog("runDailyMessage called, channelId=" + channelId);
+
     final TextChannel channel = jda.getTextChannelById(channelId);
     if (channel == null) {
+      debugLog("[text kept private]" + channelId);
       logger.warn("Daily message channel {} not found", channelId);
       return;
     }
+    debugLog("Channel found: " + channel.getName());
 
     final String contentType = pickContentType();
-    logger.info("Sending daily {} to channel {}", contentType, channelId);
+    debugLog("Content type: " + contentType);
 
     final String prompt = buildPrompt(contentType);
 
     try {
+      debugLog("Calling ClaudeCliRunner.run...");
       final String response = ClaudeCliRunner.run(prompt, "haiku", "none", null);
-      if (response != null && !response.isBlank()) {
-        channel.sendMessage(response).queue(
-            success -> logger.info("Daily {} sent successfully", contentType),
-            error -> logger.error("Failed to send daily {}: {}", contentType, error.getMessage())
-        );
+      debugLog("ClaudeCliRunner returned: " + (response == null ? "null" : "length=" + response.length() + " preview=" + response.substring(0, Math.min(100, response.length()))));
+
+      if (response == null || response.isBlank()) {
+        debugLog("[text kept private]");
+        return;
       }
+
+      final String toSend = response.length() > 1900 ? response.substring(0, 1900) + "..." : response;
+      debugLog("Sending message to Discord (length=" + toSend.length() + ")");
+
+      channel.sendMessage(toSend).queue(
+          success -> debugLog("Daily " + contentType + " sent successfully"),
+          error -> debugLog("ERROR sending to Discord: " + error.getMessage())
+      );
     } catch (final Exception e) {
+      debugLog("EXCEPTION: " + e.getClass().getSimpleName() + ": " + e.getMessage());
       logger.error("Error generating daily {}: {}", contentType, e.getMessage());
     }
   }
