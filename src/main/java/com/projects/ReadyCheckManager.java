@@ -506,12 +506,49 @@ public final class ReadyCheckManager {
             if (globalJDA != null) {
                 List<ReadyCheck> recoveredChecks = SupabasePersistence.loadActiveReadyChecks();
                 for (ReadyCheck check : recoveredChecks) {
-                    check.setRecovered(true);
-                    activeReadyChecks.put(check.getId(), check);
+                    verifyAndRecoverCheck(check);
                 }
-                logger.info("Recovered {} active ready checks from database", recoveredChecks.size());
+                logger.info("Started recovery verification for {} active ready checks from database", recoveredChecks.size());
             }
         }, 10, TimeUnit.SECONDS);
+    }
+
+    private static void verifyAndRecoverCheck(final ReadyCheck check) {
+        final Guild guild = globalJDA.getGuildById(check.getGuildId());
+        if (guild == null) {
+            SupabasePersistence.deleteActiveReadyCheck(check.getId());
+            return;
+        }
+
+        final TextChannel channel = guild.getTextChannelById(check.getChannelId());
+        if (channel == null) {
+            SupabasePersistence.deleteActiveReadyCheck(check.getId());
+            return;
+        }
+
+        channel.retrieveMessageById(check.getMessageId()).queue(
+                success -> {
+                    check.setRecovered(true);
+                    activeReadyChecks.put(check.getId(), check);
+                    logger.debug("Successfully recovered and verified ready check {}", check.getId());
+                },
+                error -> {
+                    logger.warn("Ready check {} message not found during recovery, deleting from database", check.getId());
+                    SupabasePersistence.deleteActiveReadyCheck(check.getId());
+                }
+        );
+    }
+
+    public static void handleMessageDeletion(final String messageId) {
+        activeReadyChecks.values().stream()
+                .filter(check -> messageId.equals(check.getMessageId()))
+                .findFirst()
+                .ifPresent(check -> {
+                    logger.info("Ready check message {} deleted, clearing check {}", messageId, check.getId());
+                    check.getScheduledUsers().values().forEach(ScheduledUser::cancel);
+                    activeReadyChecks.remove(check.getId());
+                    SupabasePersistence.deleteActiveReadyCheck(check.getId());
+                });
     }
 
     private static void markUserAsReady(final ReadyCheck readyCheck, final String userId) {

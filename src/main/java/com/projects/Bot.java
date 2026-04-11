@@ -49,6 +49,7 @@ public final class Bot {
               .addEventListeners(new ModalListener())
               .addEventListeners(new ButtonListener())
               .addEventListeners(new SelectionMenuListener())
+              .addEventListeners(new MessageDeleteListener())
               .build();
 
       jda.awaitReady();
