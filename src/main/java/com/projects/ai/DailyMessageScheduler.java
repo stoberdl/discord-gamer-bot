@@ -78,15 +78,19 @@ public final class DailyMessageScheduler {
     return ChronoUnit.SECONDS.between(now, next);
   }
 
-  private static final String DEBUG_LOG = "[text kept private]";
+  private static final String DEBUG_LOG = "logs/daily_debug.log";
   private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("[text kept private]");
 
   private static void debugLog(final String msg) {
     final String line = "[" + ZonedDateTime.now(EST).format(FMT) + "] " + msg;
     logger.info("DAILY-DEBUG: {}", msg);
-    try (PrintWriter pw = new PrintWriter(new FileWriter(DEBUG_LOG, true))) {
-      pw.println(line);
-    } catch (final IOException ignored) {}
+    try {
+      final File logFile = new File(DEBUG_LOG);
+      logFile.getParentFile().mkdirs();
+      try (PrintWriter pw = new PrintWriter(new FileWriter(logFile, true))) {
+        pw.println(line);
+      }
+    } catch (final Exception ignored) {}
   }
 
   private static void runDailyMessage(final JDA jda, final String channelId) {
@@ -106,17 +110,19 @@ public final class DailyMessageScheduler {
     final String prompt = buildPrompt(contentType);
 
     try {
-      debugLog("Calling ClaudeCliRunner.runWaiting...");
-      final String response = ClaudeCliRunner.runWaiting(prompt, "haiku", "none", null, 300);
+      debugLog("Calling ClaudeCliRunner.runWaiting with sonnet...");
+      final String response = ClaudeCliRunner.runWaiting(prompt, "sonnet", null, null, 300);
       debugLog("ClaudeCliRunner returned: " + (response == null ? "null" : "length=" + response.length() + " preview=" + response.substring(0, Math.min(100, response.length()))));
 
       if (response == null || response.isBlank()) {
         debugLog("[text kept private]");
+        channel.sendMessage("[text kept private]" + contentType).queue();
         return;
       }
       if (response.startsWith("Another AI request") || response.startsWith("Request timed out")
           || response.startsWith("Claude returned an error") || response.startsWith("Failed to run Claude")) {
         debugLog("[text kept private]" + response);
+        channel.sendMessage("-# (debug) Daily " + contentType + " failed: " + response).queue();
         return;
       }
 
@@ -130,6 +136,7 @@ public final class DailyMessageScheduler {
     } catch (final Exception e) {
       debugLog("EXCEPTION: " + e.getClass().getSimpleName() + ": " + e.getMessage());
       logger.error("Error generating daily {}: {}", contentType, e.getMessage());
+      channel.sendMessage("-# (debug) Exception in daily message: " + e.getMessage()).queue();
     }
   }
 
