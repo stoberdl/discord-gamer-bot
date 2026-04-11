@@ -120,6 +120,9 @@ public final class ClaudeCliRunner {
       final int exitCode = process.exitValue();
       if (exitCode != 0) {
         logger.warn("Claude CLI exited with code {}: {}", exitCode, stderr);
+        if (exitCode == 1) {
+          return "[text kept private]";
+        }
         return "[text kept private]" + exitCode + ").";
       }
 
