@@ -237,24 +237,27 @@ public class CommandListener extends ListenerAdapter {
         final int elec = rng.nextInt(15) + 5;
         final String line2 = "🌿 *Session also* " + String.format(template, trees, water, elec);
 
+        // Build per-user breakdown from UserTokenStore (ranked numbered list)
         final var userTotals = UserTokenStore.getAll();
         final StringBuilder perUser = new StringBuilder();
         if (!userTotals.isEmpty()) {
           perUser.append("\n\n**Per-User Usage (lifetime)**\n");
-          userTotals.entrySet().stream()
+          final var sorted = userTotals.entrySet().stream()
               .sorted((a, b) -> Long.compare(b.getValue().tokens(), a.getValue().tokens()))
               .limit(10)
-              .forEach(e -> {
-                final net.dv8tion.jda.api.entities.User u =
-                    event.getJDA().getUserById(e.getKey());
-                final String name = u != null ? u.getName() : e.getKey();
-                perUser.append(String.format("> **%s** — %,d tokens | $%.4f | %d reqs\n",
-                    name, e.getValue().tokens(), e.getValue().cost(), e.getValue().requests()));
-              });
+              .toList();
+          for (int i = 0; i < sorted.size(); i++) {
+            final var e = sorted.get(i);
+            final net.dv8tion.jda.api.entities.User u =
+                event.getJDA().getUserById(e.getKey());
+            final String name = u != null ? u.getName() : e.getKey();
+            perUser.append(String.format("%d. **%s** — %,d tokens | $%.4f | %d reqs\n",
+                i + 1, name, e.getValue().tokens(), e.getValue().cost(), e.getValue().requests()));
+          }
         }
 
         logger.info("[usage] Sending response for reportType={} cost={}", reportType, line1);
-        event.getHook().sendMessage(line1 + "\n\n" + line2 + perUser).queue();
+        event.getHook().sendMessage(line1 + perUser + "\n\n" + line2).queue();
 
       } catch (final Exception e) {
         logger.error("[usage] Failed to fetch ccusage data", e);
