@@ -4,7 +4,9 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonReader;
 import java.io.IOException;
+import java.io.StringReader;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -84,7 +86,7 @@ public final class ApexTracker {
     final JsonArray arr;
     try {
       final String raw = getRaw(url);
-      final JsonElement el = JsonParser.parseString(raw);
+      final JsonElement el = parseLenient(raw);
       if (el.isJsonArray()) {
         arr = el.getAsJsonArray();
       } else {
@@ -210,7 +212,13 @@ public final class ApexTracker {
 
   private static JsonObject get(final String url) throws IOException {
     final String raw = getRaw(url);
-    return JsonParser.parseString(raw).getAsJsonObject();
+    return parseLenient(raw).getAsJsonObject();
+  }
+
+  private static JsonElement parseLenient(final String raw) {
+    final JsonReader reader = new JsonReader(new StringReader(raw));
+    reader.setLenient(true);
+    return JsonParser.parseReader(reader);
   }
 
   private static String getRaw(final String url) throws IOException {
