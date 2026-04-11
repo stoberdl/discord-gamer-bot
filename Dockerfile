@@ -29,6 +29,8 @@ COPY scary.jpg .
 RUN mvn clean package -DskipTests
 RUN cp target/gamer-bot-1.0-SNAPSHOT-jar-with-dependencies.jar app.jar
 
+RUN java -cp app.jar com.microsoft.playwright.CLI install chromium || true
+
 RUN chown -R botuser:botuser /app
 
 USER botuser

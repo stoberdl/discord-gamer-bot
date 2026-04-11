@@ -77,29 +77,34 @@ public final class ApexTracker {
 
   
   public static List<ApexMatch> fetchRecentMatches(final int limit) throws IOException {
-    final String uid = getOrFetchUid();
-    if (uid == null) return List.of();
-
-    final String url = BASE_URL + "/games?auth=" + apiKey + "&uid=" + uid
-        + "&limit=" + limit + "&mode=BATTLE_ROYALE";
-
-    final JsonArray arr;
-    try {
-      final String raw = getRaw(url);
-      final JsonElement el = parseLenient(raw);
-      if (el.isJsonArray()) {
-        arr = el.getAsJsonArray();
-      } else {
-        logger.warn("[apex] match history returned non-array: {}", raw.substring(0, Math.min(200, raw.length())));
-        return List.of();
+    if (!apiKey.isEmpty()) {
+      final String uid = getOrFetchUid();
+      if (uid != null) {
+        final String url = BASE_URL + "/games?auth=" + apiKey + "&uid=" + uid
+            + "&limit=" + limit + "&mode=BATTLE_ROYALE";
+        try {
+          final String raw = getRaw(url);
+          final JsonElement el = parseLenient(raw);
+          if (el.isJsonArray()) {
+            return parseMatchArray(el.getAsJsonArray(), limit);
+          }
+          logger.warn("[apex] match history returned non-array, falling back to browser scraper");
+        } catch (final Exception e) {
+          logger.warn("[apex] API match history failed ({}), falling back to browser scraper", e.getMessage());
+        }
       }
-    } catch (final Exception e) {
-      logger.warn("[apex] match history parse failed: {}", e.getMessage());
-      return List.of();
     }
 
+    logger.info("[apex] using browser scraper for match history");
+    final ApexBrowserScraper.ApexScrapedData scraped = ApexBrowserScraper.scrape();
+    final List<ApexMatch> all = scraped.matches();
+    return all.size() > limit ? all.subList(0, limit) : all;
+  }
+
+  private static List<ApexMatch> parseMatchArray(final JsonArray arr, final int limit) {
     final List<ApexMatch> matches = new ArrayList<>();
     for (final JsonElement el : arr) {
+      if (matches.size() >= limit) break;
       try {
         final JsonObject m = el.getAsJsonObject();
         final long timestamp = m.has("timestamp") ? m.get("timestamp").getAsLong() : 0L;
