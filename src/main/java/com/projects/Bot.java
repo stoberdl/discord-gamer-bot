@@ -96,7 +96,7 @@ public final class Bot {
             guild.getTextChannels().stream().findFirst().ifPresent(channel -> {
               final String msg = error.length() > 1800
                   ? error.substring(0, 1800) + "..." : error;
-              channel.sendMessage(msg + " (￣﹏￣；)").queue();
+              channel.sendMessage("**Build failed — rolled back to last good version.**\n" + msg + " (￣﹏￣；)").queue();
             }));
         errorFile.delete();
       }
