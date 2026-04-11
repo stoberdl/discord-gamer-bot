@@ -468,7 +468,7 @@ public final class MessageListener extends ListenerAdapter {
   private static final String MEMBER3_CHANNEL_ID = "1094773741977600063";
   private static final String OVERRIDE_CHANNEL_ID = "1094773741977600004";
   private static final List<String> MEMBER3_OVERRIDE_USERS =
-      java.util.List.of("100000000000000001", "100000000000000023");
+      java.util.List.of("100000000000000001", "100000000000000023", "100000000000000018");
 
   private void handleRMessage(
           final MessageReceivedEvent event, final String timeType, final String timeValue) {
