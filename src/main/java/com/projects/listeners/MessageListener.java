@@ -465,6 +465,7 @@ public final class MessageListener extends ListenerAdapter {
   }
 
   private static final String MEMBER3_USER_ID = "100000000000000018";
+  private static final String MEMBER3_CHANNEL_ID = "1094773741977600063";
   private static final List<String> MEMBER3_OVERRIDE_USERS =
       java.util.List.of("100000000000000001", "100000000000000023");
 
@@ -486,7 +487,7 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    if (MEMBER3_USER_ID.equals(userId)) {
+    if (MEMBER3_USER_ID.equals(userId) || MEMBER3_CHANNEL_ID.equals(channelId)) {
       if (existingCheckId != null) {
         handleExistingReadyCheck(existingCheckId, userId, timeType, timeValue, event);
         return;
