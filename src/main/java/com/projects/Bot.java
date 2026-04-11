@@ -3,6 +3,7 @@ package com.projects;
 import com.projects.ai.ChannelRenameQueue;
 import com.projects.ai.DailyMessageScheduler;
 import com.projects.ai.NightlyCompactionScheduler;
+import com.projects.apex.ApexTracker;
 import com.projects.botconfig.BotConfig;
 import com.projects.listeners.*;
 import java.io.File;
@@ -63,6 +64,7 @@ public final class Bot {
       reportBuildFailure();
       NightlyCompactionScheduler.start();
       DailyMessageScheduler.start(jda);
+      ApexTracker.start(jda);
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
       Thread.currentThread().interrupt();
@@ -132,6 +134,7 @@ public final class Bot {
             Commands.slash("loldle", "Start today's Loldle puzzle — guess the champion!"),
             Commands.slash("loldle-stats", "View your Loldle stats"),
             Commands.slash("loldle-leaderboard", "View the Loldle leaderboard"),
+            Commands.slash("apex", "Show player1's current Apex Legends rank + recent matches"),
             Commands.slash("usage", "Show Claude AI usage stats")
                 .addOptions(new OptionData(OptionType.STRING, "report", "Report type (default: today)", false)
                     .addChoices(
