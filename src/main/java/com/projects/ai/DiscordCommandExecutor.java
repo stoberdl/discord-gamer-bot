@@ -77,6 +77,15 @@ public final class DiscordCommandExecutor {
               logger.warn("send_gif missing url parameter");
             }
           }
+          case "rename_channel" -> {
+            final String targetChannelId = cmd.has("channel_id")
+                ? cmd.get("channel_id").getAsString() : channelId;
+            if (cmd.has("name")) {
+              ChannelRenameQueue.getInstance().enqueue(targetChannelId, cmd.get("name").getAsString());
+            } else {
+              logger.warn("rename_channel missing name parameter");
+            }
+          }
           default -> logger.warn("Unknown command action: {}", action);
         }
       } catch (final Exception e) {

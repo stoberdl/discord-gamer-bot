@@ -1,5 +1,6 @@
 package com.projects;
 
+import com.projects.ai.ChannelRenameQueue;
 import com.projects.ai.DailyMessageScheduler;
 import com.projects.ai.NightlyCompactionScheduler;
 import com.projects.botconfig.BotConfig;
@@ -49,12 +50,14 @@ public final class Bot {
               .addEventListeners(new ModalListener())
               .addEventListeners(new ButtonListener())
               .addEventListeners(new SelectionMenuListener())
+              .addEventListeners(new MessageDeleteListener())
               .build();
 
       jda.awaitReady();
       logger.info("Bot is online and ready!");
 
       ReadyCheckManager.setJDA(jda);
+      ChannelRenameQueue.getInstance().init(jda);
       registerSlashCommands();
       initializeBotAvatar();
       reportBuildFailure();
