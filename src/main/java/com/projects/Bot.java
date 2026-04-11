@@ -92,12 +92,18 @@ public final class Bot {
       if (errorFile.exists()) {
         final String error = Files.readString(errorFile.toPath());
         logger.warn("Previous build failed: {}", error);
-        jda.getGuilds().stream().findFirst().ifPresent(guild ->
-            guild.getTextChannels().stream().findFirst().ifPresent(channel -> {
-              final String msg = error.length() > 1800
-                  ? error.substring(0, 1800) + "..." : error;
-              channel.sendMessage("**Build failed — rolled back to last good version.**\n" + msg + " (￣﹏￣；)").queue();
-            }));
+
+        final String buildFailChannelId = "1376711501414400068";
+        final net.dv8tion.jda.api.entities.channel.concrete.TextChannel channel =
+            jda.getTextChannelById(buildFailChannelId);
+
+        if (channel != null) {
+          final String msg = error.length() > 1800
+              ? error.substring(0, 1800) + "..." : error;
+          channel.sendMessage("**Build failed — rolled back to last good version.**\n" + msg + " (￣﹏￣；)").queue();
+        } else {
+          logger.warn("Build failure channel {} not found", buildFailChannelId);
+        }
         errorFile.delete();
       }
     } catch (final Exception e) {
