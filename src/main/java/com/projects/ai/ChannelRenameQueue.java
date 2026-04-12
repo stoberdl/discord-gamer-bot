@@ -2,7 +2,7 @@ package com.projects.ai;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -24,7 +24,9 @@ public final class ChannelRenameQueue {
   private record RenameTask(String channelId, String newName) {}
 
   private final Map<String, String> pendingRenames = new LinkedHashMap<>();
-  private final Map<String, Long> lastRenameTime = new java.util.concurrent.ConcurrentHashMap<>();
+  private final Map<String, Long> lastRenameTime = new ConcurrentHashMap<>();
+  // Tracks expected names for the current batch verification
+  private final Map<String, String> batchExpected = new ConcurrentHashMap<>();
   private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(
       r -> Thread.ofVirtual().unstarted(r));
   private volatile JDA jda;
@@ -50,7 +52,77 @@ public final class ChannelRenameQueue {
   public synchronized void enqueue(final String channelId, final String newName) {
     final String sanitized = sanitize(newName);
     pendingRenames.put(channelId, sanitized);
+    batchExpected.put(channelId, sanitized);
     logger.info("Queued rename for channel {}: '{}'", channelId, sanitized);
+  }
+
+  /**
+   * Clears the batch tracking state. Call this before starting a new rename batch.
+   */
+  public synchronized void clearBatch() {
+    batchExpected.clear();
+  }
+
+  /**
+   * Schedules a verification check after the given delay.
+   * Takes a snapshot of currently-expected renames, then after the delay checks each channel
+   * and reports any that didn't get renamed as expected.
+   *
+   * @param reportChannelId Discord channel ID to send the report to
+   * @param delayMinutes    How long to wait before checking
+   */
+  public void scheduleVerification(final String reportChannelId, final long delayMinutes) {
+    final Map<String, String> snapshot;
+    synchronized (this) {
+      snapshot = new LinkedHashMap<>(batchExpected);
+      batchExpected.clear();
+    }
+    if (snapshot.isEmpty()) {
+      logger.info("[text kept private]");
+      return;
+    }
+    logger.info("Verification scheduled for {} channels in {} minutes", snapshot.size(), delayMinutes);
+
+    scheduler.schedule(() -> {
+      if (jda == null) {
+        logger.warn("Rename verification: JDA not available");
+        return;
+      }
+      int succeeded = 0;
+      final StringBuilder failures = new StringBuilder();
+
+      for (final var entry : snapshot.entrySet()) {
+        final String channelId = entry.getKey();
+        final String expectedName = entry.getValue();
+        final TextChannel ch = jda.getTextChannelById(channelId);
+        if (ch == null) {
+          failures.append("❌ `").append(channelId).append("` — channel not found\n");
+          continue;
+        }
+        if (ch.getName().equals(expectedName)) {
+          succeeded++;
+        } else {
+          failures.append("❌ `").append(ch.getName()).append("` — expected `").append(expectedName).append("`\n");
+        }
+      }
+
+      final TextChannel reportChannel = jda.getTextChannelById(reportChannelId);
+      if (reportChannel == null) {
+        logger.warn("Rename verification: report channel {} not found", reportChannelId);
+        return;
+      }
+
+      if (succeeded == snapshot.size()) {
+        reportChannel.sendMessage("✅ rename check: all **" + succeeded + "** channels renamed irie 🥁").queue();
+        logger.info("Rename verification passed: {}/{} channels renamed", succeeded, snapshot.size());
+      } else {
+        final String header = "⚠️ rename check: **" + succeeded + "/" + snapshot.size() + "** done. issues:\n";
+        final String body = failures.toString();
+        final String full = header + body;
+        reportChannel.sendMessage(full.substring(0, Math.min(full.length(), 1900))).queue();
+        logger.warn("Rename verification failures:\n{}", body);
+      }
+    }, delayMinutes, TimeUnit.MINUTES);
   }
 
   private void drain() {

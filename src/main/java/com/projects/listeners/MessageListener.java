@@ -315,6 +315,9 @@ public final class MessageListener extends ListenerAdapter {
 
     final var channelList = targets;
     final String finalTheme = themePrompt;
+    final String reportChannelId = event.getChannel().getId();
+    com.projects.ai.ChannelRenameQueue.getInstance().clearBatch();
+
     Thread.startVirtualThread(() -> {
       try {
         final StringBuilder channelDesc = new StringBuilder();
@@ -341,6 +344,11 @@ public final class MessageListener extends ListenerAdapter {
         if (result.hasText() && !result.text().isBlank()) {
           event.getChannel().sendMessage(result.text()).queue();
         }
+
+        final long delayMinutes = (long) channelList.size() * 5 + 5;
+        com.projects.ai.ChannelRenameQueue.getInstance().scheduleVerification(reportChannelId, delayMinutes);
+        logger.info("[text kept private]", delayMinutes, channelList.size());
+
       } catch (final Exception e) {
         logger.error("rename-channels failed", e);
         event.getChannel().sendMessage("rahtid — something broke: " + e.getMessage()).queue();
