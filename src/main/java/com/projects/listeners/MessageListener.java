@@ -5,6 +5,7 @@ import com.projects.ai.ClaudeCliRunner;
 import com.projects.ai.ConversationLogger;
 import com.projects.ai.DiscordCommandExecutor;
 import com.projects.ai.JailbreakFilter;
+import com.projects.ai.Steganography;
 import com.projects.botconfig.AiConfig;
 import java.io.File;
 import java.util.ArrayList;
@@ -128,6 +129,11 @@ public final class MessageListener extends ListenerAdapter {
     ConversationLogger.logMessage(
         event.getAuthor().getName(), event.getAuthor().getId(), messageContent);
 
+    if (messageContent.startsWith("!steg")) {
+      handleSteg(event, messageContent);
+      return;
+    }
+
     if (messageContent.startsWith("!rebuild")) {
       handleRebuild(event, messageContent);
       return;
@@ -137,6 +143,12 @@ public final class MessageListener extends ListenerAdapter {
         && "100000000000000001".equals(event.getAuthor().getId())) {
       com.projects.ai.DailyMessageScheduler.triggerNow(event.getJDA());
       event.getChannel().sendMessage("daily message triggered ✅").queue();
+      return;
+    }
+
+    if (messageContent.startsWith("!rename-channels")
+        && "100000000000000001".equals(event.getAuthor().getId())) {
+      handleRenameChannels(event, messageContent);
       return;
     }
 
@@ -155,6 +167,62 @@ public final class MessageListener extends ListenerAdapter {
       final String timeValue = matcher.group(2);
       handleRMessage(event, timeType, timeValue);
     }
+  }
+
+  
+  private void handleSteg(final MessageReceivedEvent event, final String messageContent) {
+    final String args = messageContent.length() > 5 ? messageContent.substring(5).trim() : "";
+
+    if (args.startsWith("encode ")) {
+      final String rest = args.substring(7).trim();
+      final int sep = rest.indexOf(" | ");
+      if (sep < 0) {
+        event.getChannel().sendMessage(
+            "[text kept private]").queue();
+        return;
+      }
+      final String carrier = rest.substring(0, sep).trim();
+      final String secret  = rest.substring(sep + 3).trim();
+      if (carrier.isEmpty() || secret.isEmpty()) {
+        event.getChannel().sendMessage("[text kept private]").queue();
+        return;
+      }
+      try {
+        final String encoded = Steganography.encode(carrier, secret);
+        event.getChannel().sendMessage(encoded).queue();
+      } catch (final IllegalArgumentException e) {
+        event.getChannel().sendMessage("Error: " + e.getMessage()).queue();
+      }
+      return;
+    }
+
+    if (args.startsWith("decode") || args.isEmpty()) {
+      String textToDecode = args.startsWith("decode") ? args.substring(6).trim() : "";
+
+      if (textToDecode.isEmpty()) {
+        final Message ref = event.getMessage().getReferencedMessage();
+        if (ref != null) {
+          textToDecode = ref.getContentRaw();
+        }
+      }
+
+      if (textToDecode.isEmpty()) {
+        event.getChannel().sendMessage(
+            "[text kept private]").queue();
+        return;
+      }
+
+      final String secret = Steganography.decode(textToDecode);
+      if (secret == null || secret.isEmpty()) {
+        event.getChannel().sendMessage("No hidden message found.").queue();
+      } else {
+        event.getChannel().sendMessage("🔍 Hidden message: **" + secret + "**").queue();
+      }
+      return;
+    }
+
+    event.getChannel().sendMessage(
+        "[text kept private]").queue();
   }
 
   private void handleRebuild(final MessageReceivedEvent event, final String messageContent) {
@@ -188,6 +256,94 @@ public final class MessageListener extends ListenerAdapter {
       } catch (final Exception e) {
         logger.error("Rebuild instruction failed", e);
         event.getChannel().sendMessage("Failed: " + e.getMessage()).queue();
+      }
+    });
+  }
+
+  private void handleRenameChannels(final MessageReceivedEvent event, final String messageContent) {
+    final var guild = event.getGuild();
+    final var selfMember = guild.getSelfMember();
+    final var channels = guild.getTextChannels().stream()
+        .filter(ch -> selfMember.hasPermission(ch, net.dv8tion.jda.api.Permission.MANAGE_CHANNEL))
+        .toList();
+
+    if (channels.isEmpty()) {
+      event.getChannel().sendMessage("[text kept private]").queue();
+      return;
+    }
+
+    final String args = messageContent.length() > 16 ? messageContent.substring(16).trim() : "";
+    final java.util.List<net.dv8tion.jda.api.entities.channel.concrete.TextChannel> targets;
+    final String themePrompt;
+
+    if (args.isEmpty()) {
+      targets = channels;
+      themePrompt = "";
+    } else {
+      final String[] tokens = args.split("\\s+", -1);
+      final java.util.List<String> ids = new java.util.ArrayList<>();
+      int themeStart = 0;
+      for (int i = 0; i < tokens.length; i++) {
+        if (tokens[i].matches("\\d{17,19}")) {
+          ids.add(tokens[i]);
+          themeStart = i + 1;
+        } else {
+          break;
+        }
+      }
+      final String[] themeTokens = java.util.Arrays.copyOfRange(tokens, themeStart, tokens.length);
+      themePrompt = String.join(" ", themeTokens).trim();
+
+      if (ids.isEmpty()) {
+        targets = channels;      } else {
+        final java.util.Set<String> idSet = new java.util.HashSet<>(ids);
+        targets = channels.stream().filter(ch -> idSet.contains(ch.getId())).toList();
+        if (targets.isEmpty()) {
+          event.getChannel().sendMessage("[text kept private]").queue();
+          return;
+        }
+      }
+    }
+
+    if (themePrompt.isEmpty()) {
+      event.getChannel().sendMessage("[text kept private]").queue();
+      return;
+    }
+
+    event.getChannel().sendMessage("renaming " + targets.size() + " channel(s)... likkle patience 🥁").queue();
+    event.getChannel().sendTyping().queue();
+
+    final var channelList = targets;
+    final String finalTheme = themePrompt;
+    Thread.startVirtualThread(() -> {
+      try {
+        final StringBuilder channelDesc = new StringBuilder();
+        for (final var ch : channelList) {
+          channelDesc.append("- id: ").append(ch.getId())
+              .append(", current name: ").append(ch.getName()).append("\n");
+        }
+
+        final String prompt = "[text kept private]" + finalTheme + "\"\n\n"
+            + "[text kept private]"
+            + "1. Fits the requested theme\n"
+            + "[text kept private]"
+            + "[text kept private]"
+            + "[text kept private]"
+            + "No explanation text whatsoever.\n\n"
+            + "Channels:\n" + channelDesc;
+
+        final String response = ClaudeCliRunner.run(prompt, "sonnet", "none", null);
+        logger.info("rename-channels AI response: {}", response);
+
+        final var result = DiscordCommandExecutor.parseAndExecute(
+            response, event.getJDA(), event.getChannel().getId());
+
+        if (result.hasText() && !result.text().isBlank()) {
+          event.getChannel().sendMessage(result.text()).queue();
+        }
+      } catch (final Exception e) {
+        logger.error("rename-channels failed", e);
+        event.getChannel().sendMessage("rahtid — something broke: " + e.getMessage()).queue();
       }
     });
   }

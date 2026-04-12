@@ -107,7 +107,7 @@ public final class DailyMessageScheduler {
 
     try {
       debugLog("Calling ClaudeCliRunner.runWaiting...");
-      final String response = ClaudeCliRunner.runWaiting(prompt, "haiku", "none", null, 300);
+      final String response = ClaudeCliRunner.runWaiting(prompt, "sonnet", null, null, 300);
       debugLog("ClaudeCliRunner returned: " + (response == null ? "null" : "length=" + response.length() + " preview=" + response.substring(0, Math.min(100, response.length()))));
 
       if (response == null || response.isBlank()) {
@@ -115,7 +115,8 @@ public final class DailyMessageScheduler {
         return;
       }
       if (response.startsWith("Another AI request") || response.startsWith("Request timed out")
-          || response.startsWith("Claude returned an error") || response.startsWith("Failed to run Claude")) {
+          || response.startsWith("Claude returned an error") || response.startsWith("Failed to run Claude")
+          || response.startsWith("%%CMD")) {
         debugLog("[text kept private]" + response);
         return;
       }
