@@ -440,6 +440,14 @@ public final class MessageListener extends ListenerAdapter {
         String conversationContext = wantsChatHistory(finalMessage)
             ? buildFullChannelContext(event)
             : buildConversationContext(event);
+        if (wantsChannelContext(finalMessage)) {
+          final String channelCtx = buildManagedChannelContext(event);
+          if (channelCtx != null && !channelCtx.isEmpty()) {
+            conversationContext = (conversationContext == null || conversationContext.isEmpty())
+                ? channelCtx
+                : conversationContext + "\n\n" + channelCtx;
+          }
+        }
         if ("opus".equals(finalModel)) {
           final String opusNote = "[text kept private]";
           conversationContext = (conversationContext == null || conversationContext.isEmpty())
@@ -594,6 +602,31 @@ public final class MessageListener extends ListenerAdapter {
 
     } catch (final Exception e) {
       logger.debug("[text kept private]", e.getMessage());
+      return null;
+    }
+  }
+
+  private static boolean wantsChannelContext(final String message) {
+    final String lower = message.toLowerCase();
+    return lower.contains("rename") || lower.contains("channel") || lower.contains("channels");
+  }
+
+  private static String buildManagedChannelContext(final MessageReceivedEvent event) {
+    try {
+      final var guild = event.getGuild();
+      final var self = guild.getSelfMember();
+      final var channels = guild.getTextChannels().stream()
+          .filter(ch -> self.hasPermission(ch, net.dv8tion.jda.api.Permission.MANAGE_CHANNEL))
+          .toList();
+      if (channels.isEmpty()) {
+        return null;
+      }
+      final StringBuilder sb = new StringBuilder("[text kept private]");
+      for (final var ch : channels) {
+        sb.append("- id: ").append(ch.getId()).append(", name: ").append(ch.getName()).append("\n");
+      }
+      return sb.toString().trim();
+    } catch (final Exception e) {
       return null;
     }
   }
