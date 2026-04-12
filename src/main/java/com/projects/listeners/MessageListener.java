@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.dv8tion.jda.api.entities.Member;
@@ -390,8 +391,13 @@ public final class MessageListener extends ListenerAdapter {
 
     final String fullMessage = replyContext.isEmpty() ? mentionText : replyContext + mentionText;
 
-    if (!fullMessage.isEmpty()) {
-      handleAiChat(event, fullMessage);
+    final Message.Attachment imageAttachment = event.getMessage().getAttachments().stream()
+        .filter(MessageListener::isImageAttachment)
+        .findFirst()
+        .orElse(null);
+
+    if (!fullMessage.isEmpty() || imageAttachment != null) {
+      handleAiChat(event, fullMessage, imageAttachment);
       return;
     }
 
@@ -410,7 +416,8 @@ public final class MessageListener extends ListenerAdapter {
     event.getChannel().sendMessage(response).queue();
   }
 
-  private void handleAiChat(final MessageReceivedEvent event, final String mentionText) {
+  private void handleAiChat(final MessageReceivedEvent event, final String mentionText,
+      final Message.Attachment imageAttachment) {
     final String userId = event.getAuthor().getId();
 
     String model = "sonnet";
@@ -420,13 +427,13 @@ public final class MessageListener extends ListenerAdapter {
       message = mentionText.substring(1).trim();
     }
 
-
-    if (message.isEmpty()) {
+    // Require either text or an image
+    if (message.isEmpty() && imageAttachment == null) {
       event.getChannel().sendMessage("Say something.").queue();
       return;
     }
 
-    if (JailbreakFilter.isJailbreakAttempt(message)) {
+    if (!message.isEmpty() && JailbreakFilter.isJailbreakAttempt(message)) {
       event.getChannel().sendMessage(
           "Yuh really ah try dat? 😒 Mi nuh swing dat way widout consent bredda. Step off.").queue();
       return;
@@ -441,6 +448,7 @@ public final class MessageListener extends ListenerAdapter {
     }
     aiCooldowns.put(userId, now);
 
+    // Truncate user text to 2000 chars (before appending image path)
     if (message.length() > MAX_DISCORD_LENGTH) {
       message = message.substring(0, MAX_DISCORD_LENGTH);
     }
@@ -458,7 +466,23 @@ public final class MessageListener extends ListenerAdapter {
         }
       });
 
+      File tempImageFile = null;
       try {
+        if (imageAttachment != null) {
+          tempImageFile = downloadAttachment(imageAttachment);
+        }
+
+        final String prompt;
+        if (tempImageFile != null) {
+          if (finalMessage.isEmpty()) {
+            prompt = tempImageFile.getAbsolutePath();
+          } else {
+            prompt = finalMessage + "\n" + tempImageFile.getAbsolutePath();
+          }
+        } else {
+          prompt = finalMessage;
+        }
+
         final String allowedTools = AiConfig.getAllowedToolsFlag(userId);
         String conversationContext = wantsChatHistory(finalMessage)
             ? buildFullChannelContext(event)
@@ -473,7 +497,7 @@ public final class MessageListener extends ListenerAdapter {
               ? opusNote
               : conversationContext + "\n\n" + opusNote;
         }
-        final String response = ClaudeCliRunner.runWithTracking(finalMessage, finalModel, allowedTools, conversationContext, userId);
+        final String response = ClaudeCliRunner.runWithTracking(prompt, finalModel, allowedTools, conversationContext, userId);
 
         final var result = DiscordCommandExecutor.parseAndExecute(
             response, event.getJDA(), event.getChannel().getId());
@@ -505,8 +529,38 @@ public final class MessageListener extends ListenerAdapter {
         }
       } finally {
         typingStop.set(true);
+        if (tempImageFile != null && tempImageFile.exists()) {
+          tempImageFile.delete();
+        }
       }
     });
+  }
+
+  /** Returns true if the attachment is a supported image type. */
+  private static boolean isImageAttachment(final Message.Attachment att) {
+    final String ct = att.getContentType();
+    if (ct != null) {
+      return ct.startsWith("image/");
+    }
+    final String name = att.getFileName().toLowerCase();
+    return name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")
+        || name.endsWith(".gif") || name.endsWith(".webp");
+  }
+
+  /** Downloads an attachment to a temp file. Returns null on failure. */
+  private File downloadAttachment(final Message.Attachment att) {
+    try {
+      final String name = att.getFileName();
+      final int dot = name.lastIndexOf('.');
+      final String ext = dot >= 0 ? name.substring(dot) : ".img";
+      final File tmp = File.createTempFile("r_img_", ext);
+      att.getProxy().downloadToFile(tmp).get(30, TimeUnit.SECONDS);
+      logger.info("Downloaded attachment to {}", tmp.getAbsolutePath());
+      return tmp;
+    } catch (final Exception e) {
+      logger.warn("Failed to download image attachment: {}", e.getMessage());
+      return null;
+    }
   }
 
   private String buildConversationContext(final MessageReceivedEvent event) {
