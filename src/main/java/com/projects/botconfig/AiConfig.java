@@ -42,7 +42,7 @@ public final class AiConfig {
     if (TOOLS_READ_USERS.contains(userId)) {
       return "WebSearch,WebFetch,Read,Glob,Grep";
     }
-    return "WebSearch,WebFetch";
+    return "WebSearch,WebFetch,Read,Glob,Grep";
   }
 
   private static Set<String> parseIds(final String envVarName) {

@@ -7,6 +7,7 @@ import com.projects.ai.DiscordCommandExecutor;
 import com.projects.ai.JailbreakFilter;
 import com.projects.botconfig.AiConfig;
 import java.io.File;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -284,6 +285,10 @@ public final class MessageListener extends ListenerAdapter {
         String conversationContext = wantsChatHistory(finalMessage)
             ? buildFullChannelContext(event)
             : buildConversationContext(event);
+        final String masterLog = loadMasterLog();
+        if (masterLog != null) {
+          conversationContext = masterLog + (conversationContext != null ? "\n\n" + conversationContext : "");
+        }
         if ("opus".equals(finalModel)) {
           final String opusNote = "[text kept private]";
           conversationContext = (conversationContext == null || conversationContext.isEmpty())
@@ -438,6 +443,18 @@ public final class MessageListener extends ListenerAdapter {
 
     } catch (final Exception e) {
       logger.debug("[text kept private]", e.getMessage());
+      return null;
+    }
+  }
+
+  private static String loadMasterLog() {
+    try {
+      final File f = new File("logs/master_log.md");
+      if (!f.exists()) return null;
+      final String content = Files.readString(f.toPath());
+      return "## Server Knowledge (master_log)\n" + content;
+    } catch (final Exception e) {
+      logger.debug("Could not load master_log: {}", e.getMessage());
       return null;
     }
   }

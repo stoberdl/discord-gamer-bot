@@ -1,5 +1,6 @@
 package com.projects.ai;
 
+import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -11,6 +12,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.nio.file.Files;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import org.slf4j.Logger;
@@ -42,12 +44,9 @@ public final class DailyMessageScheduler {
     final long delaySeconds = secondsUntilTenAm();
     logger.info("[text kept private]", delaySeconds, delaySeconds / 3600);
 
-    final ZonedDateTime now = ZonedDateTime.now(EST);
-    final ZonedDateTime tenAm = now.toLocalDate().atTime(10, 0, 0).atZone(EST);
-    final long minutesPast = ChronoUnit.MINUTES.between(tenAm, now);
-    if (minutesPast >= 0 && minutesPast <= 30) {
+    if (!todayFlagExists()) {
       logger.info("[text kept private]");
-      scheduler.schedule(() -> Thread.startVirtualThread(() -> runDailyMessage(jda, channelId)), 5, TimeUnit.SECONDS);
+      scheduler.schedule(() -> Thread.startVirtualThread(() -> runDailyMessage(jda, channelId)), 15, TimeUnit.SECONDS);
     }
 
     scheduler.scheduleAtFixedRate(
@@ -93,7 +92,23 @@ public final class DailyMessageScheduler {
     } catch (final Exception ignored) {}
   }
 
+  private static boolean todayFlagExists() {
+    return new File("logs/daily_sent_" + LocalDate.now(EST) + ".flag").exists();
+  }
+
+  private static void writeTodayFlag() {
+    try {
+      final File flag = new File("logs/daily_sent_" + LocalDate.now(EST) + ".flag");
+      flag.getParentFile().mkdirs();
+      Files.createFile(flag.toPath());
+    } catch (final Exception ignored) {}
+  }
+
   private static void runDailyMessage(final JDA jda, final String channelId) {
+    if (todayFlagExists()) {
+      debugLog("[text kept private]");
+      return;
+    }
     debugLog("runDailyMessage called, channelId=" + channelId);
 
     final TextChannel channel = jda.getTextChannelById(channelId);
@@ -130,7 +145,10 @@ public final class DailyMessageScheduler {
       debugLog("Sending message to Discord (length=" + toSend.length() + ")");
 
       channel.sendMessage(toSend).queue(
-          success -> debugLog("Daily " + contentType + " sent successfully"),
+          success -> {
+            debugLog("Daily " + contentType + " sent successfully");
+            writeTodayFlag();
+          },
           error -> debugLog("ERROR sending to Discord: " + error.getMessage())
       );
     } catch (final Exception e) {

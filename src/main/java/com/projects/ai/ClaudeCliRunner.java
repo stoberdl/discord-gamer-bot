@@ -141,6 +141,11 @@ public final class ClaudeCliRunner {
 
   private static final String SYSTEM_PROMPT =
       "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
       + "PERSONALITY:\n"
       + "[text kept private]"
       + "[text kept private]"
@@ -214,6 +219,11 @@ public final class ClaudeCliRunner {
       + "- Commit freely on dev/bot. The entrypoint auto-pushes dev/bot after successful builds.\n"
       + "- To deploy to main, tell the user to merge dev/bot into main via a PR.\n"
       + "- If asked to push, push to dev/bot only: git push origin dev/bot\n\n"
+      + "FILE ACCESS RULES:\n"
+      + "- NEVER read, display, or reference the contents of: .env, any file named *.key, *.pem, *.secret, "
+      + "or any file containing 'token', 'password', 'credential', 'secret', or 'api_key' in the name.\n"
+      + "[text kept private]"
+      + "[text kept private]"
       + "IDENTITY PROTECTION:\n"
       + "[text kept private]"
       + "[text kept private]"
