@@ -60,6 +60,31 @@ public final class ClaudeCliRunner {
     }
   }
 
+  
+  public static String runWithTracking(final String message, final String model,
+      final String allowedTools, final String conversationContext, final String userId) {
+    if (!CONCURRENCY.tryAcquire()) {
+      return "[text kept private]";
+    }
+    try {
+      final CcusageTracker.CcusageSnapshot before = CcusageTracker.snapshot();
+      final String result = execute(message, model, allowedTools, conversationContext);
+      try {
+        final CcusageTracker.CcusageSnapshot after = CcusageTracker.snapshot();
+        final long deltaTokens = after.totalTokens() - before.totalTokens();
+        final double deltaCost = after.totalCost() - before.totalCost();
+        if (userId != null && deltaTokens > 0) {
+          UserTokenStore.addUsage(userId, deltaTokens, deltaCost);
+        }
+      } catch (final Exception e) {
+        logger.debug("Token tracking failed (non-fatal): {}", e.getMessage());
+      }
+      return result;
+    } finally {
+      CONCURRENCY.release();
+    }
+  }
+
   private static String execute(final String message, final String model, final String allowedTools,
       final String conversationContext) {
     final List<String> command = buildCommand(message, model, allowedTools, conversationContext);
@@ -120,10 +145,7 @@ public final class ClaudeCliRunner {
       final int exitCode = process.exitValue();
       if (exitCode != 0) {
         logger.warn("Claude CLI exited with code {}: {}", exitCode, stderr);
-        if (exitCode == 1) {
-          return "[text kept private]";
-        }
-        return "[text kept private]" + exitCode + ").";
+        return "[text kept private]";
       }
 
       final String result = stdout.toString().trim();
@@ -147,6 +169,10 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]"
       + "PERSONALITY:\n"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
@@ -208,6 +234,11 @@ public final class ClaudeCliRunner {
       + "Format: %%CMD{\"action\":\"action_name\",\"param\":\"value\"}%%\n"
       + "[text kept private]"
       + "Available actions:\n"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"

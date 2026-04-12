@@ -4,6 +4,10 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.projects.ReadyCheckManager;
+import com.projects.ai.UserTokenStore;
+import com.projects.apex.ApexTracker;
+import com.projects.apex.ApexTracker.ApexMatch;
+import com.projects.apex.ApexTracker.ApexPlayerData;
 import com.projects.foodle.FoodleEmbedBuilder;
 import com.projects.foodle.FoodleGame;
 import com.projects.foodle.FoodleManager;
@@ -51,6 +55,7 @@ public class CommandListener extends ListenerAdapter {
   public void onSlashCommandInteraction(@NotNull SlashCommandInteractionEvent event) {
     switch (event.getName()) {
       case "ready" -> handleReadyCommand(event);
+      case "apex" -> handleApex(event);
       case "foodle" -> handleFoodle(event);
       case "foodle-stats" -> handleFoodleStats(event);
       case "foodle-leaderboard" -> handleFoodleLeaderboard(event);
@@ -61,6 +66,46 @@ public class CommandListener extends ListenerAdapter {
       case "usage" -> handleUsage(event);
       default -> {}
     }
+  }
+
+
+  private void handleApex(final SlashCommandInteractionEvent event) {
+    event.deferReply().queue();
+    Thread.ofVirtual().start(() -> {
+      try {
+        final ApexPlayerData data = ApexTracker.fetchPlayerData();
+        final List<ApexMatch> matches = ApexTracker.fetchRecentMatches(5);
+
+        final StringBuilder sb = new StringBuilder();
+
+        final String statusDot = data.online() ? "🟢" : "⚫";
+        sb.append(statusDot).append(" **player1** — Level ").append(data.level()).append("\n");
+        sb.append("🏆 **").append(data.rankName());
+        if (data.rankDiv() > 0) sb.append(" ").append(data.rankDiv());
+        sb.append("** — ").append(data.rankScore()).append(" RP\n");
+        sb.append("🎮 Currently on: **").append(data.selectedLegend()).append("**\n");
+
+        if (!matches.isEmpty()) {
+          sb.append("\n**Last ").append(matches.size()).append(" matches:**\n");
+          for (final ApexMatch m : matches) {
+            final String rpStr = m.rpGain() >= 0 ? "+" + m.rpGain() : String.valueOf(m.rpGain());
+            final String rpEmoji = m.rpGain() >= 0 ? "📈" : "📉";
+            sb.append(rpEmoji).append(" `").append(rpStr).append(" RP`");
+            sb.append(" — ").append(m.legend());
+            sb.append(" | #").append(m.placement());
+            sb.append(" | ").append(m.kills()).append("K");
+            sb.append(" | ").append(m.damage()).append(" dmg\n");
+          }
+        } else {
+          sb.append("[text kept private]");
+        }
+
+        event.getHook().sendMessage(sb.toString()).queue();
+      } catch (final Exception e) {
+        logger.error("[apex] /apex command failed", e);
+        event.getHook().sendMessage("❌ Couldn't fetch Apex data: `" + e.getMessage() + "`").queue();
+      }
+    });
   }
 
 
@@ -236,8 +281,27 @@ public class CommandListener extends ListenerAdapter {
         final int elec = rng.nextInt(15) + 5;
         final String line2 = "🌿 *Session also* " + String.format(template, trees, water, elec);
 
+        // Build per-user breakdown from UserTokenStore (ranked numbered list)
+        final var userTotals = UserTokenStore.getAll();
+        final StringBuilder perUser = new StringBuilder();
+        if (!userTotals.isEmpty()) {
+          perUser.append("\n\n**Per-User Usage (lifetime)**\n");
+          final var sorted = userTotals.entrySet().stream()
+              .sorted((a, b) -> Long.compare(b.getValue().tokens(), a.getValue().tokens()))
+              .limit(10)
+              .toList();
+          for (int i = 0; i < sorted.size(); i++) {
+            final var e = sorted.get(i);
+            final net.dv8tion.jda.api.entities.User u =
+                event.getJDA().getUserById(e.getKey());
+            final String name = u != null ? u.getName() : e.getKey();
+            perUser.append(String.format("%d. **%s** — %,d tokens | $%.4f | %d reqs\n",
+                i + 1, name, e.getValue().tokens(), e.getValue().cost(), e.getValue().requests()));
+          }
+        }
+
         logger.info("[usage] Sending response for reportType={} cost={}", reportType, line1);
-        event.getHook().sendMessage(line1 + "\n\n" + line2).queue();
+        event.getHook().sendMessage(line1 + perUser + "\n\n" + line2).queue();
 
       } catch (final Exception e) {
         logger.error("[usage] Failed to fetch ccusage data", e);

@@ -135,7 +135,8 @@ public final class DailyMessageScheduler {
         return;
       }
       if (response.startsWith("Another AI request") || response.startsWith("Request timed out")
-          || response.startsWith("Claude returned an error") || response.startsWith("Failed to run Claude")) {
+          || response.startsWith("Claude returned an error") || response.startsWith("Failed to run Claude")
+          || response.startsWith("%%CMD")) {
         debugLog("[text kept private]" + response);
         channel.sendMessage("-# (debug) Daily " + contentType + " failed: " + response).queue();
         return;

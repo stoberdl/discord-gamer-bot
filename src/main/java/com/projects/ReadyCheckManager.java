@@ -452,6 +452,33 @@ public final class ReadyCheckManager {
         }
     }
 
+    /**
+     * Cleans up any active ready check whose embed message or completion message matches
+     * the given messageId. Cancels scheduled user timers, removes from memory, and deletes
+     * from Supabase. Called when a Discord message is deleted.
+     */
+    public static void removeReadyCheckByMessageId(final String messageId) {
+        activeReadyChecks.entrySet().removeIf(entry -> {
+            final ReadyCheck check = entry.getValue();
+            final boolean matchesEmbed = messageId.equals(check.getMessageId());
+            final boolean matchesCompletion = messageId.equals(check.getCompletionMessageId());
+            if (matchesEmbed || matchesCompletion) {
+                check.getScheduledUsers().values().forEach(ScheduledUser::cancel);
+                // Remove from Supabase
+                try {
+                    SupabasePersistence.deleteActiveReadyCheck(check.getId());
+                } catch (final Exception e) {
+                    logger.warn("Failed to delete ready check {} from Supabase on message delete: {}",
+                        check.getId(), e.getMessage());
+                }
+                logger.info("Cleaned up ready check {} — trigger: message {} deleted",
+                    check.getId(), messageId);
+                return true;
+            }
+            return false;
+        });
+    }
+
     // Private helper methods
     private static void scheduleSpecialModeActivation() {
         if (globalJDA == null) {
@@ -505,6 +532,8 @@ public final class ReadyCheckManager {
         ReadyCheckScheduler.getScheduler().schedule(() -> {
             if (globalJDA != null) {
                 List<ReadyCheck> recoveredChecks = SupabasePersistence.loadActiveReadyChecks();
+                int restored = 0;
+                int pruned = 0;
                 for (ReadyCheck check : recoveredChecks) {
                     verifyAndRecoverCheck(check);
                 }
