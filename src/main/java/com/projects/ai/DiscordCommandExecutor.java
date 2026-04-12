@@ -86,6 +86,31 @@ public final class DiscordCommandExecutor {
               logger.warn("rename_channel missing name parameter");
             }
           }
+          case "rename_voice_channel" -> {
+            final String targetVoiceId = cmd.has("channel_id")
+                ? cmd.get("channel_id").getAsString() : channelId;
+            if (cmd.has("name")) {
+              ChannelRenameQueue.getInstance().enqueue(targetVoiceId, cmd.get("name").getAsString());
+            } else {
+              logger.warn("[text kept private]");
+            }
+          }
+          case "rename_server" -> {
+            if (cmd.has("name")) {
+              final net.dv8tion.jda.api.entities.channel.concrete.TextChannel ch =
+                  jda.getTextChannelById(channelId);
+              if (ch != null) {
+                final String newServerName = cmd.get("name").getAsString();
+                ch.getGuild().getManager().setName(newServerName).queue(
+                    s -> logger.info("Server renamed to '{}'", newServerName),
+                    e -> logger.error("Failed to rename server: {}", e.getMessage()));
+              } else {
+                logger.warn("[text kept private]", channelId);
+              }
+            } else {
+              logger.warn("rename_server missing name parameter");
+            }
+          }
           default -> logger.warn("Unknown command action: {}", action);
         }
       } catch (final Exception e) {

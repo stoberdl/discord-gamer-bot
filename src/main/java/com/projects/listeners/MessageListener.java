@@ -263,21 +263,26 @@ public final class MessageListener extends ListenerAdapter {
   private void handleRenameChannels(final MessageReceivedEvent event, final String messageContent) {
     final var guild = event.getGuild();
     final var selfMember = guild.getSelfMember();
-    final var channels = guild.getTextChannels().stream()
+    final var textChannels = guild.getTextChannels().stream()
+        .filter(ch -> selfMember.hasPermission(ch, net.dv8tion.jda.api.Permission.MANAGE_CHANNEL))
+        .toList();
+    final var voiceChannels = guild.getVoiceChannels().stream()
         .filter(ch -> selfMember.hasPermission(ch, net.dv8tion.jda.api.Permission.MANAGE_CHANNEL))
         .toList();
 
-    if (channels.isEmpty()) {
+    if (textChannels.isEmpty() && voiceChannels.isEmpty()) {
       event.getChannel().sendMessage("[text kept private]").queue();
       return;
     }
 
     final String args = messageContent.length() > 16 ? messageContent.substring(16).trim() : "";
-    final java.util.List<net.dv8tion.jda.api.entities.channel.concrete.TextChannel> targets;
     final String themePrompt;
+    final java.util.List<net.dv8tion.jda.api.entities.channel.concrete.TextChannel> targetText;
+    final java.util.List<net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel> targetVoice;
 
     if (args.isEmpty()) {
-      targets = channels;
+      targetText = textChannels;
+      targetVoice = voiceChannels;
       themePrompt = "";
     } else {
       final String[] tokens = args.split("\\s+", -1);
@@ -295,10 +300,13 @@ public final class MessageListener extends ListenerAdapter {
       themePrompt = String.join(" ", themeTokens).trim();
 
       if (ids.isEmpty()) {
-        targets = channels;      } else {
+        targetText = textChannels;
+        targetVoice = voiceChannels;
+      } else {
         final java.util.Set<String> idSet = new java.util.HashSet<>(ids);
-        targets = channels.stream().filter(ch -> idSet.contains(ch.getId())).toList();
-        if (targets.isEmpty()) {
+        targetText = textChannels.stream().filter(ch -> idSet.contains(ch.getId())).toList();
+        targetVoice = voiceChannels.stream().filter(ch -> idSet.contains(ch.getId())).toList();
+        if (targetText.isEmpty() && targetVoice.isEmpty()) {
           event.getChannel().sendMessage("[text kept private]").queue();
           return;
         }
@@ -310,10 +318,10 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    event.getChannel().sendMessage("renaming " + targets.size() + " channel(s)... likkle patience 🥁").queue();
+    final int total = targetText.size() + targetVoice.size();
+    event.getChannel().sendMessage("renaming " + total + " channel(s)... likkle patience 🥁").queue();
     event.getChannel().sendTyping().queue();
 
-    final var channelList = targets;
     final String finalTheme = themePrompt;
     final String reportChannelId = event.getChannel().getId();
     com.projects.ai.ChannelRenameQueue.getInstance().clearBatch();
@@ -321,19 +329,24 @@ public final class MessageListener extends ListenerAdapter {
     Thread.startVirtualThread(() -> {
       try {
         final StringBuilder channelDesc = new StringBuilder();
-        for (final var ch : channelList) {
-          channelDesc.append("- id: ").append(ch.getId())
+        for (final var ch : targetText) {
+          channelDesc.append("- type: text, id: ").append(ch.getId())
+              .append(", current name: ").append(ch.getName()).append("\n");
+        }
+        for (final var ch : targetVoice) {
+          channelDesc.append("- type: voice, id: ").append(ch.getId())
               .append(", current name: ").append(ch.getName()).append("\n");
         }
 
         final String prompt = "[text kept private]" + finalTheme + "\"\n\n"
             + "[text kept private]"
             + "1. Fits the requested theme\n"
+            + "2. Preserves the original channel's PURPOSE\n"
             + "[text kept private]"
             + "[text kept private]"
             + "[text kept private]"
             + "[text kept private]"
-            + "No explanation text whatsoever.\n\n"
+            + "[text kept private]"
             + "Channels:\n" + channelDesc;
 
         final String response = ClaudeCliRunner.run(prompt, "sonnet", "none", null);
@@ -346,9 +359,9 @@ public final class MessageListener extends ListenerAdapter {
           event.getChannel().sendMessage(result.text()).queue();
         }
 
-        final long delayMinutes = (long) channelList.size() * 5 + 5;
+        final long delayMinutes = (long) total * 5 + 5;
         com.projects.ai.ChannelRenameQueue.getInstance().scheduleVerification(reportChannelId, delayMinutes);
-        logger.info("[text kept private]", delayMinutes, channelList.size());
+        logger.info("[text kept private]", delayMinutes, total);
 
       } catch (final Exception e) {
         logger.error("rename-channels failed", e);
@@ -624,16 +637,29 @@ public final class MessageListener extends ListenerAdapter {
     try {
       final var guild = event.getGuild();
       final var self = guild.getSelfMember();
-      final var channels = guild.getTextChannels().stream()
+      final var textChannels = guild.getTextChannels().stream()
           .filter(ch -> self.hasPermission(ch, net.dv8tion.jda.api.Permission.MANAGE_CHANNEL))
           .toList();
-      if (channels.isEmpty()) {
+      final var voiceChannels = guild.getVoiceChannels().stream()
+          .filter(ch -> self.hasPermission(ch, net.dv8tion.jda.api.Permission.MANAGE_CHANNEL))
+          .toList();
+      if (textChannels.isEmpty() && voiceChannels.isEmpty()) {
         return null;
       }
-      final StringBuilder sb = new StringBuilder("[text kept private]");
-      for (final var ch : channels) {
-        sb.append("- id: ").append(ch.getId()).append(", name: ").append(ch.getName()).append("\n");
+      final StringBuilder sb = new StringBuilder();
+      if (!textChannels.isEmpty()) {
+        sb.append("[text kept private]");
+        for (final var ch : textChannels) {
+          sb.append("- id: ").append(ch.getId()).append(", name: ").append(ch.getName()).append("\n");
+        }
       }
+      if (!voiceChannels.isEmpty()) {
+        sb.append("[text kept private]");
+        for (final var ch : voiceChannels) {
+          sb.append("- id: ").append(ch.getId()).append(", name: ").append(ch.getName()).append("\n");
+        }
+      }
+      sb.append("[text kept private]");
       return sb.toString().trim();
     } catch (final Exception e) {
       return null;

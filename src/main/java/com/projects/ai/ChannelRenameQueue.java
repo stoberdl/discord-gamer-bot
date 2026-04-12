@@ -7,7 +7,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import net.dv8tion.jda.api.JDA;
-import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import net.dv8tion.jda.api.entities.channel.middleman.GuildChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -94,7 +94,10 @@ public final class ChannelRenameQueue {
       for (final var entry : snapshot.entrySet()) {
         final String channelId = entry.getKey();
         final String expectedName = entry.getValue();
-        final TextChannel ch = jda.getTextChannelById(channelId);
+        GuildChannel ch = jda.getTextChannelById(channelId);
+        if (ch == null) {
+          ch = jda.getVoiceChannelById(channelId);
+        }
         if (ch == null) {
           failures.append("❌ `").append(channelId).append("` — channel not found\n");
           continue;
@@ -106,7 +109,7 @@ public final class ChannelRenameQueue {
         }
       }
 
-      final TextChannel reportChannel = jda.getTextChannelById(reportChannelId);
+      final net.dv8tion.jda.api.entities.channel.concrete.TextChannel reportChannel = jda.getTextChannelById(reportChannelId);
       if (reportChannel == null) {
         logger.warn("Rename verification: report channel {} not found", reportChannelId);
         return;
@@ -146,7 +149,10 @@ public final class ChannelRenameQueue {
       }
 
       try {
-        final TextChannel channel = jda.getTextChannelById(channelId);
+        GuildChannel channel = jda.getTextChannelById(channelId);
+        if (channel == null) {
+          channel = jda.getVoiceChannelById(channelId);
+        }
         if (channel == null) {
           logger.warn("Channel {} not found, removing from queue", channelId);
           synchronized (this) {
