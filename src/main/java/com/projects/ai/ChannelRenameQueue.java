@@ -168,11 +168,21 @@ public final class ChannelRenameQueue {
 
   
   public static String sanitize(final String name) {
-    final String result = name.toLowerCase()
-        .replaceAll("\\s+", "-")
-        .replaceAll("[^a-z0-9\\-\\u0080-\\uFFFF\\uD800-\\uDFFF]", "")
+    final String lowered = name.toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "-");
+    final StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < lowered.length(); i++) {
+      final char c = lowered.charAt(i);
+      // Keep ASCII alphanumeric + hyphen, AND keep everything non-ASCII (emoji surrogate pairs, unicode)
+      if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c > 127) {
+        sb.append(c);
+      }
+    }
+    String result = sb.toString()
         .replaceAll("-{2,}", "-")
         .replaceAll("^-|-$", "");
+    if (result.isEmpty()) {
+      result = "channel";
+    }
     return result.substring(0, Math.min(result.length(), 100));
   }
 }
