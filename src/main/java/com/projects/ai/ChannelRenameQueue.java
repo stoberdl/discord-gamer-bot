@@ -168,11 +168,11 @@ public final class ChannelRenameQueue {
 
   
   public static String sanitize(final String name) {
-    return name.toLowerCase()
+    final String result = name.toLowerCase()
         .replaceAll("\\s+", "-")
-        .replaceAll("[^a-z0-9\\-]", "")
+        .replaceAll("[^a-z0-9\\-\\u0080-\\uFFFF\\uD800-\\uDFFF]", "")
         .replaceAll("-{2,}", "-")
-        .replaceAll("^-|-$", "")
-        .substring(0, Math.min(name.length(), 100));
+        .replaceAll("^-|-$", "");
+    return result.substring(0, Math.min(result.length(), 100));
   }
 }
