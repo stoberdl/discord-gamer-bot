@@ -332,6 +332,7 @@ public final class MessageListener extends ListenerAdapter {
             + "[text kept private]"
             + "[text kept private]"
             + "[text kept private]"
+            + "[text kept private]"
             + "No explanation text whatsoever.\n\n"
             + "Channels:\n" + channelDesc;
 
