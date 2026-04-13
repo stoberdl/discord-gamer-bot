@@ -65,6 +65,7 @@ public final class Bot {
       NightlyCompactionScheduler.start();
       DailyMessageScheduler.start(jda);
       ApexTracker.start(jda);
+      VoiceLandmineScheduler.start(jda);
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
       Thread.currentThread().interrupt();

@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
@@ -133,6 +134,19 @@ public final class MessageListener extends ListenerAdapter {
 
     ConversationLogger.logMessage(
         event.getAuthor().getName(), event.getAuthor().getId(), messageContent);
+
+    if (random.nextDouble() < 0.01) {
+      final Member landmineMember = event.getMember();
+      if (landmineMember != null && !landmineMember.hasPermission(Permission.ADMINISTRATOR)) {
+        event.getChannel().sendMessage(
+            "💣 **BOOM** — " + event.getAuthor().getAsMention() + "[text kept private]"
+        ).queue();
+        landmineMember.timeoutFor(10, TimeUnit.MINUTES).queue(
+            null,
+            err -> logger.warn("Landmine timeout failed for {}: {}", landmineMember.getUser().getName(), err.getMessage())
+        );
+      }
+    }
 
     if (messageContent.startsWith("!steg")) {
       handleSteg(event, messageContent);
