@@ -23,6 +23,7 @@ public final class DailyMessageScheduler {
 
   private static final Logger logger = LoggerFactory.getLogger(DailyMessageScheduler.class);
   private static final ZoneId EST = ZoneId.of("America/New_York");
+  private static final String CHANNEL_ID = "1094773741977600063";
   private static final ScheduledExecutorService scheduler =
       Executors.newSingleThreadScheduledExecutor(r -> {
         final Thread t = new Thread(r, "daily-message");
@@ -35,37 +36,55 @@ public final class DailyMessageScheduler {
   private DailyMessageScheduler() {}
 
   public static void start(final JDA jda) {
-    final String channelId = System.getenv("DAILY_MSG_CHANNEL_ID");
-    if (channelId == null || channelId.isEmpty()) {
-      logger.warn("[text kept private]");
-      return;
-    }
+    final String channelId = CHANNEL_ID;
+
+    debugLog("DailyMessageScheduler.start() called");
 
     final long delaySeconds = secondsUntilTenAm();
     logger.info("[text kept private]", delaySeconds, delaySeconds / 3600);
+    debugLog("Next 10am fire in " + delaySeconds + "s (~" + (delaySeconds / 3600) + "h)");
 
     if (!todayFlagExists()) {
       logger.info("[text kept private]");
-      scheduler.schedule(() -> Thread.startVirtualThread(() -> runDailyMessage(jda, channelId)), 15, TimeUnit.SECONDS);
+      debugLog("Scheduling startup fire in 15s");
+      scheduler.schedule((Runnable) () -> {
+        debugLog("[text kept private]");
+        try {
+          runDailyMessage(jda, channelId);
+        } catch (final Exception e) {
+          debugLog("UNCAUGHT in startup task: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+          logger.error("Uncaught in daily startup task", e);
+        }
+      }, 15, TimeUnit.SECONDS);
+    } else {
+      debugLog("[text kept private]");
     }
 
-    scheduler.scheduleAtFixedRate(
-        () -> Thread.startVirtualThread(() -> runDailyMessage(jda, channelId)),
-        delaySeconds,
-        TimeUnit.DAYS.toSeconds(1),
-        TimeUnit.SECONDS
-    );
+    scheduler.scheduleAtFixedRate((Runnable) () -> {
+      debugLog("[text kept private]");
+      try {
+        runDailyMessage(jda, channelId);
+      } catch (final Exception e) {
+        debugLog("UNCAUGHT in scheduled task: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+        logger.error("Uncaught in daily scheduled task", e);
+      }
+    }, delaySeconds, TimeUnit.DAYS.toSeconds(1), TimeUnit.SECONDS);
   }
 
   
   public static void triggerNow(final JDA jda) {
-    final String channelId = System.getenv("DAILY_MSG_CHANNEL_ID");
-    if (channelId == null || channelId.isEmpty()) {
-      logger.warn("[text kept private]");
-      return;
-    }
+    final String channelId = CHANNEL_ID;
     logger.info("Manual trigger of daily message");
-    Thread.startVirtualThread(() -> runDailyMessage(jda, channelId));
+    debugLog("triggerNow called");
+    Thread.startVirtualThread(() -> {
+      debugLog("triggerNow virtual thread running");
+      try {
+        runDailyMessage(jda, channelId);
+      } catch (final Exception e) {
+        debugLog("UNCAUGHT in triggerNow: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+        logger.error("Uncaught in triggerNow", e);
+      }
+    });
   }
 
   private static long secondsUntilTenAm() {
