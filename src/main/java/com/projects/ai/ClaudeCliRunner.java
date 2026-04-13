@@ -6,6 +6,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
@@ -14,7 +15,14 @@ import org.slf4j.LoggerFactory;
 public final class ClaudeCliRunner {
   private static final Logger logger = LoggerFactory.getLogger(ClaudeCliRunner.class);
   private static final int TIMEOUT_SECONDS = 1200;
-  private static final Semaphore CONCURRENCY = new Semaphore(1);
+  
+  private static final ConcurrentHashMap<String, Semaphore> USER_LOCKS = new ConcurrentHashMap<>();
+  /** Shared semaphore for background/scheduled tasks. */
+  private static final Semaphore SYSTEM_LOCK = new Semaphore(1);
+
+  private static Semaphore lockFor(final String userId) {
+    return USER_LOCKS.computeIfAbsent(userId, k -> new Semaphore(1));
+  }
 
   private ClaudeCliRunner() {}
 
@@ -27,14 +35,15 @@ public final class ClaudeCliRunner {
    * @return claude's response text, or an error message
    */
   public static String run(final String message, final String model, final String allowedTools,
-      final String conversationContext) {
-    if (!CONCURRENCY.tryAcquire()) {
+      final String conversationContext, final String userId) {
+    final Semaphore lock = lockFor(userId);
+    if (!lock.tryAcquire()) {
       return "[text kept private]";
     }
     try {
       return execute(message, model, allowedTools, conversationContext);
     } finally {
-      CONCURRENCY.release();
+      lock.release();
     }
   }
 
@@ -45,7 +54,7 @@ public final class ClaudeCliRunner {
   public static String runWaiting(final String message, final String model, final String allowedTools,
       final String conversationContext, final int waitSeconds) {
     try {
-      if (!CONCURRENCY.tryAcquire(waitSeconds, TimeUnit.SECONDS)) {
+      if (!SYSTEM_LOCK.tryAcquire(waitSeconds, TimeUnit.SECONDS)) {
         logger.warn("runWaiting: timed out waiting {}s for semaphore", waitSeconds);
         return null;
       }
@@ -56,14 +65,15 @@ public final class ClaudeCliRunner {
     try {
       return execute(message, model, allowedTools, conversationContext);
     } finally {
-      CONCURRENCY.release();
+      SYSTEM_LOCK.release();
     }
   }
 
   
   public static String runWithTracking(final String message, final String model,
       final String allowedTools, final String conversationContext, final String userId) {
-    if (!CONCURRENCY.tryAcquire()) {
+    final Semaphore lock = lockFor(userId);
+    if (!lock.tryAcquire()) {
       return "[text kept private]";
     }
     try {
@@ -81,7 +91,7 @@ public final class ClaudeCliRunner {
       }
       return result;
     } finally {
-      CONCURRENCY.release();
+      lock.release();
     }
   }
 

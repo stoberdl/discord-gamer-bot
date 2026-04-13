@@ -282,7 +282,7 @@ public final class MessageListener extends ListenerAdapter {
     Thread.startVirtualThread(() -> {
       try {
         final String tools = AiConfig.getAllowedToolsFlag(userId);
-        final String response = ClaudeCliRunner.run(instruction, "opus", tools, null);
+        final String response = ClaudeCliRunner.run(instruction, "opus", tools, null, userId);
 
         final String truncated = response.length() > 1800
             ? response.substring(0, 1800) + "..." : response;
@@ -359,6 +359,7 @@ public final class MessageListener extends ListenerAdapter {
 
     final String finalTheme = themePrompt;
     final String reportChannelId = event.getChannel().getId();
+    final String renameUserId = event.getAuthor().getId();
     com.projects.ai.ChannelRenameQueue.getInstance().clearBatch();
 
     Thread.startVirtualThread(() -> {
@@ -384,7 +385,7 @@ public final class MessageListener extends ListenerAdapter {
             + "[text kept private]"
             + "Channels:\n" + channelDesc;
 
-        final String response = ClaudeCliRunner.run(prompt, "sonnet", "none", null);
+        final String response = ClaudeCliRunner.run(prompt, "sonnet", "none", null, renameUserId);
         logger.info("rename-channels AI response: {}", response);
 
         final var result = DiscordCommandExecutor.parseAndExecute(
