@@ -7,6 +7,9 @@ import com.projects.ai.DiscordCommandExecutor;
 import com.projects.ai.JailbreakFilter;
 import com.projects.ai.Steganography;
 import com.projects.botconfig.AiConfig;
+import com.projects.cluck.CluckCluckBoomEmbedBuilder;
+import com.projects.cluck.CluckCluckBoomGame;
+import com.projects.cluck.CluckCluckBoomManager;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -136,6 +139,11 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
+    if (messageContent.equalsIgnoreCase("cluck") || messageContent.equalsIgnoreCase("!cluck")) {
+      handleCluck(event);
+      return;
+    }
+
     if (messageContent.startsWith("!rebuild")) {
       handleRebuild(event, messageContent);
       return;
@@ -172,6 +180,17 @@ public final class MessageListener extends ListenerAdapter {
   }
 
   
+  private void handleCluck(final MessageReceivedEvent event) {
+    final String playerId = event.getAuthor().getId();
+    final String playerName = event.getMember() != null
+        ? event.getMember().getEffectiveName() : event.getAuthor().getName();
+    final CluckCluckBoomGame game = CluckCluckBoomManager.startGame(playerId);
+    final String status = CluckCluckBoomEmbedBuilder.getStatusText(game, playerName);
+    event.getChannel().sendMessage(status)
+        .setComponents(CluckCluckBoomEmbedBuilder.buildGrid(game))
+        .queue();
+  }
+
   private void handleSteg(final MessageReceivedEvent event, final String messageContent) {
     final String args = messageContent.length() > 5 ? messageContent.substring(5).trim() : "";
 

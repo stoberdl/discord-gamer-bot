@@ -1,6 +1,9 @@
 package com.projects.listeners;
 
 import com.projects.ReadyCheckManager;
+import com.projects.cluck.CluckCluckBoomEmbedBuilder;
+import com.projects.cluck.CluckCluckBoomGame;
+import com.projects.cluck.CluckCluckBoomManager;
 import com.projects.foodle.FoodleEmbedBuilder;
 import com.projects.foodle.FoodleGame;
 import com.projects.foodle.FoodleManager;
@@ -26,6 +29,7 @@ public final class ButtonListener extends ListenerAdapter {
   private static final String MAYBE_PREFIX = "maybe_";
   private static final String PASS_PREFIX = "pass_";
   private static final String SAVE_READY_PREFIX = "save_ready_";
+  private static final String CLUCK_PREFIX = "cluck_";
   private static final String FOODLE_GUESS = "foodle_guess";
   private static final String FOODLE_GIVEUP = "foodle_giveup";
   private static final String LOLDLE_GUESS = "loldle_guess";
@@ -35,7 +39,9 @@ public final class ButtonListener extends ListenerAdapter {
   public void onButtonInteraction(final ButtonInteractionEvent event) {
     final String buttonId = event.getComponentId();
 
-    if (buttonId.equals(FOODLE_GUESS)) {
+    if (buttonId.startsWith(CLUCK_PREFIX)) {
+      handleCluckTile(event, buttonId);
+    } else if (buttonId.equals(FOODLE_GUESS)) {
       handleFoodleGuessButton(event);
     } else if (buttonId.equals(FOODLE_GIVEUP)) {
       handleFoodleGiveUpButton(event);
@@ -54,6 +60,44 @@ public final class ButtonListener extends ListenerAdapter {
     } else if (buttonId.startsWith(SAVE_READY_PREFIX)) {
       handleSaveReadyButton(event, extractReadyCheckId(buttonId, SAVE_READY_PREFIX));
     }
+  }
+
+  private void handleCluckTile(final ButtonInteractionEvent event, final String buttonId) {
+    final String[] parts = buttonId.split("_");
+    if (parts.length != 4) {
+      event.deferEdit().queue();
+      return;
+    }
+    final String gameId = parts[1];
+    final int row;
+    final int col;
+    try {
+      row = Integer.parseInt(parts[2]);
+      col = Integer.parseInt(parts[3]);
+    } catch (final NumberFormatException e) {
+      event.deferEdit().queue();
+      return;
+    }
+
+    final CluckCluckBoomGame game = CluckCluckBoomManager.getGame(gameId);
+    if (game == null) {
+      event.reply("[text kept private]").setEphemeral(true).queue();
+      return;
+    }
+
+    final String playerName = event.getMember() != null
+        ? event.getMember().getEffectiveName() : event.getUser().getName();
+
+    game.reveal(row, col);
+    final String status = CluckCluckBoomEmbedBuilder.getStatusText(game, playerName);
+
+    if (game.isGameOver()) {
+      CluckCluckBoomManager.removeGame(gameId);
+    }
+
+    event.editMessage(status)
+        .setComponents(CluckCluckBoomEmbedBuilder.buildGrid(game))
+        .queue();
   }
 
   private void handleFoodleGuessButton(final ButtonInteractionEvent event) {
