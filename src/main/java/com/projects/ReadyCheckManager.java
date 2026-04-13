@@ -305,11 +305,13 @@ public final class ReadyCheckManager {
                 guildId, createUserSet(targetUserIds, initiatorId));
     }
 
-    public static String findActiveReadyCheckForUser(final String guildId, final String userId) {
+    public static String findActiveReadyCheckForUser(
+            final String guildId, final String channelId, final String userId) {
         final long eightHoursAgo = System.currentTimeMillis() - EIGHT_HOURS_MS;
 
         return activeReadyChecks.values().stream()
                 .filter(readyCheck -> readyCheck.getGuildId().equals(guildId))
+                .filter(readyCheck -> readyCheck.getChannelId().equals(channelId))
                 .filter(readyCheck -> readyCheck.getCreatedTime() >= eightHoursAgo)
                 .filter(readyCheck -> readyCheck.getStatus() == ReadyCheckStatus.ACTIVE)
                 .filter(readyCheck -> userCanEngageWithReadyCheck(readyCheck, userId))

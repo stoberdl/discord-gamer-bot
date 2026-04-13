@@ -763,17 +763,18 @@ public final class MessageListener extends ListenerAdapter {
     }
 
     final String userId = initiator.getId();
-    String existingCheckId = ReadyCheckManager.findActiveReadyCheckForUser(guildId, userId);
-
-    if (existingCheckId != null) {
-      handleExistingReadyCheck(existingCheckId, userId, timeType, timeValue, event);
-      return;
-    }
 
     if (MEMBER3_USER_ID.equals(userId) && MEMBER3_OVERRIDE_CHANNEL_ID.equals(channelId)) {
       final ReadyCheckManager.SavedReadyCheck override =
           new ReadyCheckManager.SavedReadyCheck(MEMBER3_OVERRIDE_USERS, true, true);
       startReadyCheckFromSaved(event, override, initiator, timeType, timeValue);
+      return;
+    }
+
+    String existingCheckId = ReadyCheckManager.findActiveReadyCheckForUser(guildId, channelId, userId);
+
+    if (existingCheckId != null) {
+      handleExistingReadyCheck(existingCheckId, userId, timeType, timeValue, event);
       return;
     }
 
