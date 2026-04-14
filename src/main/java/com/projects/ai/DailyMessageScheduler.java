@@ -31,7 +31,7 @@ public final class DailyMessageScheduler {
         return t;
       });
 
-  private static final String[] CONTENT_TYPES = {"joke", "riddle", "quote", "fun fact", "would you rather"};
+  private static final String[] CONTENT_TYPES = {"joke", "riddle", "quote", "fun fact", "daily roast", "trivia"};
 
   private DailyMessageScheduler() {}
 
@@ -193,7 +193,10 @@ public final class DailyMessageScheduler {
           + "[text kept private]";
       case "fun fact" -> "[text kept private]"
           + "[text kept private]";
-      case "would you rather" -> "[text kept private]"
+      case "daily roast" -> "[text kept private]"
+          + "[text kept private]"
+          + "[text kept private]";
+      case "trivia" -> "[text kept private]"
           + "[text kept private]"
           + "[text kept private]";
       default -> "[text kept private]";
