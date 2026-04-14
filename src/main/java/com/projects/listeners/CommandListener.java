@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.projects.ReadyCheckManager;
+import com.projects.ai.GameOfTheDayProvider;
 import com.projects.ai.UserTokenStore;
 import com.projects.apex.ApexTracker;
 import com.projects.apex.ApexTracker.ApexMatch;
@@ -64,6 +65,7 @@ public class CommandListener extends ListenerAdapter {
       case "loldle-stats" -> handleLoldleStats(event);
       case "loldle-leaderboard" -> handleLoldleLeaderboard(event);
       case "usage" -> handleUsage(event);
+      case "rg" -> handleRandomGame(event);
       default -> {}
     }
   }
@@ -308,6 +310,14 @@ public class CommandListener extends ListenerAdapter {
         event.getHook().sendMessage("❌ Couldn't fetch usage data: `" + e.getMessage() + "`").queue();
       }
     });
+  }
+
+  // ── Random Game command ──────────────────────────────────────────
+
+  private void handleRandomGame(final SlashCommandInteractionEvent event) {
+    final GameOfTheDayProvider.Game game = GameOfTheDayProvider.getRandom();
+    event.reply("🎮 **Random Game:** [" + game.name() + "](" + game.url() + ")")
+        .queue();
   }
 
   private void handleReadyCommand(final SlashCommandInteractionEvent event) {

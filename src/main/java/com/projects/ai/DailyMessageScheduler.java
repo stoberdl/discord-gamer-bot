@@ -161,7 +161,11 @@ public final class DailyMessageScheduler {
         return;
       }
 
-      final String toSend = response.length() > 1900 ? response.substring(0, 1900) + "..." : response;
+      final GameOfTheDayProvider.Game game = GameOfTheDayProvider.getRandom();
+      final String gameFooter = "\n\n─────────────────────\n🎮 **Game of the Day:** [" + game.name() + "](" + game.url() + ")";
+
+      final String base = response.length() > 1850 ? response.substring(0, 1850) + "..." : response;
+      final String toSend = base + gameFooter;
       debugLog("Sending message to Discord (length=" + toSend.length() + ")");
 
       channel.sendMessage(toSend).queue(
