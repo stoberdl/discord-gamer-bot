@@ -21,6 +21,7 @@ import java.util.Objects;
 import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.dv8tion.jda.api.Permission;
@@ -37,6 +38,9 @@ public final class MessageListener extends ListenerAdapter {
   private static final Pattern R_PATTERN = Pattern.compile("^[rR](?:\\s+(in|at)\\s+([\\w:.,\\s]{1,50}))?$");
   private static final int MAX_DISCORD_LENGTH = 2000;
   private static final int MAX_CHUNKS = 5;
+  private static final double LURKER_CHANCE = 0.02;
+  private static final long LURKER_COOLDOWN_MS = 5 * 60 * 1000L;  private static final int LURKER_CONTEXT_MESSAGES = 5;
+  private final AtomicLong lastLurkerTime = new AtomicLong(0);
   private final Map<String, Long> aiCooldowns = new ConcurrentHashMap<>();
   private final Map<String, Boolean> processedMessages = new ConcurrentHashMap<>();
 
@@ -134,6 +138,14 @@ public final class MessageListener extends ListenerAdapter {
 
     ConversationLogger.logMessage(
         event.getAuthor().getName(), event.getAuthor().getId(), messageContent);
+
+    if (random.nextDouble() < LURKER_CHANCE) {
+      final long now = System.currentTimeMillis();
+      final long last = lastLurkerTime.get();
+      if ((now - last) >= LURKER_COOLDOWN_MS && lastLurkerTime.compareAndSet(last, now)) {
+        Thread.startVirtualThread(() -> handleLurkerResponse(event));
+      }
+    }
 
     if (random.nextDouble() < 0.01) {
       final Member landmineMember = event.getMember();
@@ -404,6 +416,92 @@ public final class MessageListener extends ListenerAdapter {
         event.getChannel().sendMessage("rahtid — something broke: " + e.getMessage()).queue();
       }
     });
+  }
+
+  private void handleLurkerResponse(final MessageReceivedEvent event) {
+    try {
+      final List<Message> history = event.getChannel().getHistory()
+          .retrievePast(LURKER_CONTEXT_MESSAGES).complete();
+      if (history == null || history.isEmpty()) {
+        return;
+      }
+
+      final List<Message> chronological = new ArrayList<>(history);
+      Collections.reverse(chronological);
+
+      final StringBuilder context = new StringBuilder("Recent messages:\n");
+      File tempImage = null;
+      String priorityContent = null;
+
+      for (final Message msg : chronological) {
+        final String author = msg.getAuthor().isBot() ? "R (bot)" : msg.getAuthor().getName();
+        final String text = msg.getContentRaw().trim();
+
+        if (tempImage == null) {
+          final Message.Attachment img = msg.getAttachments().stream()
+              .filter(MessageListener::isImageAttachment)
+              .findFirst().orElse(null);
+          if (img != null) {
+            tempImage = downloadAttachment(img);
+            if (tempImage != null) {
+              priorityContent = author + " sent an image";
+            }
+          }
+        }
+
+        if (priorityContent == null && !text.isEmpty()) {
+          if (text.contains("x.com/") || text.contains("twitter.com/")) {
+            priorityContent = author + " shared a tweet: " + text;
+          } else if (text.matches(".*https?://\\S+.*")) {
+            priorityContent = author + " shared a link: " + text;
+          }
+        }
+
+        if (!text.isEmpty()) {
+          final String truncated = text.length() > 200 ? text.substring(0, 200) + "..." : text;
+          context.append("- ").append(author).append(": ").append(truncated).append("\n");
+        }
+      }
+
+      if (priorityContent != null) {
+        context.append("\nPRIORITY — respond to this: ").append(priorityContent);
+      }
+
+      final String prompt;
+      if (tempImage != null) {
+        prompt = context + "\n" + tempImage.getAbsolutePath();
+      } else {
+        prompt = context.toString();
+      }
+
+      final String masterLog = loadMasterLog();
+      final String fullContext = masterLog != null ? masterLog + "\n\n" + context : null;
+
+      final String response = ClaudeCliRunner.runLurker(prompt, fullContext);
+      if (response == null || response.isEmpty() || response.startsWith("Yuh already")) {
+        return;
+      }
+
+      ConversationLogger.logResponse("[lurker] " + response);
+
+      final var result = DiscordCommandExecutor.parseAndExecute(
+          response, event.getJDA(), event.getChannel().getId());
+
+      if (result.hasGifs()) {
+        for (final String gifUrl : result.gifUrls()) {
+          event.getChannel().sendMessage(gifUrl).queue();
+        }
+      }
+      if (result.hasText() && !result.text().isBlank()) {
+        event.getChannel().sendMessage(result.text()).queue();
+      }
+
+      if (tempImage != null && tempImage.exists()) {
+        tempImage.delete();
+      }
+    } catch (final Exception e) {
+      logger.debug("Lurker response failed: {}", e.getMessage());
+    }
   }
 
   private void handleBotMention(final MessageReceivedEvent event) {
