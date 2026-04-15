@@ -139,7 +139,9 @@ public final class MessageListener extends ListenerAdapter {
     ConversationLogger.logMessage(
         event.getAuthor().getName(), event.getAuthor().getId(), messageContent);
 
-    if (random.nextDouble() < LURKER_CHANCE) {
+    final double lurkerRoll = random.nextDouble();
+    logger.debug("Lurker roll: {} (need < {})", lurkerRoll, LURKER_CHANCE);
+    if (lurkerRoll < LURKER_CHANCE) {
       final long now = System.currentTimeMillis();
       final long last = lastLurkerTime.get();
       if ((now - last) >= LURKER_COOLDOWN_MS && lastLurkerTime.compareAndSet(last, now)) {
