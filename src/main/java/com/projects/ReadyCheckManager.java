@@ -315,6 +315,7 @@ public final class ReadyCheckManager {
                 .filter(readyCheck -> readyCheck.getCreatedTime() >= eightHoursAgo)
                 .filter(readyCheck -> readyCheck.getStatus() == ReadyCheckStatus.ACTIVE)
                 .filter(readyCheck -> userCanEngageWithReadyCheck(readyCheck, userId))
+                .filter(readyCheck -> !allNonPassedReady(readyCheck))
                 .map(ReadyCheck::getId)
                 .findFirst()
                 .orElse(null);

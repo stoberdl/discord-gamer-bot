@@ -183,6 +183,8 @@ public final class ButtonListener extends ListenerAdapter {
   }
 
   private void handleToggleReadyButton(final ButtonInteractionEvent event, final String readyCheckId) {
+    event.deferEdit().queue();
+
     final String userId = event.getUser().getId();
 
     ReadyCheckManager.ensureUserInReadyCheck(readyCheckId, userId);
@@ -194,8 +196,6 @@ public final class ButtonListener extends ListenerAdapter {
     if (allReady && isNowReady) {
       ReadyCheckManager.notifyAllReady(readyCheckId, event.getJDA());
     }
-
-    event.deferEdit().queue();
   }
 
   private void handleMaybeButton(final ButtonInteractionEvent event, final String readyCheckId) {

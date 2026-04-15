@@ -856,6 +856,15 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
+    final String existingId =
+            ReadyCheckManager.findExistingReadyCheck(
+                    event.getGuild().getId(), savedCheck, initiator.getId());
+    if (existingId != null) {
+      ReadyCheckManager.ensureUserInReadyCheck(existingId, initiator.getId());
+      handleExistingReadyCheck(existingId, initiator.getId(), timeType, timeValue, event);
+      return;
+    }
+
     final String readyCheckId =
             ReadyCheckManager.createUserReadyCheck(
                     event.getGuild().getId(), event.getChannel().getId(), initiator.getId(), targetMembers);
