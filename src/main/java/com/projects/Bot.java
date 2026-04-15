@@ -62,6 +62,7 @@ public final class Bot {
       registerSlashCommands();
       initializeBotAvatar();
       reportBuildFailure();
+      reportTestFailure();
       NightlyCompactionScheduler.start();
       DailyMessageScheduler.start(jda);
       ApexTracker.start(jda);
@@ -113,6 +114,31 @@ public final class Bot {
       }
     } catch (final Exception e) {
       logger.error("Failed to report build error", e);
+    }
+  }
+
+  private static void reportTestFailure() {
+    try {
+      final File errorFile = new File("/app/test-failures.txt");
+      if (errorFile.exists()) {
+        final String error = Files.readString(errorFile.toPath());
+        logger.warn("Tests failed on last rebuild: {}", error);
+
+        final String buildFailChannelId = "1376711501414400068";
+        final net.dv8tion.jda.api.entities.channel.concrete.TextChannel channel =
+            jda.getTextChannelById(buildFailChannelId);
+
+        if (channel != null) {
+          final String msg = error.length() > 1800
+              ? error.substring(0, 1800) + "..." : error;
+          channel.sendMessage("**Tests failed on rebuild — rolled back to last good version.**\n" + msg).queue();
+        } else {
+          logger.warn("Build failure channel {} not found", buildFailChannelId);
+        }
+        errorFile.delete();
+      }
+    } catch (final Exception e) {
+      logger.error("Failed to report test failure", e);
     }
   }
 

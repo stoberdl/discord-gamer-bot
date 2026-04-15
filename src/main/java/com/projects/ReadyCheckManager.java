@@ -40,7 +40,7 @@ public final class ReadyCheckManager {
     private static long lastAvatarChange = 0;
     private static final long AVATAR_COOLDOWN = 600000;
 
-    private static final LocalTime SPECIAL_MODE_START = LocalTime.of(20, 0);    private static final LocalTime SPECIAL_MODE_END = LocalTime.of(4, 0);    private static final ZoneId SYSTEM_TIMEZONE = ZoneId.systemDefault();
+    private static final LocalTime SPECIAL_MODE_START = LocalTime.of(19, 0);    private static final LocalTime SPECIAL_MODE_END = LocalTime.of(4, 0);    private static final ZoneId SYSTEM_TIMEZONE = ZoneId.systemDefault();
 
     private static final List<ReadyCheckStyle> NORMAL_STYLES = List.of(
             new ReadyCheckStyle("Ready Check", "✅", "❌", "⏰", "🚫", Color.ORANGE),
@@ -504,7 +504,7 @@ public final class ReadyCheckManager {
                 activationDelayMinutes, nextActivation, deactivationDelayMinutes, nextDeactivation);
 
         ReadyCheckScheduler.getScheduler().schedule(() -> {
-            logger.info("Activating special mode at 8pm");
+            logger.info("Activating special mode at 7pm");
             setSpecialMode(true);
             scheduleSpecialModeActivation();        }, activationDelayMinutes, TimeUnit.MINUTES);
 

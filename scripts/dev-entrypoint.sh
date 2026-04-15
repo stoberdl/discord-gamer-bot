@@ -56,6 +56,18 @@ while true; do
   if [ $EXIT_CODE -eq 42 ]; then
     echo "=== Rebuild requested ==="
 
+    if ! mvn test -q 2>/tmp/test-error.log; then
+      echo "=== TESTS FAILED ==="
+      cat /tmp/test-error.log > /app/test-failures.txt
+      for f in target/surefire-reports/*.txt; do
+        [ -f "$f" ] && cat "$f" >> /app/test-failures.txt
+      done
+      $REAL_GIT checkout -- .
+      $REAL_GIT clean -fd
+      sleep 2
+      continue
+    fi
+
     if mvn clean package -DskipTests -q 2>/tmp/build-error.log; then
       cp target/gamer-bot-*-jar-with-dependencies.jar /app/app.jar
       LAST_GOOD_JAR="/app/app.jar"

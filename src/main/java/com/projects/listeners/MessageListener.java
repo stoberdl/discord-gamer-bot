@@ -747,11 +747,6 @@ public final class MessageListener extends ListenerAdapter {
     }
   }
 
-  private static final String MEMBER3_USER_ID = "100000000000000018";
-  private static final String MEMBER3_OVERRIDE_CHANNEL_ID = "1094773741977600004";
-  private static final List<String> MEMBER3_OVERRIDE_USERS =
-      java.util.List.of("100000000000000001", "100000000000000023", "100000000000000018");
-
   private void handleRMessage(
           final MessageReceivedEvent event, final String timeType, final String timeValue) {
     final String guildId = event.getGuild().getId();
@@ -764,9 +759,17 @@ public final class MessageListener extends ListenerAdapter {
 
     final String userId = initiator.getId();
 
-    if (MEMBER3_USER_ID.equals(userId) && MEMBER3_OVERRIDE_CHANNEL_ID.equals(channelId)) {
-      final ReadyCheckManager.SavedReadyCheck override =
-          new ReadyCheckManager.SavedReadyCheck(MEMBER3_OVERRIDE_USERS, true, true);
+    // Channel override: any of the designated users in the override channel get the fixed member list
+    final ReadyCheckManager.SavedReadyCheck override =
+        com.projects.readycheck.ReadyCheckOverride.getOverride(channelId, userId);
+    if (override != null) {
+      // If there's already an active check in this channel, join it instead of creating a duplicate
+      final String existingInChannel = ReadyCheckManager.findActiveReadyCheckInChannel(guildId, channelId);
+      if (existingInChannel != null) {
+        ReadyCheckManager.ensureUserInReadyCheck(existingInChannel, userId);
+        handleExistingReadyCheck(existingInChannel, userId, timeType, timeValue, event);
+        return;
+      }
       startReadyCheckFromSaved(event, override, initiator, timeType, timeValue);
       return;
     }
