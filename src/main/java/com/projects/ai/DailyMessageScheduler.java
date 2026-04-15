@@ -31,7 +31,7 @@ public final class DailyMessageScheduler {
         return t;
       });
 
-  private static final String[] CONTENT_TYPES = {"joke", "riddle", "quote", "fun fact", "daily roast", "trivia"};
+  private static final String[] CONTENT_TYPES = {"joke", "quote", "joke", "daily roast", "joke", "trivia", "quote", "riddle"};
 
   private DailyMessageScheduler() {}
 
@@ -40,13 +40,14 @@ public final class DailyMessageScheduler {
 
     debugLog("DailyMessageScheduler.start() called");
 
-    final long delaySeconds = secondsUntilTenAm();
+    final long delaySeconds = secondsUntilElevenAm();
     logger.info("[text kept private]", delaySeconds, delaySeconds / 3600);
-    debugLog("Next 10am fire in " + delaySeconds + "s (~" + (delaySeconds / 3600) + "h)");
+    debugLog("Next 11am fire in " + delaySeconds + "s (~" + (delaySeconds / 3600) + "h)");
 
-    if (!todayFlagExists()) {
+    final int currentHour = ZonedDateTime.now(EST).getHour();
+    if (!todayFlagExists() && currentHour >= 11) {
       logger.info("[text kept private]");
-      debugLog("Scheduling startup fire in 15s");
+      debugLog("Scheduling startup fire in 15s (hour=" + currentHour + ")");
       scheduler.schedule((Runnable) () -> {
         debugLog("[text kept private]");
         try {
@@ -57,7 +58,7 @@ public final class DailyMessageScheduler {
         }
       }, 15, TimeUnit.SECONDS);
     } else {
-      debugLog("[text kept private]");
+      debugLog("Skipping startup fire — hour=" + currentHour + ", flagExists=" + todayFlagExists());
     }
 
     scheduler.scheduleAtFixedRate((Runnable) () -> {
@@ -87,9 +88,9 @@ public final class DailyMessageScheduler {
     });
   }
 
-  private static long secondsUntilTenAm() {
+  private static long secondsUntilElevenAm() {
     final ZonedDateTime now = ZonedDateTime.now(EST);
-    ZonedDateTime next = now.toLocalDate().atTime(10, 0, 0).atZone(EST);
+    ZonedDateTime next = now.toLocalDate().atTime(11, 0, 0).atZone(EST);
     if (!now.isBefore(next)) {
       next = next.plusDays(1);
     }
@@ -190,12 +191,13 @@ public final class DailyMessageScheduler {
   private static String buildPrompt(final String contentType) {
     return switch (contentType) {
       case "joke" -> "[text kept private]"
+          + "[text kept private]"
           + "[text kept private]";
       case "riddle" -> "[text kept private]"
           + "[text kept private]";
       case "quote" -> "[text kept private]"
-          + "[text kept private]";
-      case "fun fact" -> "[text kept private]"
+          + "[text kept private]"
+          + "[text kept private]"
           + "[text kept private]";
       case "daily roast" -> "[text kept private]"
           + "[text kept private]"
