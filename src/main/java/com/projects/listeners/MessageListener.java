@@ -38,7 +38,7 @@ public final class MessageListener extends ListenerAdapter {
   private static final Pattern R_PATTERN = Pattern.compile("^[rR](?:\\s+(in|at)\\s+([\\w:.,\\s]{1,50}))?$");
   private static final int MAX_DISCORD_LENGTH = 2000;
   private static final int MAX_CHUNKS = 5;
-  private static final double LURKER_CHANCE = 0.02;
+  private static final double LURKER_CHANCE = 0.03;
   private static final long LURKER_COOLDOWN_MS = 5 * 60 * 1000L;  private static final int LURKER_CONTEXT_MESSAGES = 5;
   private final AtomicLong lastLurkerTime = new AtomicLong(0);
   private final Map<String, Long> aiCooldowns = new ConcurrentHashMap<>();
@@ -140,13 +140,19 @@ public final class MessageListener extends ListenerAdapter {
         event.getAuthor().getName(), event.getAuthor().getId(), messageContent);
 
     final double lurkerRoll = random.nextDouble();
-    logger.debug("Lurker roll: {} (need < {})", lurkerRoll, LURKER_CHANCE);
+    final String lurkerChannel = event.getChannel().getName();
     if (lurkerRoll < LURKER_CHANCE) {
       final long now = System.currentTimeMillis();
       final long last = lastLurkerTime.get();
-      if ((now - last) >= LURKER_COOLDOWN_MS && lastLurkerTime.compareAndSet(last, now)) {
+      final long msSinceLast = now - last;
+      if (msSinceLast >= LURKER_COOLDOWN_MS && lastLurkerTime.compareAndSet(last, now)) {
+        logger.info("[text kept private]", String.format("%.4f", lurkerRoll), lurkerChannel);
         Thread.startVirtualThread(() -> handleLurkerResponse(event));
+      } else {
+        logger.info("[text kept private]", String.format("%.4f", lurkerRoll), lurkerChannel, msSinceLast / 1000);
       }
+    } else {
+      logger.info("[LURKER] roll miss ({}) in #{}", String.format("%.4f", lurkerRoll), lurkerChannel);
     }
 
     if (random.nextDouble() < 0.01) {
@@ -479,10 +485,13 @@ public final class MessageListener extends ListenerAdapter {
       final String masterLog = loadMasterLog();
       final String fullContext = masterLog != null ? masterLog + "\n\n" + context : null;
 
+      logger.info("[LURKER] AI invoked in #{}", event.getChannel().getName());
       final String response = ClaudeCliRunner.runLurker(prompt, fullContext);
       if (response == null || response.isEmpty() || response.startsWith("Yuh already")) {
+        logger.info("[text kept private]", event.getChannel().getName());
         return;
       }
+      logger.info("[LURKER] AI responded in #{} — \"{}\"", event.getChannel().getName(), response.length() > 80 ? response.substring(0, 80) + "..." : response);
 
       ConversationLogger.logResponse("[lurker] " + response);
 
