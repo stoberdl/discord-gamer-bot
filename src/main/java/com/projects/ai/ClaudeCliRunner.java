@@ -297,7 +297,7 @@ public final class ClaudeCliRunner {
       cmd.add("--system-prompt");
       cmd.add(LURKER_PROMPT);
       cmd.add("--allowedTools");
-      cmd.add("none");
+      cmd.add("WebSearch");
       if (conversationContext != null && !conversationContext.isEmpty()) {
         cmd.add("--append-system-prompt");
         cmd.add(conversationContext);

@@ -38,7 +38,7 @@ public final class MessageListener extends ListenerAdapter {
   private static final Pattern R_PATTERN = Pattern.compile("^[rR](?:\\s+(in|at)\\s+([\\w:.,\\s]{1,50}))?$");
   private static final int MAX_DISCORD_LENGTH = 2000;
   private static final int MAX_CHUNKS = 5;
-  private static final double LURKER_CHANCE = 0.03;
+  private static final double LURKER_CHANCE = 0.04;
   private static final long LURKER_COOLDOWN_MS = 5 * 60 * 1000L;  private static final int LURKER_CONTEXT_MESSAGES = 5;
   private final AtomicLong lastLurkerTime = new AtomicLong(0);
   private final Map<String, Long> aiCooldowns = new ConcurrentHashMap<>();
@@ -428,6 +428,14 @@ public final class MessageListener extends ListenerAdapter {
 
   private void handleLurkerResponse(final MessageReceivedEvent event) {
     try {
+      final String triggerContent = event.getMessage().getContentRaw().trim();
+      if (triggerContent.matches(".*https?://\\S+.*")) {
+        try { Thread.sleep(3000); } catch (final InterruptedException ie) {
+          Thread.currentThread().interrupt();
+          return;
+        }
+      }
+
       final List<Message> history = event.getChannel().getHistory()
           .retrievePast(LURKER_CONTEXT_MESSAGES).complete();
       if (history == null || history.isEmpty()) {
@@ -462,6 +470,38 @@ public final class MessageListener extends ListenerAdapter {
             priorityContent = author + " shared a tweet: " + text;
           } else if (text.matches(".*https?://\\S+.*")) {
             priorityContent = author + " shared a link: " + text;
+          }
+        }
+
+        if (!msg.getEmbeds().isEmpty()) {
+          final net.dv8tion.jda.api.entities.MessageEmbed embed = msg.getEmbeds().get(0);
+          final StringBuilder embedInfo = new StringBuilder();
+          if (embed.getAuthor() != null && embed.getAuthor().getName() != null) {
+            embedInfo.append(embed.getAuthor().getName()).append(": ");
+          }
+          if (embed.getTitle() != null) {
+            embedInfo.append(embed.getTitle());
+          }
+          if (embed.getDescription() != null) {
+            final String desc = embed.getDescription().length() > 300
+                ? embed.getDescription().substring(0, 300) + "..." : embed.getDescription();
+            if (embedInfo.length() > 0) embedInfo.append(" — ");
+            embedInfo.append(desc);
+          }
+          if (embedInfo.length() > 0) {
+            context.append("  [Embed: ").append(embedInfo).append("]\n");
+            priorityContent = author + " shared: " + embedInfo;
+          }
+          if (tempImage == null) {
+            String embedImageUrl = null;
+            if (embed.getImage() != null && embed.getImage().getUrl() != null) {
+              embedImageUrl = embed.getImage().getUrl();
+            } else if (embed.getThumbnail() != null && embed.getThumbnail().getUrl() != null) {
+              embedImageUrl = embed.getThumbnail().getUrl();
+            }
+            if (embedImageUrl != null) {
+              tempImage = downloadImageUrl(embedImageUrl);
+            }
           }
         }
 
@@ -702,6 +742,28 @@ public final class MessageListener extends ListenerAdapter {
       return tmp;
     } catch (final Exception e) {
       logger.warn("Failed to download image attachment: {}", e.getMessage());
+      return null;
+    }
+  }
+
+  
+  private File downloadImageUrl(final String url) {
+    try {
+      final String lower = url.toLowerCase();
+      final String ext = lower.contains(".png") ? ".png"
+          : lower.contains(".gif") ? ".gif"
+          : lower.contains(".webp") ? ".webp" : ".jpg";
+      final File tmp = File.createTempFile("r_embed_", ext);
+      final java.net.http.HttpClient client = java.net.http.HttpClient.newHttpClient();
+      final java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder()
+          .uri(java.net.URI.create(url))
+          .header("User-Agent", "Mozilla/5.0 (compatible; DiscordBot)")
+          .build();
+      client.send(req, java.net.http.HttpResponse.BodyHandlers.ofFile(tmp.toPath()));
+      logger.info("Downloaded embed image to {}", tmp.getAbsolutePath());
+      return tmp;
+    } catch (final Exception e) {
+      logger.warn("[text kept private]", url, e.getMessage());
       return null;
     }
   }
