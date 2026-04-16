@@ -574,10 +574,17 @@ public final class MessageListener extends ListenerAdapter {
 
     final String fullMessage = replyContext.isEmpty() ? mentionText : replyContext + mentionText;
 
-    final Message.Attachment imageAttachment = event.getMessage().getAttachments().stream()
+    // Check for image attachments on current message, then fall back to referenced message
+    Message.Attachment imageAttachment = event.getMessage().getAttachments().stream()
         .filter(MessageListener::isImageAttachment)
         .findFirst()
         .orElse(null);
+    if (imageAttachment == null && referencedMessage != null) {
+      imageAttachment = referencedMessage.getAttachments().stream()
+          .filter(MessageListener::isImageAttachment)
+          .findFirst()
+          .orElse(null);
+    }
 
     if (!fullMessage.isEmpty() || imageAttachment != null) {
       handleAiChat(event, fullMessage, imageAttachment);
@@ -640,6 +647,17 @@ public final class MessageListener extends ListenerAdapter {
     final String finalModel = model;
 
     Thread.startVirtualThread(() -> {
+      final boolean hasXLink = finalMessage.contains("x.com/") || finalMessage.contains("twitter.com/")
+          || (event.getMessage().getReferencedMessage() != null
+              && (event.getMessage().getReferencedMessage().getContentRaw().contains("x.com/")
+                  || event.getMessage().getReferencedMessage().getContentRaw().contains("twitter.com/")));
+      if (hasXLink) {
+        try { Thread.sleep(4000); } catch (final InterruptedException ie) {
+          Thread.currentThread().interrupt();
+          return;
+        }
+      }
+
       // Keep typing indicator alive every 8s until response is ready
       final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
       Thread.startVirtualThread(() -> {
