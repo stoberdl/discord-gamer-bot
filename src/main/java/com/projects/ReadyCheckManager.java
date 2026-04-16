@@ -36,7 +36,8 @@ public final class ReadyCheckManager {
     private static JDA globalJDA;
     private static boolean specialMode = false;
     private static final Random random = new Random();
-    private static String currentAvatarHash = null;
+    private static final java.io.File AVATAR_STATE_FILE = new java.io.File("avatar_state.txt");
+    private static boolean lastSetWasSpecial = false;
     private static long lastAvatarChange = 0;
     private static final long AVATAR_COOLDOWN = 600000;
 
@@ -114,37 +115,50 @@ public final class ReadyCheckManager {
                 return;
             }
 
-
-            String currentHash = globalJDA.getSelfUser().getAvatarId();
-            if (shouldUpdateAvatar(currentHash)) {
-                globalJDA.getSelfUser().getManager()
-                        .setAvatar(Icon.from(avatarFile))
-                        .queue(
-                                success -> {
-                                    logger.info("Avatar changed to: {}", targetAvatar);
-                                    lastAvatarChange = System.currentTimeMillis();
-                                    currentAvatarHash = globalJDA.getSelfUser().getAvatarId();
-                                },
-                                error -> logger.error("Failed to change avatar: {}", error.getMessage())
-                        );
+            if (specialMode == lastSetWasSpecial) {
+                logger.debug("Avatar already matches current mode, skipping");
+                return;
             }
+
+            globalJDA.getSelfUser().getManager()
+                    .setAvatar(Icon.from(avatarFile))
+                    .queue(
+                            success -> {
+                                logger.info("Avatar changed to: {}", targetAvatar);
+                                lastAvatarChange = System.currentTimeMillis();
+                                lastSetWasSpecial = specialMode;
+                                saveAvatarState();
+                            },
+                            error -> logger.error("Failed to change avatar: {}", error.getMessage())
+                    );
         } catch (Exception e) {
             logger.error("Error updating avatar: {}", e.getMessage());
         }
     }
 
-    private static final String NORMAL_AVATAR_HASH = "846b2fb386f01ef0d8553c6a47b5e596";
+    private static void saveAvatarState() {
+        try {
+            java.nio.file.Files.writeString(AVATAR_STATE_FILE.toPath(), String.valueOf(lastSetWasSpecial));
+        } catch (Exception e) {
+            logger.warn("Failed to save avatar state: {}", e.getMessage());
+        }
+    }
 
-    private static boolean shouldUpdateAvatar(String currentHash) {
-        if (currentHash == null) return true;
-
-        return specialMode == NORMAL_AVATAR_HASH.equals(currentHash);
+    private static void loadAvatarState() {
+        try {
+            if (AVATAR_STATE_FILE.exists()) {
+                String state = java.nio.file.Files.readString(AVATAR_STATE_FILE.toPath()).trim();
+                lastSetWasSpecial = Boolean.parseBoolean(state);
+                logger.info("Loaded avatar state from file: lastSetWasSpecial={}", lastSetWasSpecial);
+            }
+        } catch (Exception e) {
+            logger.warn("Failed to load avatar state: {}", e.getMessage());
+        }
     }
 
     public static void initializeBotAvatar() {
         if (globalJDA == null) return;
-
-        specialMode = false;
+        loadAvatarState();
         updateBotAvatar();
     }
 
