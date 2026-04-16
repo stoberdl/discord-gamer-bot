@@ -13,6 +13,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.nio.file.Files;
+import java.util.Random;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import org.slf4j.Logger;
@@ -32,6 +33,57 @@ public final class DailyMessageScheduler {
       });
 
   private static final String[] CONTENT_TYPES = {"joke", "quote", "joke", "daily roast", "joke", "trivia", "quote", "riddle"};
+
+  private static final String[][] CS_QUOTES = {
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "karrigan"},
+    {"[text kept private]", "s1mple"},
+    {"[text kept private]", "s1mple"},
+    {"[text kept private]", "s1mple"},
+    {"[text kept private]", "s1mple"},
+    {"[text kept private]", "s1mple"},
+    {"[text kept private]", "s1mple"},
+    {"[text kept private]", "s1mple"},
+    {"[text kept private]", "NiKo"},
+    {"[text kept private]", "NiKo"},
+    {"[text kept private]", "NiKo"},
+    {"[text kept private]", "NiKo"},
+    {"[text kept private]", "NiKo"},
+    {"[text kept private]", "ZywOo"},
+    {"[text kept private]", "ZywOo"},
+    {"[text kept private]", "ZywOo"},
+    {"[text kept private]", "ZywOo"},
+    {"[text kept private]", "device"},
+    {"[text kept private]", "device"},
+    {"[text kept private]", "device"},
+    {"[text kept private]", "device"},
+    {"[text kept private]", "donk"},
+    {"[text kept private]", "donk"},
+    {"[text kept private]", "donk"},
+    {"[text kept private]", "donk"},
+    {"[text kept private]", "f0rest"},
+    {"[text kept private]", "GeT_RiGhT"},
+    {"[text kept private]", "coldzera"},
+    {"[text kept private]", "olofmeister"},
+  };
 
   private DailyMessageScheduler() {}
 
@@ -195,10 +247,12 @@ public final class DailyMessageScheduler {
           + "[text kept private]";
       case "riddle" -> "[text kept private]"
           + "[text kept private]";
-      case "quote" -> "[text kept private]"
-          + "[text kept private]"
-          + "[text kept private]"
-          + "[text kept private]";
+      case "quote" -> {
+        final String[] csQuote = CS_QUOTES[new Random().nextInt(CS_QUOTES.length)];
+        yield "Here is a CS pro quote: \"" + csQuote[0] + "\" — " + csQuote[1] + "\n"
+            + "[text kept private]" + csQuote[1] + "' attribution, "
+            + "[text kept private]";
+      }
       case "daily roast" -> "[text kept private]"
           + "[text kept private]"
           + "[text kept private]";
