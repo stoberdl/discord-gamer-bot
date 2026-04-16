@@ -95,6 +95,7 @@ public final class DiscordCommandExecutor {
               logger.warn("[text kept private]");
             }
           }
+          case "run_slash" -> BotSlashExecutor.execute(jda, channelId, cmd);
           case "rename_server" -> {
             if (cmd.has("name")) {
               final net.dv8tion.jda.api.entities.channel.concrete.TextChannel ch =
