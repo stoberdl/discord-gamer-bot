@@ -310,11 +310,19 @@ public final class DiscordCommandExecutor {
     return null;
   }
 
+  private static String fetchLatestMessageId(final TextChannel channel) {
+    final List<Message> history = channel.getHistory().retrievePast(1).complete();
+    return history.isEmpty() ? null : history.get(0).getId();
+  }
+
   private static void executePinUnpinDelete(final JDA jda, final String channelId,
       final JsonObject cmd, final String operation) {
     final TextChannel channel = jda.getTextChannelById(channelId);
     if (channel == null) return;
-    final String messageId = cmd.get("message_id").getAsString();
+    final String messageId = cmd.has("message_id")
+        ? cmd.get("message_id").getAsString()
+        : fetchLatestMessageId(channel);
+    if (messageId == null) return;
     final Message message = channel.retrieveMessageById(messageId).complete();
     switch (operation) {
       case "delete" -> message.delete().complete();
@@ -337,7 +345,10 @@ public final class DiscordCommandExecutor {
   private static String executeReact(final JDA jda, final String channelId, final JsonObject cmd) {
     final TextChannel channel = jda.getTextChannelById(channelId);
     if (channel == null) return null;
-    final String messageId = cmd.get("message_id").getAsString();
+    final String messageId = cmd.has("message_id")
+        ? cmd.get("message_id").getAsString()
+        : fetchLatestMessageId(channel);
+    if (messageId == null) return null;
     final String emojiStr = cmd.get("emoji").getAsString();
     final Message message = channel.retrieveMessageById(messageId).complete();
     try {
@@ -357,7 +368,10 @@ public final class DiscordCommandExecutor {
       final JsonObject cmd) {
     final TextChannel channel = jda.getTextChannelById(channelId);
     if (channel == null) return null;
-    final String messageId = cmd.get("message_id").getAsString();
+    final String messageId = cmd.has("message_id")
+        ? cmd.get("message_id").getAsString()
+        : fetchLatestMessageId(channel);
+    if (messageId == null) return null;
     final Message message = channel.retrieveMessageById(messageId).complete();
     try {
       if (cmd.has("emoji")) {
