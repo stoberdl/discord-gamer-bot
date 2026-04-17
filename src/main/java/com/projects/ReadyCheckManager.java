@@ -505,6 +505,13 @@ public final class ReadyCheckManager {
 
         LocalDateTime now = LocalDateTime.now(SYSTEM_TIMEZONE);
 
+        LocalTime currentTime = now.toLocalTime();
+        boolean inWindow = currentTime.isAfter(SPECIAL_MODE_START) || currentTime.isBefore(SPECIAL_MODE_END);
+        if (inWindow && !specialMode) {
+            logger.info("Bot started during special mode window, activating immediately");
+            setSpecialMode(true);
+        }
+
         LocalDateTime nextActivation = calculateNextOccurrence(now, SPECIAL_MODE_START);
         long activationDelayMinutes = ChronoUnit.MINUTES.between(now, nextActivation);
 

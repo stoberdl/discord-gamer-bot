@@ -9,17 +9,37 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.Permission;
+import net.dv8tion.jda.api.audit.ActionType;
+import net.dv8tion.jda.api.audit.AuditLogEntry;
+import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.Icon;
+import net.dv8tion.jda.api.entities.Invite;
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.MessageEmbed;
+import net.dv8tion.jda.api.entities.Role;
+import net.dv8tion.jda.api.entities.ScheduledEvent;
+import net.dv8tion.jda.api.entities.UserSnowflake;
+import net.dv8tion.jda.api.entities.channel.concrete.Category;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel;
+import net.dv8tion.jda.api.entities.channel.middleman.GuildChannel;
+import net.dv8tion.jda.api.entities.emoji.Emoji;
+import net.dv8tion.jda.api.managers.channel.concrete.TextChannelManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,12 +54,21 @@ public final class DiscordCommandExecutor {
 
   public static Result parseAndExecute(final String rawResponse, final JDA jda,
       final String channelId) {
+    return parseAndExecute(rawResponse, jda, channelId, null, null);
+  }
+
+  public static Result parseAndExecute(final String rawResponse, final JDA jda,
+      final String channelId, final Member requestingUser, final String triggerMessageId) {
     final List<MessageEmbed> embeds = new ArrayList<>();
     final List<String> imagePaths = new ArrayList<>();
     final List<String> gifUrls = new ArrayList<>();
     final Matcher matcher = CMD_PATTERN.matcher(rawResponse);
     final StringBuilder cleanedText = new StringBuilder();
     int lastEnd = 0;
+
+    // Resolve guild once
+    final TextChannel sourceChannel = jda.getTextChannelById(channelId);
+    final Guild guild = sourceChannel != null ? sourceChannel.getGuild() : null;
 
     while (matcher.find()) {
       cleanedText.append(rawResponse, lastEnd, matcher.start());
@@ -49,70 +78,104 @@ public final class DiscordCommandExecutor {
       try {
         final JsonObject cmd = gson.fromJson(json, JsonObject.class);
         final String action = cmd.get("action").getAsString();
-        logger.info("[text kept private]", action, channelId, json);
+        logger.info("Executing discord command: action={}, channel={}", action, channelId);
+
+        String resultText = null;
 
         switch (action) {
-          case "delete_messages" -> executeDeleteMessages(jda, channelId, cmd);
-          case "delete_message" -> executeDeleteMessage(jda, channelId, cmd);
-          case "pin_message" -> executePinMessage(jda, channelId, cmd);
-          case "unpin_message" -> executeUnpinMessage(jda, channelId, cmd);
+          // === EXISTING ACTIONS ===
+          case "delete_messages" -> resultText = executeDeleteMessages(jda, channelId, cmd, triggerMessageId);
+          case "delete_message" -> executePinUnpinDelete(jda, channelId, cmd, "delete");
+          case "pin_message" -> executePinUnpinDelete(jda, channelId, cmd, "pin");
+          case "unpin_message" -> executePinUnpinDelete(jda, channelId, cmd, "unpin");
           case "send_embed" -> embeds.add(buildEmbed(cmd));
           case "send_card" -> {
             final String imgPath = executeSendCard(cmd);
-            if (imgPath != null) {
-              imagePaths.add(imgPath);
-            }
+            if (imgPath != null) imagePaths.add(imgPath);
           }
           case "send_image" -> {
             final String imgPath = executeFetchImage(cmd);
-            if (imgPath != null) {
-              imagePaths.add(imgPath);
-            }
+            if (imgPath != null) imagePaths.add(imgPath);
           }
           case "send_gif" -> {
             if (cmd.has("url")) {
               gifUrls.add(cmd.get("url").getAsString());
-              logger.info("Queued GIF URL: {}", cmd.get("url").getAsString());
-            } else {
-              logger.warn("send_gif missing url parameter");
             }
           }
-          case "rename_channel" -> {
-            final String targetChannelId = cmd.has("channel_id")
+          case "rename_channel", "rename_voice_channel" -> {
+            final String targetId = cmd.has("channel_id")
                 ? cmd.get("channel_id").getAsString() : channelId;
             if (cmd.has("name")) {
-              ChannelRenameQueue.getInstance().enqueue(targetChannelId, cmd.get("name").getAsString());
-            } else {
-              logger.warn("rename_channel missing name parameter");
-            }
-          }
-          case "rename_voice_channel" -> {
-            final String targetVoiceId = cmd.has("channel_id")
-                ? cmd.get("channel_id").getAsString() : channelId;
-            if (cmd.has("name")) {
-              ChannelRenameQueue.getInstance().enqueue(targetVoiceId, cmd.get("name").getAsString());
-            } else {
-              logger.warn("[text kept private]");
+              ChannelRenameQueue.getInstance().enqueue(targetId, cmd.get("name").getAsString());
             }
           }
           case "run_slash" -> BotSlashExecutor.execute(jda, channelId, cmd);
-          case "rename_server" -> {
-            if (cmd.has("name")) {
-              final net.dv8tion.jda.api.entities.channel.concrete.TextChannel ch =
-                  jda.getTextChannelById(channelId);
-              if (ch != null) {
-                final String newServerName = cmd.get("name").getAsString();
-                ch.getGuild().getManager().setName(newServerName).queue(
-                    s -> logger.info("Server renamed to '{}'", newServerName),
-                    e -> logger.error("Failed to rename server: {}", e.getMessage()));
-              } else {
-                logger.warn("[text kept private]", channelId);
-              }
-            } else {
-              logger.warn("rename_server missing name parameter");
-            }
-          }
+
+          // === MESSAGE ACTIONS ===
+          case "delete_user_messages" -> resultText = executeDeleteUserMessages(jda, channelId, cmd, triggerMessageId);
+          case "send_to_channel" -> resultText = executeSendToChannel(jda, cmd);
+          case "react" -> resultText = executeReact(jda, channelId, cmd);
+          case "remove_reactions" -> resultText = executeRemoveReactions(jda, channelId, cmd);
+          case "create_thread" -> resultText = executeCreateThread(jda, channelId, cmd, requestingUser);
+          case "dm_user" -> resultText = executeDmUser(jda, cmd);
+
+          // === CHANNEL & CATEGORY MANAGEMENT ===
+          case "create_category" -> resultText = executeCreateCategory(guild, cmd, requestingUser);
+          case "delete_category" -> resultText = executeDeleteCategory(guild, cmd, requestingUser);
+          case "rename_category" -> resultText = executeRenameCategory(guild, cmd, requestingUser);
+          case "create_text_channel" -> resultText = executeCreateTextChannel(guild, cmd, requestingUser);
+          case "create_voice_channel" -> resultText = executeCreateVoiceChannel(guild, cmd, requestingUser);
+          case "delete_channel" -> resultText = executeDeleteChannel(guild, jda, cmd, requestingUser);
+          case "set_channel_topic" -> resultText = executeSetChannelTopic(jda, channelId, cmd, requestingUser);
+          case "set_slowmode" -> resultText = executeSetSlowmode(jda, channelId, cmd, requestingUser);
+          case "set_age_restricted" -> resultText = executeSetAgeRestricted(jda, channelId, cmd, requestingUser);
+          case "move_channel" -> resultText = executeMoveChannel(guild, jda, cmd, requestingUser);
+          case "set_channel_permissions" -> resultText = executeSetChannelPermissions(guild, jda, cmd, requestingUser);
+
+          // === ROLE MANAGEMENT ===
+          case "create_role" -> resultText = executeCreateRole(guild, cmd, requestingUser);
+          case "delete_role" -> resultText = executeDeleteRole(guild, cmd, requestingUser);
+          case "edit_role" -> resultText = executeEditRole(guild, cmd, requestingUser);
+          case "assign_role" -> resultText = executeAssignRole(guild, cmd, requestingUser);
+          case "remove_role" -> resultText = executeRemoveRole(guild, cmd, requestingUser);
+
+          // === MEMBER MANAGEMENT ===
+          case "kick_member" -> resultText = executeKickMember(guild, cmd, requestingUser);
+          case "ban_member" -> resultText = executeBanMember(guild, cmd, requestingUser);
+          case "unban_member" -> resultText = executeUnbanMember(guild, cmd, requestingUser);
+          case "timeout_member" -> resultText = executeTimeoutMember(guild, cmd, requestingUser);
+          case "remove_timeout" -> resultText = executeRemoveTimeout(guild, cmd, requestingUser);
+          case "set_nickname" -> resultText = executeSetNickname(guild, cmd, requestingUser);
+          case "move_to_voice" -> resultText = executeMoveToVoice(guild, cmd, requestingUser);
+          case "disconnect_voice" -> resultText = executeDisconnectVoice(guild, cmd, requestingUser);
+          case "server_mute" -> resultText = executeServerMute(guild, cmd, requestingUser);
+          case "server_deafen" -> resultText = executeServerDeafen(guild, cmd, requestingUser);
+
+          // === SERVER SETTINGS ===
+          case "rename_server" -> resultText = executeRenameServer(guild, cmd, requestingUser);
+          case "set_server_icon" -> resultText = executeSetServerIcon(guild, cmd, requestingUser);
+          case "set_server_banner" -> resultText = executeSetServerBanner(guild, cmd, requestingUser);
+          case "set_server_description" -> resultText = executeSetServerDescription(guild, cmd, requestingUser);
+          case "set_verification_level" -> resultText = executeSetVerificationLevel(guild, cmd, requestingUser);
+          case "set_default_notifications" -> resultText = executeSetDefaultNotifications(guild, cmd, requestingUser);
+          case "set_afk_channel" -> resultText = executeSetAfkChannel(guild, cmd, requestingUser);
+          case "set_system_channel" -> resultText = executeSetSystemChannel(guild, cmd, requestingUser);
+
+          // === EVENTS ===
+          case "create_event" -> resultText = executeCreateEvent(guild, cmd, requestingUser);
+          case "cancel_event" -> resultText = executeCancelEvent(guild, cmd, requestingUser);
+
+          // === AUDIT LOG & INVITES ===
+          case "query_audit_log" -> resultText = executeQueryAuditLog(guild, cmd, requestingUser);
+          case "create_invite" -> resultText = executeCreateInvite(jda, cmd, requestingUser);
+          case "list_invites" -> resultText = executeListInvites(guild, requestingUser);
+          case "delete_invite" -> resultText = executeDeleteInvite(jda, cmd, requestingUser);
+
           default -> logger.warn("Unknown command action: {}", action);
+        }
+
+        if (resultText != null) {
+          cleanedText.append(resultText);
         }
       } catch (final Exception e) {
         logger.error("[text kept private]", json, e);
@@ -123,76 +186,1107 @@ public final class DiscordCommandExecutor {
     return new Result(cleanedText.toString().trim(), embeds, imagePaths, gifUrls);
   }
 
-  private static void executeDeleteMessages(final JDA jda, final String channelId,
-      final JsonObject cmd) {
-    final TextChannel channel = jda.getTextChannelById(channelId);
-    if (channel == null) {
-      logger.warn("Channel not found: {}", channelId);
-      return;
+  // ========== PERMISSION HELPER ==========
+
+  private static String requirePermission(final Member requester, final Permission perm) {
+    if (requester == null) return null;
+    if (requester.hasPermission(perm)) return null;
+    logger.warn("Permission denied: {} lacks {}", requester.getEffectiveName(), perm);
+    return "[Permission denied — requires " + perm.getName() + "]";
+  }
+
+  private static String requireGuild(final Guild guild) {
+    if (guild != null) return null;
+    return "[Could not resolve server]";
+  }
+
+  // ========== PERMISSION RESOLUTION ==========
+
+  private static Permission resolvePermission(final String name) {
+    try {
+      return Permission.valueOf(name.toUpperCase().replace(" ", "_"));
+    } catch (final IllegalArgumentException e) {
+      return switch (name.toUpperCase().replace(" ", "_")) {
+        case "SEND_MESSAGES" -> Permission.MESSAGE_SEND;
+        case "MANAGE_MESSAGES" -> Permission.MESSAGE_MANAGE;
+        case "READ_MESSAGES", "READ" -> Permission.VIEW_CHANNEL;
+        case "EMBED_LINKS" -> Permission.MESSAGE_EMBED_LINKS;
+        case "ATTACH_FILES" -> Permission.MESSAGE_ATTACH_FILES;
+        case "ADD_REACTIONS" -> Permission.MESSAGE_ADD_REACTION;
+        case "USE_EXTERNAL_EMOJIS" -> Permission.MESSAGE_EXT_EMOJI;
+        case "CONNECT" -> Permission.VOICE_CONNECT;
+        case "SPEAK" -> Permission.VOICE_SPEAK;
+        case "MUTE_MEMBERS" -> Permission.VOICE_MUTE_OTHERS;
+        case "DEAFEN_MEMBERS" -> Permission.VOICE_DEAF_OTHERS;
+        case "MOVE_MEMBERS" -> Permission.VOICE_MOVE_OTHERS;
+        case "MANAGE_NICKNAMES" -> Permission.NICKNAME_MANAGE;
+        case "MANAGE_WEBHOOKS" -> Permission.MANAGE_WEBHOOKS;
+        case "MANAGE_EMOJIS" -> Permission.MANAGE_GUILD_EXPRESSIONS;
+        default -> {
+          logger.warn("Unknown permission name: {}", name);
+          yield null;
+        }
+      };
     }
+  }
+
+  // ========== MESSAGE ACTIONS ==========
+
+  private static String executeDeleteMessages(final JDA jda, final String channelId,
+      final JsonObject cmd, final String triggerMessageId) {
+    final TextChannel channel = jda.getTextChannelById(channelId);
+    if (channel == null) return null;
 
     int count = cmd.has("count") ? cmd.get("count").getAsInt() : 1;
     count = Math.min(Math.max(count, 1), MAX_DELETE_COUNT);
-    logger.info("Deleting {} messages in channel {}", count, channelId);
 
-    final List<Message> messages = channel.getHistory().retrievePast(count).complete();
-    logger.info("[text kept private]", messages.size(), channelId);
-    if (messages.isEmpty()) {
-      return;
+    // Retrieve extra messages to account for skipping the trigger
+    final int fetchCount = Math.min(count + 5, 100);
+    final List<Message> history = channel.getHistory().retrievePast(fetchCount).complete();
+    if (history.isEmpty()) return null;
+
+    // Filter out the trigger message and bot's own messages about this action
+    final List<Message> toDelete = new ArrayList<>();
+    for (final Message msg : history) {
+      if (triggerMessageId != null && msg.getId().equals(triggerMessageId)) continue;
+      toDelete.add(msg);
+      if (toDelete.size() >= count) break;
     }
 
-    if (messages.size() == 1) {
-      messages.get(0).delete().complete();
-      logger.info("Deleted 1 message");
-    } else {
-      final List<CompletableFuture<Void>> futures = channel.purgeMessages(messages);
-      logger.info("purgeMessages submitted {} futures", futures.size());
-      for (final CompletableFuture<Void> future : futures) {
-        try {
+    if (toDelete.isEmpty()) return null;
+
+    try {
+      if (toDelete.size() == 1) {
+        toDelete.get(0).delete().complete();
+      } else {
+        final List<CompletableFuture<Void>> futures = channel.purgeMessages(toDelete);
+        for (final CompletableFuture<Void> future : futures) {
           future.get(10, TimeUnit.SECONDS);
-        } catch (final Exception e) {
-          logger.error("[text kept private]", e);
         }
       }
-      logger.info("purgeMessages done");
+      logger.info("Deleted {} messages in channel {}", toDelete.size(), channelId);
+    } catch (final Exception e) {
+      logger.error("Failed to delete messages", e);
+      return "[Failed to delete some messages: " + e.getMessage() + "]";
     }
+    return null;
   }
 
-  private static void executeDeleteMessage(final JDA jda, final String channelId,
+  private static String executeDeleteUserMessages(final JDA jda, final String channelId,
+      final JsonObject cmd, final String triggerMessageId) {
+    final TextChannel channel = jda.getTextChannelById(channelId);
+    if (channel == null) return null;
+
+    final String userId = cmd.get("user_id").getAsString();
+    int count = cmd.has("count") ? cmd.get("count").getAsInt() : 5;
+    count = Math.min(Math.max(count, 1), MAX_DELETE_COUNT);
+
+    final List<Message> history = channel.getHistory().retrievePast(100).complete();
+    final List<Message> toDelete = new ArrayList<>();
+    for (final Message msg : history) {
+      if (triggerMessageId != null && msg.getId().equals(triggerMessageId)) continue;
+      if (msg.getAuthor().getId().equals(userId)) {
+        toDelete.add(msg);
+        if (toDelete.size() >= count) break;
+      }
+    }
+
+    if (toDelete.isEmpty()) return "[No messages found from that user]";
+
+    try {
+      if (toDelete.size() == 1) {
+        toDelete.get(0).delete().complete();
+      } else {
+        final List<CompletableFuture<Void>> futures = channel.purgeMessages(toDelete);
+        for (final CompletableFuture<Void> future : futures) {
+          future.get(10, TimeUnit.SECONDS);
+        }
+      }
+      logger.info("Deleted {} messages from user {} in channel {}", toDelete.size(), userId, channelId);
+    } catch (final Exception e) {
+      logger.error("Failed to delete user messages", e);
+      return "[Failed to delete some messages: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static void executePinUnpinDelete(final JDA jda, final String channelId,
+      final JsonObject cmd, final String operation) {
+    final TextChannel channel = jda.getTextChannelById(channelId);
+    if (channel == null) return;
+    final String messageId = cmd.get("message_id").getAsString();
+    final Message message = channel.retrieveMessageById(messageId).complete();
+    switch (operation) {
+      case "delete" -> message.delete().complete();
+      case "pin" -> message.pin().complete();
+      case "unpin" -> message.unpin().complete();
+    }
+    logger.info("{} message {} in channel {}", operation, messageId, channelId);
+  }
+
+  private static String executeSendToChannel(final JDA jda, final JsonObject cmd) {
+    final String targetChannelId = cmd.get("channel_id").getAsString();
+    final String message = cmd.get("message").getAsString();
+    final TextChannel channel = jda.getTextChannelById(targetChannelId);
+    if (channel == null) return "[Channel not found]";
+    channel.sendMessage(message).complete();
+    logger.info("Sent message to channel {}", targetChannelId);
+    return null;
+  }
+
+  private static String executeReact(final JDA jda, final String channelId, final JsonObject cmd) {
+    final TextChannel channel = jda.getTextChannelById(channelId);
+    if (channel == null) return null;
+    final String messageId = cmd.get("message_id").getAsString();
+    final String emojiStr = cmd.get("emoji").getAsString();
+    final Message message = channel.retrieveMessageById(messageId).complete();
+    try {
+      if (emojiStr.startsWith("<") || emojiStr.contains(":")) {
+        message.addReaction(Emoji.fromFormatted(emojiStr)).complete();
+      } else {
+        message.addReaction(Emoji.fromUnicode(emojiStr)).complete();
+      }
+    } catch (final Exception e) {
+      logger.error("Failed to react", e);
+      return "[Failed to react: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeRemoveReactions(final JDA jda, final String channelId,
       final JsonObject cmd) {
     final TextChannel channel = jda.getTextChannelById(channelId);
-    if (channel == null) {
-      return;
-    }
-
+    if (channel == null) return null;
     final String messageId = cmd.get("message_id").getAsString();
-    logger.info("Deleting message {} in channel {}", messageId, channelId);
-    channel.retrieveMessageById(messageId).complete().delete().complete();
+    final Message message = channel.retrieveMessageById(messageId).complete();
+    try {
+      if (cmd.has("emoji")) {
+        final String emojiStr = cmd.get("emoji").getAsString();
+        if (emojiStr.startsWith("<") || emojiStr.contains(":")) {
+          message.clearReactions(Emoji.fromFormatted(emojiStr)).complete();
+        } else {
+          message.clearReactions(Emoji.fromUnicode(emojiStr)).complete();
+        }
+      } else {
+        message.clearReactions().complete();
+      }
+    } catch (final Exception e) {
+      logger.error("Failed to remove reactions", e);
+      return "[Failed to remove reactions: " + e.getMessage() + "]";
+    }
+    return null;
   }
 
-  private static void executePinMessage(final JDA jda, final String channelId,
-      final JsonObject cmd) {
+  private static String executeCreateThread(final JDA jda, final String channelId,
+      final JsonObject cmd, final Member requester) {
+    final String denied = requirePermission(requester, Permission.CREATE_PUBLIC_THREADS);
+    if (denied != null) return denied;
+
     final TextChannel channel = jda.getTextChannelById(channelId);
-    if (channel == null) {
-      return;
-    }
+    if (channel == null) return "[Channel not found]";
+    final String name = cmd.get("name").getAsString();
 
-    final String messageId = cmd.get("message_id").getAsString();
-    logger.info("Pinning message {} in channel {}", messageId, channelId);
-    channel.retrieveMessageById(messageId).complete().pin().complete();
+    try {
+      if (cmd.has("message_id")) {
+        final String messageId = cmd.get("message_id").getAsString();
+        channel.retrieveMessageById(messageId).complete()
+            .createThreadChannel(name).complete();
+      } else {
+        channel.createThreadChannel(name).complete();
+      }
+      logger.info("Created thread '{}' in channel {}", name, channelId);
+    } catch (final Exception e) {
+      logger.error("Failed to create thread", e);
+      return "[Failed to create thread: " + e.getMessage() + "]";
+    }
+    return null;
   }
 
-  private static void executeUnpinMessage(final JDA jda, final String channelId,
-      final JsonObject cmd) {
+  private static String executeDmUser(final JDA jda, final JsonObject cmd) {
+    final String userId = cmd.get("user_id").getAsString();
+    final String message = cmd.get("message").getAsString();
+    try {
+      jda.retrieveUserById(userId).complete()
+          .openPrivateChannel().complete()
+          .sendMessage(message).complete();
+      logger.info("Sent DM to user {}", userId);
+    } catch (final Exception e) {
+      logger.error("Failed to DM user", e);
+      return "[Failed to DM user: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  // ========== CATEGORY MANAGEMENT ==========
+
+  private static String executeCreateCategory(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_CHANNEL);
+    if (err != null) return err;
+
+    final String name = cmd.get("name").getAsString();
+    try {
+      final Category cat = guild.createCategory(name).complete();
+      logger.info("Created category '{}' (id: {})", name, cat.getId());
+    } catch (final Exception e) {
+      return "[Failed to create category: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeDeleteCategory(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_CHANNEL);
+    if (err != null) return err;
+
+    final String catId = cmd.get("category_id").getAsString();
+    final Category cat = guild.getCategoryById(catId);
+    if (cat == null) return "[Category not found]";
+    try {
+      cat.delete().complete();
+      logger.info("Deleted category '{}'", cat.getName());
+    } catch (final Exception e) {
+      return "[Failed to delete category: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeRenameCategory(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_CHANNEL);
+    if (err != null) return err;
+
+    final String catId = cmd.get("category_id").getAsString();
+    final String newName = cmd.get("name").getAsString();
+    final Category cat = guild.getCategoryById(catId);
+    if (cat == null) return "[Category not found]";
+    try {
+      cat.getManager().setName(newName).complete();
+      logger.info("Renamed category to '{}'", newName);
+    } catch (final Exception e) {
+      return "[Failed to rename category: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  // ========== CHANNEL MANAGEMENT ==========
+
+  private static String executeCreateTextChannel(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_CHANNEL);
+    if (err != null) return err;
+
+    final String name = cmd.get("name").getAsString();
+    try {
+      var action = cmd.has("category_id")
+          ? guild.getCategoryById(cmd.get("category_id").getAsString()).createTextChannel(name)
+          : guild.createTextChannel(name);
+      if (cmd.has("topic")) {
+        action = action.setTopic(cmd.get("topic").getAsString());
+      }
+      final TextChannel ch = action.complete();
+      logger.info("Created text channel #{} (id: {})", name, ch.getId());
+    } catch (final Exception e) {
+      return "[Failed to create text channel: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeCreateVoiceChannel(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_CHANNEL);
+    if (err != null) return err;
+
+    final String name = cmd.get("name").getAsString();
+    try {
+      var action = cmd.has("category_id")
+          ? guild.getCategoryById(cmd.get("category_id").getAsString()).createVoiceChannel(name)
+          : guild.createVoiceChannel(name);
+      if (cmd.has("user_limit")) {
+        action = action.setUserlimit(cmd.get("user_limit").getAsInt());
+      }
+      final VoiceChannel vc = action.complete();
+      logger.info("Created voice channel '{}' (id: {})", name, vc.getId());
+    } catch (final Exception e) {
+      return "[Failed to create voice channel: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeDeleteChannel(final Guild guild, final JDA jda,
+      final JsonObject cmd, final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_CHANNEL);
+    if (err != null) return err;
+
+    final String chId = cmd.get("channel_id").getAsString();
+    final GuildChannel channel = guild.getGuildChannelById(chId);
+    if (channel == null) return "[Channel not found]";
+    try {
+      channel.delete().complete();
+      logger.info("Deleted channel '{}'", channel.getName());
+    } catch (final Exception e) {
+      return "[Failed to delete channel: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeSetChannelTopic(final JDA jda, final String channelId,
+      final JsonObject cmd, final Member requester) {
+    final String denied = requirePermission(requester, Permission.MANAGE_CHANNEL);
+    if (denied != null) return denied;
+
+    final String targetId = cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId;
+    final TextChannel channel = jda.getTextChannelById(targetId);
+    if (channel == null) return "[Channel not found]";
+    try {
+      channel.getManager().setTopic(cmd.get("topic").getAsString()).complete();
+      logger.info("Set topic on #{}", channel.getName());
+    } catch (final Exception e) {
+      return "[Failed to set topic: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeSetSlowmode(final JDA jda, final String channelId,
+      final JsonObject cmd, final Member requester) {
+    final String denied = requirePermission(requester, Permission.MANAGE_CHANNEL);
+    if (denied != null) return denied;
+
+    final String targetId = cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId;
+    final TextChannel channel = jda.getTextChannelById(targetId);
+    if (channel == null) return "[Channel not found]";
+    final int seconds = cmd.get("seconds").getAsInt();
+    try {
+      channel.getManager().setSlowmode(seconds).complete();
+      logger.info("Set slowmode {}s on #{}", seconds, channel.getName());
+    } catch (final Exception e) {
+      return "[Failed to set slowmode: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeSetAgeRestricted(final JDA jda, final String channelId,
+      final JsonObject cmd, final Member requester) {
+    final String denied = requirePermission(requester, Permission.MANAGE_CHANNEL);
+    if (denied != null) return denied;
+
+    final String targetId = cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId;
+    final TextChannel channel = jda.getTextChannelById(targetId);
+    if (channel == null) return "[Channel not found]";
+    final boolean enabled = cmd.get("enabled").getAsBoolean();
+    try {
+      channel.getManager().setNSFW(enabled).complete();
+      logger.info("Set AGE_RESTRICTED={} on #{}", enabled, channel.getName());
+    } catch (final Exception e) {
+      return "[Failed to set AGE_RESTRICTED: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeMoveChannel(final Guild guild, final JDA jda,
+      final JsonObject cmd, final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_CHANNEL);
+    if (err != null) return err;
+
+    final String chId = cmd.get("channel_id").getAsString();
+    final String catId = cmd.get("category_id").getAsString();
+    final Category category = guild.getCategoryById(catId);
+    if (category == null) return "[Category not found]";
+    try {
+      final TextChannel textCh = jda.getTextChannelById(chId);
+      if (textCh != null) {
+        textCh.getManager().setParent(category).complete();
+      } else {
+        final VoiceChannel voiceCh = guild.getVoiceChannelById(chId);
+        if (voiceCh == null) return "[Channel not found]";
+        voiceCh.getManager().setParent(category).complete();
+      }
+      final GuildChannel channel = guild.getGuildChannelById(chId);
+      logger.info("Moved channel '{}' to category '{}'", channel.getName(), category.getName());
+    } catch (final Exception e) {
+      return "[Failed to move channel: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeSetChannelPermissions(final Guild guild, final JDA jda,
+      final JsonObject cmd, final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_CHANNEL);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_PERMISSIONS);
+    if (err != null) return err;
+
+    final String chId = cmd.get("channel_id").getAsString();
+    final String targetId = cmd.get("target_id").getAsString();
+    final String targetType = cmd.get("target_type").getAsString();
+    final GuildChannel channel = guild.getGuildChannelById(chId);
+    if (channel == null) return "[Channel not found]";
+
+    final EnumSet<Permission> allowPerms = EnumSet.noneOf(Permission.class);
+    final EnumSet<Permission> denyPerms = EnumSet.noneOf(Permission.class);
+
+    if (cmd.has("allow")) {
+      for (final JsonElement el : cmd.getAsJsonArray("allow")) {
+        final Permission p = resolvePermission(el.getAsString());
+        if (p != null) allowPerms.add(p);
+      }
+    }
+    if (cmd.has("deny")) {
+      for (final JsonElement el : cmd.getAsJsonArray("deny")) {
+        final Permission p = resolvePermission(el.getAsString());
+        if (p != null) denyPerms.add(p);
+      }
+    }
+
+    try {
+      if ("role".equalsIgnoreCase(targetType)) {
+        final Role role = guild.getRoleById(targetId);
+        if (role == null) return "[Role not found]";
+        channel.getPermissionContainer()
+            .upsertPermissionOverride(role)
+            .grant(allowPerms)
+            .deny(denyPerms)
+            .complete();
+      } else {
+        final Member member = guild.getMemberById(targetId);
+        if (member == null) return "[Member not found]";
+        channel.getPermissionContainer()
+            .upsertPermissionOverride(member)
+            .grant(allowPerms)
+            .deny(denyPerms)
+            .complete();
+      }
+      logger.info("Updated permissions on channel '{}'", channel.getName());
+    } catch (final Exception e) {
+      return "[Failed to set permissions: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  // ========== ROLE MANAGEMENT ==========
+
+  private static String executeCreateRole(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_ROLES);
+    if (err != null) return err;
+
+    final String name = cmd.get("name").getAsString();
+    try {
+      var action = guild.createRole().setName(name);
+      if (cmd.has("color")) {
+        action = action.setColor(Color.decode(cmd.get("color").getAsString()));
+      }
+      if (cmd.has("hoist")) {
+        action = action.setHoisted(cmd.get("hoist").getAsBoolean());
+      }
+      if (cmd.has("mentionable")) {
+        action = action.setMentionable(cmd.get("mentionable").getAsBoolean());
+      }
+      final Role role = action.complete();
+      logger.info("Created role '{}' (id: {})", name, role.getId());
+    } catch (final Exception e) {
+      return "[Failed to create role: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeDeleteRole(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_ROLES);
+    if (err != null) return err;
+
+    final Role role = guild.getRoleById(cmd.get("role_id").getAsString());
+    if (role == null) return "[Role not found]";
+    try {
+      role.delete().complete();
+      logger.info("Deleted role '{}'", role.getName());
+    } catch (final Exception e) {
+      return "[Failed to delete role: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeEditRole(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_ROLES);
+    if (err != null) return err;
+
+    final Role role = guild.getRoleById(cmd.get("role_id").getAsString());
+    if (role == null) return "[Role not found]";
+    try {
+      var manager = role.getManager();
+      if (cmd.has("name")) manager = manager.setName(cmd.get("name").getAsString());
+      if (cmd.has("color")) manager = manager.setColor(Color.decode(cmd.get("color").getAsString()));
+      if (cmd.has("hoist")) manager = manager.setHoisted(cmd.get("hoist").getAsBoolean());
+      if (cmd.has("mentionable")) manager = manager.setMentionable(cmd.get("mentionable").getAsBoolean());
+      manager.complete();
+      logger.info("Edited role '{}'", role.getName());
+    } catch (final Exception e) {
+      return "[Failed to edit role: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeAssignRole(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_ROLES);
+    if (err != null) return err;
+
+    final Member target = guild.getMemberById(cmd.get("user_id").getAsString());
+    final Role role = guild.getRoleById(cmd.get("role_id").getAsString());
+    if (target == null) return "[Member not found]";
+    if (role == null) return "[Role not found]";
+    try {
+      guild.addRoleToMember(target, role).complete();
+      logger.info("Assigned role '{}' to {}", role.getName(), target.getEffectiveName());
+    } catch (final Exception e) {
+      return "[Failed to assign role: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeRemoveRole(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_ROLES);
+    if (err != null) return err;
+
+    final Member target = guild.getMemberById(cmd.get("user_id").getAsString());
+    final Role role = guild.getRoleById(cmd.get("role_id").getAsString());
+    if (target == null) return "[Member not found]";
+    if (role == null) return "[Role not found]";
+    try {
+      guild.removeRoleFromMember(target, role).complete();
+      logger.info("Removed role '{}' from {}", role.getName(), target.getEffectiveName());
+    } catch (final Exception e) {
+      return "[Failed to remove role: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  // ========== MEMBER MANAGEMENT ==========
+
+  private static String executeKickMember(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.KICK_MEMBERS);
+    if (err != null) return err;
+
+    final Member target = guild.getMemberById(cmd.get("user_id").getAsString());
+    if (target == null) return "[Member not found]";
+    try {
+      final String reason = cmd.has("reason") ? cmd.get("reason").getAsString() : null;
+      guild.kick(target).reason(reason).complete();
+      logger.info("Kicked member {}", target.getEffectiveName());
+    } catch (final Exception e) {
+      return "[Failed to kick member: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeBanMember(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.BAN_MEMBERS);
+    if (err != null) return err;
+
+    final String userId = cmd.get("user_id").getAsString();
+    try {
+      final int deleteDays = cmd.has("delete_days") ? cmd.get("delete_days").getAsInt() : 0;
+      final String reason = cmd.has("reason") ? cmd.get("reason").getAsString() : null;
+      guild.ban(UserSnowflake.fromId(userId), deleteDays, TimeUnit.DAYS).reason(reason).complete();
+      logger.info("Banned user {}", userId);
+    } catch (final Exception e) {
+      return "[Failed to ban member: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeUnbanMember(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.BAN_MEMBERS);
+    if (err != null) return err;
+
+    final String userId = cmd.get("user_id").getAsString();
+    try {
+      guild.unban(UserSnowflake.fromId(userId)).complete();
+      logger.info("Unbanned user {}", userId);
+    } catch (final Exception e) {
+      return "[Failed to unban: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeTimeoutMember(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MODERATE_MEMBERS);
+    if (err != null) return err;
+
+    final Member target = guild.getMemberById(cmd.get("user_id").getAsString());
+    if (target == null) return "[Member not found]";
+    try {
+      final long minutes = cmd.get("duration_minutes").getAsLong();
+      target.timeoutFor(Duration.ofMinutes(minutes))
+          .reason(cmd.has("reason") ? cmd.get("reason").getAsString() : null)
+          .complete();
+      logger.info("Timed out {} for {} minutes", target.getEffectiveName(), minutes);
+    } catch (final Exception e) {
+      return "[Failed to timeout member: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeRemoveTimeout(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MODERATE_MEMBERS);
+    if (err != null) return err;
+
+    final Member target = guild.getMemberById(cmd.get("user_id").getAsString());
+    if (target == null) return "[Member not found]";
+    try {
+      target.removeTimeout().complete();
+      logger.info("Removed timeout from {}", target.getEffectiveName());
+    } catch (final Exception e) {
+      return "[Failed to remove timeout: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeSetNickname(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.NICKNAME_MANAGE);
+    if (err != null) return err;
+
+    final Member target = guild.getMemberById(cmd.get("user_id").getAsString());
+    if (target == null) return "[Member not found]";
+    try {
+      final String nickname = cmd.get("nickname").isJsonNull() ? null : cmd.get("nickname").getAsString();
+      target.modifyNickname(nickname).complete();
+      logger.info("Set nickname for {} to '{}'", target.getUser().getName(), nickname);
+    } catch (final Exception e) {
+      return "[Failed to set nickname: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeMoveToVoice(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.VOICE_MOVE_OTHERS);
+    if (err != null) return err;
+
+    final Member target = guild.getMemberById(cmd.get("user_id").getAsString());
+    final VoiceChannel vc = guild.getVoiceChannelById(cmd.get("channel_id").getAsString());
+    if (target == null) return "[Member not found]";
+    if (vc == null) return "[Voice channel not found]";
+    if (target.getVoiceState() == null || !target.getVoiceState().inAudioChannel())
+      return "[Member is not in a voice channel]";
+    try {
+      guild.moveVoiceMember(target, vc).complete();
+      logger.info("Moved {} to voice channel '{}'", target.getEffectiveName(), vc.getName());
+    } catch (final Exception e) {
+      return "[Failed to move member: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeDisconnectVoice(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.VOICE_MOVE_OTHERS);
+    if (err != null) return err;
+
+    final Member target = guild.getMemberById(cmd.get("user_id").getAsString());
+    if (target == null) return "[Member not found]";
+    if (target.getVoiceState() == null || !target.getVoiceState().inAudioChannel())
+      return "[Member is not in a voice channel]";
+    try {
+      guild.kickVoiceMember(target).complete();
+      logger.info("Disconnected {} from voice", target.getEffectiveName());
+    } catch (final Exception e) {
+      return "[Failed to disconnect: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeServerMute(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.VOICE_MUTE_OTHERS);
+    if (err != null) return err;
+
+    final Member target = guild.getMemberById(cmd.get("user_id").getAsString());
+    if (target == null) return "[Member not found]";
+    final boolean muted = cmd.get("muted").getAsBoolean();
+    try {
+      target.mute(muted).complete();
+      logger.info("{} {}", muted ? "Muted" : "Unmuted", target.getEffectiveName());
+    } catch (final Exception e) {
+      return "[Failed to mute/unmute: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeServerDeafen(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.VOICE_DEAF_OTHERS);
+    if (err != null) return err;
+
+    final Member target = guild.getMemberById(cmd.get("user_id").getAsString());
+    if (target == null) return "[Member not found]";
+    final boolean deafened = cmd.get("deafened").getAsBoolean();
+    try {
+      target.deafen(deafened).complete();
+      logger.info("{} {}", deafened ? "Deafened" : "Undeafened", target.getEffectiveName());
+    } catch (final Exception e) {
+      return "[Failed to deafen/undeafen: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  // ========== SERVER SETTINGS ==========
+
+  private static String executeRenameServer(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_SERVER);
+    if (err != null) return err;
+
+    final String newName = cmd.get("name").getAsString();
+    try {
+      guild.getManager().setName(newName).complete();
+      logger.info("Renamed server to '{}'", newName);
+    } catch (final Exception e) {
+      return "[Failed to rename server: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeSetServerIcon(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_SERVER);
+    if (err != null) return err;
+
+    final String url = cmd.get("url").getAsString();
+    try {
+      final Icon icon = Icon.from(new java.net.URL(url).openStream());
+      guild.getManager().setIcon(icon).complete();
+      logger.info("Updated server icon from {}", url);
+    } catch (final Exception e) {
+      return "[Failed to set server icon: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeSetServerBanner(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_SERVER);
+    if (err != null) return err;
+
+    final String url = cmd.get("url").getAsString();
+    try {
+      final Icon banner = Icon.from(new java.net.URL(url).openStream());
+      guild.getManager().setBanner(banner).complete();
+      logger.info("Updated server banner from {}", url);
+    } catch (final Exception e) {
+      return "[Failed to set server banner: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeSetServerDescription(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_SERVER);
+    if (err != null) return err;
+
+    try {
+      guild.getManager().setDescription(cmd.get("description").getAsString()).complete();
+      logger.info("Updated server description");
+    } catch (final Exception e) {
+      return "[Failed to set description: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeSetVerificationLevel(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_SERVER);
+    if (err != null) return err;
+
+    final String level = cmd.get("level").getAsString().toUpperCase();
+    try {
+      guild.getManager().setVerificationLevel(Guild.VerificationLevel.valueOf(level)).complete();
+      logger.info("Set verification level to {}", level);
+    } catch (final Exception e) {
+      return "[Failed to set verification level: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeSetDefaultNotifications(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_SERVER);
+    if (err != null) return err;
+
+    final String level = cmd.get("level").getAsString().toLowerCase();
+    try {
+      final Guild.NotificationLevel notifLevel = "all".equals(level)
+          ? Guild.NotificationLevel.ALL_MESSAGES
+          : Guild.NotificationLevel.MENTIONS_ONLY;
+      guild.getManager().setDefaultNotificationLevel(notifLevel).complete();
+      logger.info("Set default notification level to {}", notifLevel);
+    } catch (final Exception e) {
+      return "[Failed to set notification level: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeSetAfkChannel(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_SERVER);
+    if (err != null) return err;
+
+    final VoiceChannel vc = guild.getVoiceChannelById(cmd.get("channel_id").getAsString());
+    if (vc == null) return "[Voice channel not found]";
+    try {
+      var manager = guild.getManager().setAfkChannel(vc);
+      if (cmd.has("timeout_seconds")) {
+        final Guild.Timeout timeout = Guild.Timeout.fromKey(cmd.get("timeout_seconds").getAsInt());
+        if (timeout != null) manager = manager.setAfkTimeout(timeout);
+      }
+      manager.complete();
+      logger.info("Set AFK channel to '{}'", vc.getName());
+    } catch (final Exception e) {
+      return "[Failed to set AFK channel: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeSetSystemChannel(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_SERVER);
+    if (err != null) return err;
+
+    final TextChannel channel = guild.getTextChannelById(cmd.get("channel_id").getAsString());
+    if (channel == null) return "[Text channel not found]";
+    try {
+      guild.getManager().setSystemChannel(channel).complete();
+      logger.info("Set system channel to #{}", channel.getName());
+    } catch (final Exception e) {
+      return "[Failed to set system channel: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  // ========== SCHEDULED EVENTS ==========
+
+  private static String executeCreateEvent(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_EVENTS);
+    if (err != null) return err;
+
+    final String name = cmd.get("name").getAsString();
+    try {
+      final OffsetDateTime startTime = OffsetDateTime.parse(cmd.get("start_time").getAsString());
+
+      if (cmd.has("channel_id")) {
+        final VoiceChannel vc = guild.getVoiceChannelById(cmd.get("channel_id").getAsString());
+        if (vc == null) return "[Voice channel not found]";
+        var action = guild.createScheduledEvent(name, vc, startTime);
+        if (cmd.has("description")) action.setDescription(cmd.get("description").getAsString());
+        if (cmd.has("end_time")) action.setEndTime(OffsetDateTime.parse(cmd.get("end_time").getAsString()));
+        action.complete();
+      } else if (cmd.has("location")) {
+        final OffsetDateTime endTime = cmd.has("end_time")
+            ? OffsetDateTime.parse(cmd.get("end_time").getAsString())
+            : startTime.plusHours(2);
+        var action = guild.createScheduledEvent(name, cmd.get("location").getAsString(), startTime, endTime);
+        if (cmd.has("description")) action.setDescription(cmd.get("description").getAsString());
+        action.complete();
+      } else {
+        return "[Either channel_id or location is required for events]";
+      }
+      logger.info("Created scheduled event '{}'", name);
+    } catch (final DateTimeParseException e) {
+      return "[Invalid time format — use ISO 8601, e.g. 2026-04-20T19:00:00-04:00]";
+    } catch (final Exception e) {
+      return "[Failed to create event: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeCancelEvent(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_EVENTS);
+    if (err != null) return err;
+
+    final String eventId = cmd.get("event_id").getAsString();
+    final ScheduledEvent event = guild.getScheduledEventById(eventId);
+    if (event == null) return "[Event not found]";
+    try {
+      event.delete().complete();
+      logger.info("Cancelled event '{}'", event.getName());
+    } catch (final Exception e) {
+      return "[Failed to cancel event: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  // ========== AUDIT LOG & INVITES ==========
+
+  private static String executeQueryAuditLog(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.VIEW_AUDIT_LOGS);
+    if (err != null) return err;
+
+    final int limit = cmd.has("limit") ? cmd.get("limit").getAsInt() : 10;
+    try {
+      var query = guild.retrieveAuditLogs().limit(Math.min(limit, 25));
+      if (cmd.has("action_type")) {
+        try {
+          query = query.type(ActionType.valueOf(cmd.get("action_type").getAsString().toUpperCase()));
+        } catch (final IllegalArgumentException ignored) {}
+      }
+      final List<AuditLogEntry> entries = query.complete();
+      if (entries.isEmpty()) return "\n*No audit log entries found.*\n";
+
+      final StringBuilder sb = new StringBuilder("\n**Audit Log:**\n");
+      for (final AuditLogEntry entry : entries) {
+        sb.append("- **").append(entry.getType().name()).append("**");
+        if (entry.getUser() != null) {
+          sb.append(" by ").append(entry.getUser().getName());
+        }
+        if (entry.getReason() != null) {
+          sb.append(" — reason: ").append(entry.getReason());
+        }
+        sb.append(" (").append(entry.getTimeCreated().toLocalDateTime()).append(")\n");
+      }
+      return sb.toString();
+    } catch (final Exception e) {
+      return "[Failed to query audit log: " + e.getMessage() + "]";
+    }
+  }
+
+  private static String executeCreateInvite(final JDA jda, final JsonObject cmd,
+      final Member requester) {
+    final String denied = requirePermission(requester, Permission.CREATE_INSTANT_INVITE);
+    if (denied != null) return denied;
+
+    final String channelId = cmd.get("channel_id").getAsString();
     final TextChannel channel = jda.getTextChannelById(channelId);
-    if (channel == null) {
-      return;
+    if (channel == null) return "[Channel not found]";
+    try {
+      var action = channel.createInvite();
+      if (cmd.has("max_age")) action = action.setMaxAge(cmd.get("max_age").getAsInt());
+      if (cmd.has("max_uses")) action = action.setMaxUses(cmd.get("max_uses").getAsInt());
+      final Invite invite = action.complete();
+      return "\n**Invite created:** " + invite.getUrl() + "\n";
+    } catch (final Exception e) {
+      return "[Failed to create invite: " + e.getMessage() + "]";
     }
-
-    final String messageId = cmd.get("message_id").getAsString();
-    logger.info("Unpinning message {} in channel {}", messageId, channelId);
-    channel.retrieveMessageById(messageId).complete().unpin().complete();
   }
+
+  private static String executeListInvites(final Guild guild, final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_SERVER);
+    if (err != null) return err;
+
+    try {
+      final List<Invite> invites = guild.retrieveInvites().complete();
+      if (invites.isEmpty()) return "\n*No active invites.*\n";
+
+      final StringBuilder sb = new StringBuilder("\n**Active Invites:**\n");
+      for (final Invite inv : invites) {
+        sb.append("- ").append(inv.getUrl());
+        if (inv.getInviter() != null) sb.append(" (by ").append(inv.getInviter().getName()).append(")");
+        sb.append(" — uses: ").append(inv.getUses());
+        if (inv.getMaxUses() > 0) sb.append("/").append(inv.getMaxUses());
+        sb.append("\n");
+      }
+      return sb.toString();
+    } catch (final Exception e) {
+      return "[Failed to list invites: " + e.getMessage() + "]";
+    }
+  }
+
+  private static String executeDeleteInvite(final JDA jda, final JsonObject cmd,
+      final Member requester) {
+    final String denied = requirePermission(requester, Permission.MANAGE_SERVER);
+    if (denied != null) return denied;
+
+    final String code = cmd.get("invite_code").getAsString();
+    try {
+      Invite.resolve(jda, code).complete().delete().complete();
+      logger.info("Deleted invite {}", code);
+    } catch (final Exception e) {
+      return "[Failed to delete invite: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  // ========== EXISTING UTILITY METHODS ==========
 
   private static String executeSendCard(final JsonObject cmd) {
     try {
@@ -273,22 +1367,14 @@ public final class DiscordCommandExecutor {
       String ext = "jpg";
       final String contentType = conn.getContentType();
       if (contentType != null) {
-        if (contentType.contains("png")) {
-          ext = "png";
-        } else if (contentType.contains("gif")) {
-          ext = "gif";
-        } else if (contentType.contains("webp")) {
-          ext = "webp";
-        }
+        if (contentType.contains("png")) ext = "png";
+        else if (contentType.contains("gif")) ext = "gif";
+        else if (contentType.contains("webp")) ext = "webp";
       } else {
         final String path = imageUrl.getPath().toLowerCase();
-        if (path.endsWith(".png")) {
-          ext = "png";
-        } else if (path.endsWith(".gif")) {
-          ext = "gif";
-        } else if (path.endsWith(".webp")) {
-          ext = "webp";
-        }
+        if (path.endsWith(".png")) ext = "png";
+        else if (path.endsWith(".gif")) ext = "gif";
+        else if (path.endsWith(".webp")) ext = "webp";
       }
 
       final File tmpFile = File.createTempFile("fanart_", "." + ext);
@@ -308,18 +1394,14 @@ public final class DiscordCommandExecutor {
 
   private static MessageEmbed buildEmbed(final JsonObject cmd) {
     final EmbedBuilder eb = new EmbedBuilder();
-
-    if (cmd.has("title")) {
-      eb.setTitle(cmd.get("title").getAsString());
-    }
-    if (cmd.has("description")) {
-      eb.setDescription(cmd.get("description").getAsString());
-    }
+    if (cmd.has("title")) eb.setTitle(cmd.get("title").getAsString());
+    if (cmd.has("description")) eb.setDescription(cmd.get("description").getAsString());
     if (cmd.has("color")) {
       eb.setColor(Color.decode(cmd.get("color").getAsString()));
     } else {
-      eb.setColor(Color.decode("#5865F2"));    }
-  if (cmd.has("fields")) {
+      eb.setColor(Color.decode("#5865F2"));
+    }
+    if (cmd.has("fields")) {
       final JsonArray fields = cmd.getAsJsonArray("fields");
       for (final JsonElement field : fields) {
         final JsonObject f = field.getAsJsonObject();
@@ -329,25 +1411,13 @@ public final class DiscordCommandExecutor {
         eb.addField(name, value, inline);
       }
     }
-
     return eb.build();
   }
 
   public record Result(String text, List<MessageEmbed> embeds, List<String> imagePaths, List<String> gifUrls) {
-    public boolean hasEmbeds() {
-      return embeds != null && !embeds.isEmpty();
-    }
-
-    public boolean hasText() {
-      return text != null && !text.isEmpty();
-    }
-
-    public boolean hasImages() {
-      return imagePaths != null && !imagePaths.isEmpty();
-    }
-
-    public boolean hasGifs() {
-      return gifUrls != null && !gifUrls.isEmpty();
-    }
+    public boolean hasEmbeds() { return embeds != null && !embeds.isEmpty(); }
+    public boolean hasText() { return text != null && !text.isEmpty(); }
+    public boolean hasImages() { return imagePaths != null && !imagePaths.isEmpty(); }
+    public boolean hasGifs() { return gifUrls != null && !gifUrls.isEmpty(); }
   }
 }

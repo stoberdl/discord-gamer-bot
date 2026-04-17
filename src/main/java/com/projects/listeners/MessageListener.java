@@ -5,6 +5,7 @@ import com.projects.ai.ClaudeCliRunner;
 import com.projects.ai.ConversationLogger;
 import com.projects.ai.DiscordCommandExecutor;
 import com.projects.ai.JailbreakFilter;
+import com.projects.ai.ServerContextBuilder;
 import com.projects.ai.Steganography;
 import com.projects.botconfig.AiConfig;
 import com.projects.cluck.CluckCluckBoomEmbedBuilder;
@@ -698,10 +699,20 @@ public final class MessageListener extends ListenerAdapter {
               ? opusNote
               : conversationContext + "\n\n" + opusNote;
         }
+        // Inject server context so Claude knows channel/role/member IDs
+        if (event.isFromGuild() && event.getMember() != null) {
+          final String serverContext = ServerContextBuilder.build(
+              event.getGuild(), event.getMember());
+          conversationContext = (conversationContext == null || conversationContext.isEmpty())
+              ? serverContext
+              : conversationContext + "\n\n" + serverContext;
+        }
+
         final String response = ClaudeCliRunner.runWithTracking(prompt, finalModel, allowedTools, conversationContext, userId);
 
         final var result = DiscordCommandExecutor.parseAndExecute(
-            response, event.getJDA(), event.getChannel().getId());
+            response, event.getJDA(), event.getChannel().getId(),
+            event.getMember(), event.getMessageId());
 
         if (result.hasText()) {
           ConversationLogger.logResponse(result.text());
