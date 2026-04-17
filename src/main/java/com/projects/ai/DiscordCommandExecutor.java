@@ -542,7 +542,7 @@ public final class DiscordCommandExecutor {
   private static Category getOrCreateArchiveCategory(final Guild guild) {
     // Look for existing Archive category (case-insensitive)
     for (final Category cat : guild.getCategories()) {
-      if (ARCHIVE_CATEGORY_NAME.equalsIgnoreCase(cat.getName())) {
+      if (cat.getName().toLowerCase().contains("archive")) {
         return cat;
       }
     }
