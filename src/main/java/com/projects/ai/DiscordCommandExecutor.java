@@ -537,6 +537,19 @@ public final class DiscordCommandExecutor {
     return null;
   }
 
+  private static final String ARCHIVE_CATEGORY_NAME = "Archive";
+
+  private static Category getOrCreateArchiveCategory(final Guild guild) {
+    // Look for existing Archive category (case-insensitive)
+    for (final Category cat : guild.getCategories()) {
+      if (ARCHIVE_CATEGORY_NAME.equalsIgnoreCase(cat.getName())) {
+        return cat;
+      }
+    }
+    // Create it if not found
+    return guild.createCategory(ARCHIVE_CATEGORY_NAME).complete();
+  }
+
   private static String executeDeleteChannel(final Guild guild, final JDA jda,
       final JsonObject cmd, final Member requester) {
     String err = requireGuild(guild);
@@ -548,10 +561,17 @@ public final class DiscordCommandExecutor {
     final GuildChannel channel = guild.getGuildChannelById(chId);
     if (channel == null) return "[Channel not found]";
     try {
-      channel.delete().complete();
-      logger.info("Deleted channel '{}'", channel.getName());
+      final Category archive = getOrCreateArchiveCategory(guild);
+      if (channel instanceof TextChannel tc) {
+        tc.getManager().setParent(archive).complete();
+      } else if (channel instanceof VoiceChannel vc) {
+        vc.getManager().setParent(archive).complete();
+      } else {
+        return "[Channel type not supported for archiving]";
+      }
+      logger.info("Archived channel '{}' to category '{}'", channel.getName(), archive.getName());
     } catch (final Exception e) {
-      return "[Failed to delete channel: " + e.getMessage() + "]";
+      return "[Failed to archive channel: " + e.getMessage() + "]";
     }
     return null;
   }

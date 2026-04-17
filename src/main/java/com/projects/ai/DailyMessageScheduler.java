@@ -24,7 +24,7 @@ public final class DailyMessageScheduler {
 
   private static final Logger logger = LoggerFactory.getLogger(DailyMessageScheduler.class);
   private static final ZoneId EST = ZoneId.of("America/New_York");
-  private static final String CHANNEL_ID = "1094773741977600063";
+  private static final String CHANNEL_ID = "1494487557734400069";
   private static final ScheduledExecutorService scheduler =
       Executors.newSingleThreadScheduledExecutor(r -> {
         final Thread t = new Thread(r, "daily-message");
