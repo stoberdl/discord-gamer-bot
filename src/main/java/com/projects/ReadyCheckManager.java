@@ -70,6 +70,10 @@ public final class ReadyCheckManager {
         ReadyCheckScheduler.getScheduler().schedule(() -> {
             scheduleSpecialModeActivation();
         }, 30, TimeUnit.SECONDS);
+        ReadyCheckScheduler.getScheduler().schedule(() -> {
+            final JDA jda = getJDA();
+            if (jda != null) ReadyCheckScheduler.scheduleKarriganBirthday(jda);
+        }, 60, TimeUnit.SECONDS);
     }
 
     private ReadyCheckManager() {}

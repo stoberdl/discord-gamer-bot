@@ -4,6 +4,8 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -166,6 +168,18 @@ public final class ClaudeCliRunner {
       return "Failed to run Claude: " + e.getMessage();
     }
   }
+
+  private static boolean isSunday() {
+    return LocalDate.now().getDayOfWeek() == DayOfWeek.SUNDAY;
+  }
+
+  private static final String SUNDAY_ADDENDUM =
+      "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]";
 
   private static String getDevNull() {
     return System.getProperty("os.name").toLowerCase().contains("win") ? "NUL" : "/dev/null";
@@ -403,7 +417,7 @@ public final class ClaudeCliRunner {
     cmd.add("--model");
     cmd.add(model);
     cmd.add("--system-prompt");
-    cmd.add(SYSTEM_PROMPT);
+    cmd.add(isSunday() ? SYSTEM_PROMPT + SUNDAY_ADDENDUM : SYSTEM_PROMPT);
     if (allowedTools != null) {
       cmd.add("--allowedTools");
       cmd.add(allowedTools);

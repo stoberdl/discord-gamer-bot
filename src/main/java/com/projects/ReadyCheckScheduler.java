@@ -90,6 +90,52 @@ public final class ReadyCheckScheduler {
     return targetTime.format(TIME_FORMATTER);
   }
 
+  private static final String KARRIGAN_CHANNEL_ID = "1094773741977600004";
+  private static final ZoneId EST = ZoneId.of("America/New_York");
+
+  public static void scheduleKarriganBirthday(final JDA jda) {
+    final LocalDateTime now = LocalDateTime.now(EST);
+
+    final LocalDateTime shoutoutTime = LocalDateTime.of(2026, 4, 25, 10, 0);
+    final LocalDateTime triviaTime = LocalDateTime.of(2026, 4, 25, 12, 17);
+
+    if (now.isBefore(shoutoutTime)) {
+      final long shoutoutDelay = Duration.between(now, shoutoutTime).toMinutes() + 1;
+      scheduler.schedule(() -> sendKarriganBirthday(jda), shoutoutDelay, TimeUnit.MINUTES);
+      logger.info("Karrigan birthday shoutout scheduled in {} minutes", shoutoutDelay);
+    }
+
+    if (now.isBefore(triviaTime)) {
+      final long triviaDelay = Duration.between(now, triviaTime).toMinutes() + 1;
+      scheduler.schedule(() -> sendKarriganTrivia(jda), triviaDelay, TimeUnit.MINUTES);
+      logger.info("Karrigan trivia scheduled in {} minutes", triviaDelay);
+    }
+  }
+
+  private static void sendKarriganBirthday(final JDA jda) {
+    final net.dv8tion.jda.api.entities.channel.concrete.TextChannel channel =
+        jda.getTextChannelById(KARRIGAN_CHANNEL_ID);
+    if (channel == null) return;
+    channel.sendMessage(
+        "🎂 big up **Finn 'karrigan' Andersen** — di man turn 39 today (April 25)! "
+        + "one of di greatest IGL CS has ever seen. 39 and still fragging, nuff respect. 🫡"
+    ).queue();
+  }
+
+  private static void sendKarriganTrivia(final JDA jda) {
+    final net.dv8tion.jda.api.entities.channel.concrete.TextChannel channel =
+        jda.getTextChannelById(KARRIGAN_CHANNEL_ID);
+    if (channel == null) return;
+    channel.sendMessage(
+        "🧠 **karrigan trivia fi di birthday man:**\n"
+        + "— born April 25, 1987 in Randers, Denmark\n"
+        + "[text kept private]"
+        + "[text kept private]"
+        + "[text kept private]"
+        + "[text kept private]"
+    ).queue();
+  }
+
   public static void startPeriodicUpdater() {
     scheduler.scheduleWithFixedDelay(() -> {
       try {
