@@ -588,7 +588,7 @@ public final class MessageListener extends ListenerAdapter {
     }
 
     if (!fullMessage.isEmpty() || imageAttachment != null) {
-      handleAiChat(event, fullMessage, imageAttachment);
+      handleAiChat(event, fullMessage, imageAttachment, referencedMessage);
       return;
     }
 
@@ -608,7 +608,7 @@ public final class MessageListener extends ListenerAdapter {
   }
 
   private void handleAiChat(final MessageReceivedEvent event, final String mentionText,
-      final Message.Attachment imageAttachment) {
+      final Message.Attachment imageAttachment, final Message referencedMessage) {
     final String userId = event.getAuthor().getId();
 
     String model = "sonnet";
@@ -668,27 +668,43 @@ public final class MessageListener extends ListenerAdapter {
         }
       });
 
+      final boolean isSummarizeWithReply = wantsChatHistory(finalMessage) && referencedMessage != null;
+      final boolean isSummarizeNoReply = wantsChatHistory(finalMessage) && referencedMessage == null;
+
       File tempImageFile = null;
+      final List<File> historyImageFiles = new ArrayList<>();
       try {
+        // Download image attachment if present (from current or replied-to message)
         if (imageAttachment != null) {
           tempImageFile = downloadAttachment(imageAttachment);
         }
 
+        if (isSummarizeNoReply && imageAttachment == null) {
+          historyImageFiles.addAll(collectImagesFromHistory(event));
+        }
+
+        // Build prompt: append image path(s) so Claude CLI loads them as vision input
         final String prompt;
-        if (tempImageFile != null) {
-          if (finalMessage.isEmpty()) {
-            prompt = tempImageFile.getAbsolutePath();
-          } else {
-            prompt = finalMessage + "\n" + tempImageFile.getAbsolutePath();
+        final boolean hasAnyImage = tempImageFile != null || !historyImageFiles.isEmpty();
+        if (hasAnyImage) {
+          final StringBuilder sb = new StringBuilder(finalMessage.isEmpty() ? "" : finalMessage);
+          if (tempImageFile != null) {
+            if (sb.length() > 0) sb.append("\n");
+            sb.append(tempImageFile.getAbsolutePath());
           }
+          for (final File img : historyImageFiles) {
+            if (sb.length() > 0) sb.append("\n");
+            sb.append(img.getAbsolutePath());
+          }
+          prompt = sb.toString();
         } else {
           prompt = finalMessage;
         }
 
         final String allowedTools = AiConfig.getAllowedToolsFlag(userId);
-        String conversationContext = wantsChatHistory(finalMessage)
-            ? buildFullChannelContext(event)
-            : buildConversationContext(event);
+        String conversationContext = isSummarizeWithReply
+            ? buildConversationContext(event)
+            : (isSummarizeNoReply ? buildFullChannelContext(event) : buildConversationContext(event));
         final String masterLog = loadMasterLog();
         if (masterLog != null) {
           conversationContext = masterLog + (conversationContext != null ? "\n\n" + conversationContext : "");
@@ -744,8 +760,35 @@ public final class MessageListener extends ListenerAdapter {
         if (tempImageFile != null && tempImageFile.exists()) {
           tempImageFile.delete();
         }
+        for (final File img : historyImageFiles) {
+          if (img != null && img.exists()) {
+            img.delete();
+          }
+        }
       }
     });
+  }
+
+  
+  private List<File> collectImagesFromHistory(final MessageReceivedEvent event) {
+    final List<File> result = new ArrayList<>();
+    try {
+      final List<Message> history = event.getChannel().getHistory().retrievePast(30).complete();
+      if (history == null) return result;
+      for (final Message msg : history) {
+        if (result.size() >= 3) break;
+        final Message.Attachment img = msg.getAttachments().stream()
+            .filter(MessageListener::isImageAttachment)
+            .findFirst().orElse(null);
+        if (img != null) {
+          final File tmp = downloadAttachment(img);
+          if (tmp != null) result.add(tmp);
+        }
+      }
+    } catch (final Exception e) {
+      logger.debug("collectImagesFromHistory failed: {}", e.getMessage());
+    }
+    return result;
   }
 
   /** Returns true if the attachment is a supported image type. */
