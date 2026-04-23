@@ -168,6 +168,7 @@ public final class Bot {
             Commands.slash("loldle-leaderboard", "View the Loldle leaderboard"),
             Commands.slash("rg", "Get a random daily game to play"),
             Commands.slash("apex", "Show player1's current Apex Legends rank + recent matches"),
+            Commands.slash("mixmixswirl", "Toggle continuous channel shuffle — runs every 15s until you run it again"),
             Commands.slash("usage", "Show Claude AI usage stats")
                 .addOptions(new OptionData(OptionType.STRING, "report", "Report type (default: today)", false)
                     .addChoices(
