@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -130,6 +131,7 @@ public final class DiscordCommandExecutor {
           case "set_slowmode" -> resultText = executeSetSlowmode(jda, channelId, cmd, requestingUser);
           case "set_age_restricted" -> resultText = executeSetAgeRestricted(jda, channelId, cmd, requestingUser);
           case "move_channel" -> resultText = executeMoveChannel(guild, jda, cmd, requestingUser);
+          case "shuffle_channels" -> resultText = executeShuffleChannels(guild, requestingUser);
           case "set_channel_permissions" -> resultText = executeSetChannelPermissions(guild, jda, cmd, requestingUser);
 
           // === ROLE MANAGEMENT ===
@@ -653,6 +655,32 @@ public final class DiscordCommandExecutor {
       logger.info("Moved channel '{}' to category '{}'", channel.getName(), category.getName());
     } catch (final Exception e) {
       return "[Failed to move channel: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
+  private static String executeShuffleChannels(final Guild guild, final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_CHANNEL);
+    if (err != null) return err;
+
+    try {
+      final List<TextChannel> channels = new ArrayList<>(guild.getTextChannels());
+      if (channels.isEmpty()) return "[No text channels to shuffle]";
+      Collections.shuffle(channels);
+      // Build an index map from the shuffled order
+      final java.util.Map<String, Integer> indexMap = new java.util.HashMap<>();
+      for (int i = 0; i < channels.size(); i++) {
+        indexMap.put(channels.get(i).getId(), i);
+      }
+      guild.modifyTextChannelPositions()
+          .sortOrder(java.util.Comparator.comparingInt(ch -> indexMap.getOrDefault(ch.getId(), Integer.MAX_VALUE)))
+          .complete();
+      logger.info("Shuffled {} text channels", channels.size());
+    } catch (final Exception e) {
+      logger.error("Failed to shuffle channels", e);
+      return "[Failed to shuffle channels: " + e.getMessage() + "]";
     }
     return null;
   }

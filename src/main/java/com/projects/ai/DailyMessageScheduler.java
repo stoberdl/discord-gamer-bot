@@ -34,6 +34,17 @@ public final class DailyMessageScheduler {
 
   private static final String[] CONTENT_TYPES = {"joke", "quote", "joke", "daily roast", "joke", "trivia", "quote", "riddle"};
 
+  private static final String[] JOKE_STYLES = {
+    "a dark humour joke",
+    "a self-aware absurdist joke",
+    "[text kept private]",
+    "[text kept private]",
+    "[text kept private]",
+    "a dry, deadpan one-liner",
+    "[text kept private]",
+    "[text kept private]"
+  };
+
   private static final String[][] CS_QUOTES = {
     {"[text kept private]", "karrigan"},
     {"[text kept private]", "karrigan"},
@@ -83,6 +94,24 @@ public final class DailyMessageScheduler {
     {"[text kept private]", "GeT_RiGhT"},
     {"[text kept private]", "coldzera"},
     {"[text kept private]", "olofmeister"},
+  };
+
+  private static final String[][] FAKER_QUOTES = {
+    {"[text kept private]", "Faker"},
+    {"[text kept private]", "Faker"},
+    {"[text kept private]", "Faker"},
+    {"[text kept private]", "Faker"},
+    {"[text kept private]", "Faker"},
+    {"[text kept private]", "Faker"},
+    {"[text kept private]", "Faker"},
+    {"[text kept private]", "Faker"},
+    {"[text kept private]", "Faker"},
+    {"[text kept private]", "Faker"},
+    {"[text kept private]", "Faker"},
+    {"[text kept private]", "Faker"},
+    {"[text kept private]", "Faker"},
+    {"[text kept private]", "Faker"},
+    {"[text kept private]", "Faker"},
   };
 
   private DailyMessageScheduler() {}
@@ -242,15 +271,23 @@ public final class DailyMessageScheduler {
 
   private static String buildPrompt(final String contentType) {
     return switch (contentType) {
-      case "joke" -> "[text kept private]"
-          + "[text kept private]"
-          + "[text kept private]";
+      case "joke" -> {
+        final String jokeStyle = JOKE_STYLES[LocalDate.now(EST).getDayOfYear() % JOKE_STYLES.length];
+        yield "[text kept private]" + jokeStyle + ". "
+            + "[text kept private]"
+            + "[text kept private]"
+            + "[text kept private]";
+      }
       case "riddle" -> "[text kept private]"
           + "[text kept private]";
       case "quote" -> {
-        final String[] csQuote = CS_QUOTES[new Random().nextInt(CS_QUOTES.length)];
-        yield "Here is a CS pro quote: \"" + csQuote[0] + "\" — " + csQuote[1] + "\n"
-            + "[text kept private]" + csQuote[1] + "' attribution, "
+        final Random rng = new Random();
+        final boolean useFaker = rng.nextBoolean();
+        final String[][] pool = useFaker ? FAKER_QUOTES : CS_QUOTES;
+        final String[] picked = pool[rng.nextInt(pool.length)];
+        final String label = useFaker ? "LoL pro (Faker) quote" : "CS pro quote";
+        yield "Here is a " + label + ": \"" + picked[0] + "\" — " + picked[1] + "\n"
+            + "[text kept private]" + picked[1] + "' attribution, "
             + "[text kept private]";
       }
       case "daily roast" -> "[text kept private]"
