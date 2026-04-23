@@ -9,6 +9,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel;
@@ -37,15 +38,21 @@ public class MixMixSwirlManager {
     private MixMixSwirlManager() {}
 
     
+    public static void autoStart(JDA jda) {
+        for (Guild guild : jda.getGuilds()) {
+            if (!isRunning(guild.getIdLong())) {
+                start(guild);
+            }
+        }
+    }
+
+    
     public static boolean toggle(Guild guild) {
         long guildId = guild.getIdLong();
-        if (isRunning(guildId)) {
-            stop(guildId);
-            return false;
-        } else {
+        if (!isRunning(guildId)) {
             start(guild);
-            return true;
         }
+        return true;
     }
 
     public static boolean isRunning(long guildId) {

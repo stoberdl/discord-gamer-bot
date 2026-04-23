@@ -1,5 +1,6 @@
 package com.projects;
 
+import com.projects.ai.AdvertisementScheduler;
 import com.projects.ai.ChannelRenameQueue;
 import com.projects.ai.DailyMessageScheduler;
 import com.projects.ai.NightlyCompactionScheduler;
@@ -67,6 +68,8 @@ public final class Bot {
       DailyMessageScheduler.start(jda);
       ApexTracker.start(jda);
       VoiceLandmineScheduler.start(jda);
+      AdvertisementScheduler.start(jda);
+      MixMixSwirlManager.autoStart(jda);
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
       Thread.currentThread().interrupt();

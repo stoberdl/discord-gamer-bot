@@ -328,14 +328,8 @@ public class CommandListener extends ListenerAdapter {
       event.reply("[text kept private]").setEphemeral(true).queue();
       return;
     }
-    boolean nowActive = MixMixSwirlManager.toggle(event.getGuild());
-    if (nowActive) {
-      event.reply(
-          "[text kept private]"
-      ).queue();
-    } else {
-      event.reply("[text kept private]").queue();
-    }
+    MixMixSwirlManager.toggle(event.getGuild());
+    event.reply("[text kept private]").queue();
   }
 
   private void handleReadyCommand(final SlashCommandInteractionEvent event) {
