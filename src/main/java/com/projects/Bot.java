@@ -172,6 +172,8 @@ public final class Bot {
             Commands.slash("rg", "Get a random daily game to play"),
             Commands.slash("apex", "Show player1's current Apex Legends rank + recent matches"),
             Commands.slash("mixmixswirl", "Toggle continuous channel shuffle — runs every 15s until you run it again"),
+            Commands.slash("addword", "Add a word to R's substitution list (replaces 'flair' in responses)")
+                .addOption(OptionType.STRING, "word", "Word to add (max 15 chars)", true),
             Commands.slash("usage", "Show Claude AI usage stats")
                 .addOptions(new OptionData(OptionType.STRING, "report", "Report type (default: today)", false)
                     .addChoices(

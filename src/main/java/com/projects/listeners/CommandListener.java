@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.projects.MixMixSwirlManager;
 import com.projects.ReadyCheckManager;
+import com.projects.ai.FlairWordList;
 import com.projects.ai.GameOfTheDayProvider;
 import com.projects.ai.UserTokenStore;
 import com.projects.apex.ApexTracker;
@@ -68,6 +69,7 @@ public class CommandListener extends ListenerAdapter {
       case "usage" -> handleUsage(event);
       case "rg" -> handleRandomGame(event);
       case "mixmixswirl" -> handleMixMixSwirl(event);
+      case "addword" -> handleAddWord(event);
       default -> {}
     }
   }
@@ -560,6 +562,26 @@ public class CommandListener extends ListenerAdapter {
     public List<Member> getAllMembers() {
       return new ArrayList<>(allMembers);
     }
+  }
+
+  // ── /addword command ─────────────────────────────────────────────
+
+  private void handleAddWord(final SlashCommandInteractionEvent event) {
+    final String word = event.getOption("word").getAsString().trim();
+    if (word.length() > 15) {
+      event.reply("Too long, flair — max 15 characters.").setEphemeral(true).queue();
+      return;
+    }
+    if (word.isEmpty()) {
+      event.reply("Empty word? Nuh ramp wid mi.").setEphemeral(true).queue();
+      return;
+    }
+    final boolean added = FlairWordList.addWord(word);
+    if (!added) {
+      event.reply("**" + word + "** already in di list (or list full).").setEphemeral(true).queue();
+      return;
+    }
+    event.reply("Added **" + word + "** to di list. " + FlairWordList.size() + " word(s) total.").queue();
   }
 
   private void handleSavedReadyCheck(

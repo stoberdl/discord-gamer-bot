@@ -185,7 +185,8 @@ public final class DiscordCommandExecutor {
     }
 
     cleanedText.append(rawResponse, lastEnd, rawResponse.length());
-    return new Result(cleanedText.toString().trim(), embeds, imagePaths, gifUrls);
+    final String finalText = FlairWordList.applySubstitution(cleanedText.toString().trim());
+    return new Result(finalText, embeds, imagePaths, gifUrls);
   }
 
   // ========== PERMISSION HELPER ==========
