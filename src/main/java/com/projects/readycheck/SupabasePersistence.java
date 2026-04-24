@@ -6,6 +6,7 @@ import com.projects.ReadyCheckManager;
 import com.projects.readycheck.exceptions.DatabasePersistenceException;
 import java.io.IOException;
 import java.lang.reflect.Type;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -146,6 +147,70 @@ public class SupabasePersistence {
     } catch (Exception e) {
       logger.error("Failed to load active ready checks: {}", e.getMessage(), e);
       return List.of();
+    }
+  }
+
+  // ========== FLAIR WORD LIST PERSISTENCE ==========
+
+  public static List<String> loadFlairWords() {
+    try {
+      Request request =
+          new Request.Builder()
+              .url(SUPABASE_URL + "/rest/v1/flair_words?select=word&order=word.asc")
+              .header(API_KEY_HEADER, SUPABASE_KEY)
+              .header(AUTHORIZATION_HEADER, BEARER_PREFIX + SUPABASE_KEY)
+              .build();
+      try (Response response = client.newCall(request).execute()) {
+        String responseBody = response.body().string();
+        Type listType = new TypeToken<List<Map<String, Object>>>() {}.getType();
+        List<Map<String, Object>> rows = gson.fromJson(responseBody, listType);
+        if (rows == null) return List.of();
+        List<String> result = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+          Object w = row.get("word");
+          if (w instanceof String s) result.add(s);
+        }
+        return result;
+      }
+    } catch (Exception e) {
+      logger.error("Failed to load flair words: {}", e.getMessage(), e);
+      return List.of();
+    }
+  }
+
+  public static void saveFlairWord(String word) {
+    try {
+      Map<String, Object> data = new HashMap<>();
+      data.put("word", word);
+      RequestBody body = RequestBody.create(gson.toJson(data), JSON);
+      Request request =
+          new Request.Builder()
+              .url(SUPABASE_URL + "/rest/v1/flair_words")
+              .header(API_KEY_HEADER, SUPABASE_KEY)
+              .header(AUTHORIZATION_HEADER, BEARER_PREFIX + SUPABASE_KEY)
+              .header("Prefer", "resolution=ignore-duplicates")
+              .post(body)
+              .build();
+      client.newCall(request).execute().close();
+      logger.info("Saved flair word: {}", word);
+    } catch (Exception e) {
+      logger.error("Failed to save flair word '{}': {}", word, e.getMessage(), e);
+    }
+  }
+
+  public static void deleteFlairWord(String word) {
+    try {
+      Request request =
+          new Request.Builder()
+              .url(SUPABASE_URL + "/rest/v1/flair_words?word=eq." + word)
+              .header(API_KEY_HEADER, SUPABASE_KEY)
+              .header(AUTHORIZATION_HEADER, BEARER_PREFIX + SUPABASE_KEY)
+              .delete()
+              .build();
+      client.newCall(request).execute().close();
+      logger.info("Deleted flair word: {}", word);
+    } catch (Exception e) {
+      logger.error("Failed to delete flair word '{}': {}", word, e.getMessage(), e);
     }
   }
 

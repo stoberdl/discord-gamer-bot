@@ -2,6 +2,7 @@ package com.projects;
 
 import com.projects.ai.AdvertisementScheduler;
 import com.projects.ai.ChannelRenameQueue;
+import com.projects.ai.FlairWordList;
 import com.projects.ai.DailyMessageScheduler;
 import com.projects.ai.NightlyCompactionScheduler;
 import com.projects.apex.ApexTracker;
@@ -60,6 +61,7 @@ public final class Bot {
 
       ReadyCheckManager.setJDA(jda);
       ChannelRenameQueue.getInstance().init(jda);
+      FlairWordList.loadFromDatabase();
       registerSlashCommands();
       initializeBotAvatar();
       reportBuildFailure();

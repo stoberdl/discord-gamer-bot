@@ -173,6 +173,11 @@ public final class DiscordCommandExecutor {
           case "list_invites" -> resultText = executeListInvites(guild, requestingUser);
           case "delete_invite" -> resultText = executeDeleteInvite(jda, cmd, requestingUser);
 
+          // === FLAIR WORD LIST ===
+          case "flair_add_word" -> resultText = executeFlairAddWord(cmd);
+          case "flair_remove_word" -> resultText = executeFlairRemoveWord(cmd);
+          case "flair_list_words" -> resultText = executeFlairListWords();
+
           default -> logger.warn("Unknown command action: {}", action);
         }
 
@@ -1347,6 +1352,33 @@ public final class DiscordCommandExecutor {
       return "[Failed to delete invite: " + e.getMessage() + "]";
     }
     return null;
+  }
+
+  // ========== FLAIR WORD LIST ==========
+
+  private static String executeFlairAddWord(final JsonObject cmd) {
+    if (!cmd.has("word")) return "[flair_add_word requires 'word' field]";
+    final String word = cmd.get("word").getAsString().trim();
+    if (word.isEmpty()) return "[word cannot be empty]";
+    final boolean added = FlairWordList.addWord(word);
+    return added
+        ? "[flair word added: '" + word + "' — " + FlairWordList.size() + " total]"
+        : "['" + word + "' already in list or list is full (" + FlairWordList.size() + "/100)]";
+  }
+
+  private static String executeFlairRemoveWord(final JsonObject cmd) {
+    if (!cmd.has("word")) return "[flair_remove_word requires 'word' field]";
+    final String word = cmd.get("word").getAsString().trim();
+    final boolean removed = FlairWordList.removeWord(word);
+    return removed
+        ? "[flair word removed: '" + word + "' — " + FlairWordList.size() + " remaining]"
+        : "['" + word + "' not found in flair word list]";
+  }
+
+  private static String executeFlairListWords() {
+    final java.util.List<String> ws = FlairWordList.getWords();
+    if (ws.isEmpty()) return "[flair word list is empty]";
+    return "[flair words (" + ws.size() + "): " + String.join(", ", ws) + "]";
   }
 
   // ========== EXISTING UTILITY METHODS ==========
