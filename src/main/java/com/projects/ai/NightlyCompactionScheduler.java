@@ -127,7 +127,7 @@ public final class NightlyCompactionScheduler {
 
     final String prompt = """
 [text kept private]
-""".formatted(date);
+""".formatted(date, date);
 
     try {
       final String result = ClaudeCliRunner.runWaiting(prompt, "sonnet", TOOLS, null, 300);
