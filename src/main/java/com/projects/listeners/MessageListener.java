@@ -616,6 +616,9 @@ public final class MessageListener extends ListenerAdapter {
     if (mentionText.startsWith("o ") || mentionText.equals("o")) {
       model = "opus";
       message = mentionText.substring(1).trim();
+    } else if (mentionText.startsWith("u ") || mentionText.equals("u")) {
+      model = "sonnet-ultrathink";
+      message = mentionText.substring(1).trim();
     }
 
     // Require either text or an image
@@ -714,6 +717,12 @@ public final class MessageListener extends ListenerAdapter {
           conversationContext = (conversationContext == null || conversationContext.isEmpty())
               ? opusNote
               : conversationContext + "\n\n" + opusNote;
+        }
+        if (finalModel.endsWith("-ultrathink")) {
+          final String ultrathinkNote = "[text kept private]";
+          conversationContext = (conversationContext == null || conversationContext.isEmpty())
+              ? ultrathinkNote
+              : conversationContext + "\n\n" + ultrathinkNote;
         }
         // Inject server context so Claude knows channel/role/member IDs
         if (event.isFromGuild() && event.getMember() != null) {

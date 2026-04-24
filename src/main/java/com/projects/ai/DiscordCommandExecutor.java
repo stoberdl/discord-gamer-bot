@@ -173,6 +173,9 @@ public final class DiscordCommandExecutor {
           case "list_invites" -> resultText = executeListInvites(guild, requestingUser);
           case "delete_invite" -> resultText = executeDeleteInvite(jda, cmd, requestingUser);
 
+          // === REMINDERS ===
+          case "set_reminder" -> resultText = executeSetReminder(cmd, channelId);
+
           // === FLAIR WORD LIST ===
           case "flair_add_word" -> resultText = executeFlairAddWord(cmd);
           case "flair_remove_word" -> resultText = executeFlairRemoveWord(cmd);
@@ -1379,6 +1382,29 @@ public final class DiscordCommandExecutor {
     final java.util.List<String> ws = FlairWordList.getWords();
     if (ws.isEmpty()) return "[flair word list is empty]";
     return "[flair words (" + ws.size() + "): " + String.join(", ", ws) + "]";
+  }
+
+  // ========== REMINDERS ==========
+
+  private static String executeSetReminder(final JsonObject cmd, final String channelId) {
+    try {
+      final String userId = cmd.has("user_id") ? cmd.get("user_id").getAsString() : null;
+      final String targetChannelId = cmd.has("channel_id")
+          ? cmd.get("channel_id").getAsString() : channelId;
+      final String message = cmd.has("message") ? cmd.get("message").getAsString() : null;
+      final String triggerTimeStr = cmd.has("trigger_time")
+          ? cmd.get("trigger_time").getAsString() : null;
+
+      if (userId == null || message == null || triggerTimeStr == null) {
+        return "[set_reminder: missing required fields: user_id, message, trigger_time]";
+      }
+
+      final java.time.OffsetDateTime triggerTime = java.time.OffsetDateTime.parse(triggerTimeStr);
+      return ReminderScheduler.schedule(userId, targetChannelId, message, triggerTime);
+    } catch (final Exception e) {
+      logger.error("Failed to set reminder", e);
+      return "[set_reminder failed: " + e.getMessage() + "]";
+    }
   }
 
   // ========== EXISTING UTILITY METHODS ==========

@@ -314,6 +314,8 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]"
       + "- delete_invite: {invite_code}\n\n"
+      + "REMINDERS:\n"
+      + "[text kept private]"
       + "FLAIR WORD LIST:\n"
       + "You manage a persistent word list. Any occurrence of 'flair' in your responses is replaced with a random word from this list.\n"
       + "[text kept private]"
@@ -420,8 +422,16 @@ public final class ClaudeCliRunner {
     cmd.add("claude");
     cmd.add("--print");
     cmd.add("--dangerously-skip-permissions");
+
+    final boolean ultrathink = model.endsWith("-ultrathink");
+    final String actualModel = ultrathink
+        ? model.substring(0, model.length() - "-ultrathink".length()) : model;
+
     cmd.add("--model");
-    cmd.add(model);
+    cmd.add(actualModel);
+    if (ultrathink) {
+      cmd.add("--ultrathink");
+    }
     cmd.add("--system-prompt");
     cmd.add(isSunday() ? SYSTEM_PROMPT + SUNDAY_ADDENDUM : SYSTEM_PROMPT);
     if (allowedTools != null) {
