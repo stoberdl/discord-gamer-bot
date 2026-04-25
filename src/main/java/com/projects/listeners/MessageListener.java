@@ -762,7 +762,13 @@ public final class MessageListener extends ListenerAdapter {
           event.getChannel().sendMessageEmbeds(result.embeds()).queue();
         }
         if (result.hasText()) {
-          sendChunked(event, result.text());
+          String textToSend = result.text();
+          if ("opus".equals(finalModel) && !textToSend.contains("• Opus")) {
+            textToSend = textToSend + "\n-# • Opus";
+          } else if (finalModel.endsWith("-ultrathink") && !textToSend.contains("• ultrathink")) {
+            textToSend = textToSend + "\n-# 🧠 ultrathink";
+          }
+          sendChunked(event, textToSend);
         }
       } finally {
         typingStop.set(true);
