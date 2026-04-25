@@ -67,7 +67,7 @@ public final class Bot {
       initializeBotAvatar();
       reportBuildFailure();
       reportTestFailure();
-      NightlyCompactionScheduler.start();
+      NightlyCompactionScheduler.start(jda);
       DailyMessageScheduler.start(jda);
       ApexTracker.start(jda);
       VoiceLandmineScheduler.start(jda);

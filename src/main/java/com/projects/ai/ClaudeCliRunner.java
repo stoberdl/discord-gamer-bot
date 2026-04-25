@@ -443,8 +443,13 @@ public final class ClaudeCliRunner {
     cmd.add("--dangerously-skip-permissions");
 
     final boolean ultrathink = model.endsWith("-ultrathink");
-    final String actualModel = ultrathink
+    final String baseModel = ultrathink
         ? model.substring(0, model.length() - "-ultrathink".length()) : model;
+    // Resolve short aliases to explicit model names
+    final String actualModel = switch (baseModel) {
+      case "opus" -> "claude-opus-4-6";
+      default -> baseModel;
+    };
 
     cmd.add("--model");
     cmd.add(actualModel);
