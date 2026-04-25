@@ -1,11 +1,15 @@
 package com.projects.ai;
 
 import java.io.File;
+import java.io.FileWriter;
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,6 +18,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -32,13 +38,35 @@ public final class NightlyCompactionScheduler {
   private static final Pattern LAST_COMPACTED_PATTERN =
       Pattern.compile("Last compacted: (\\d{4}-\\d{2}-\\d{2})");
   private static final String TOOLS = "Read,Write,Edit,Glob,Grep";
+  
+  private static final String STATUS_CHANNEL_ID = "1424909087539200010";
+  private static final String DEBUG_LOG = "[text kept private]";
+  private static final DateTimeFormatter DEBUG_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+  
+  private static final String COMPACTION_SYSTEM_PROMPT =
+      "You are a file processing assistant. You have access to Read, Write, Edit, Glob, and Grep tools. "
+      + "[text kept private]"
+      + "make the changes, and confirm when done. Do not roleplay or chat. Just execute the task.";
+
+  private static void debugLog(final String msg) {
+    try (PrintWriter pw = new PrintWriter(new FileWriter(DEBUG_LOG, true))) {
+      pw.println("[" + LocalDateTime.now(EST).format(DEBUG_FMT) + "] [COMPACTION] " + msg);
+    } catch (final IOException ignored) {}
+  }
+
+  private static JDA jda;
 
   private NightlyCompactionScheduler() {}
 
-  public static void start() {
+  public static void start(final JDA jdaInstance) {
+    jda = jdaInstance;
     final long delaySeconds = secondsUntilNextRun();
     logger.info("Nightly compaction scheduled in {} seconds (~{} hours)",
         delaySeconds, delaySeconds / 3600);
+    final String eta = (delaySeconds / 3600) + "h " + ((delaySeconds % 3600) / 60) + "m";
+    debugLog("Scheduler started — next run in " + eta);
+    sendStatus("[text kept private]" + eta + "`");
 
     scheduler.scheduleAtFixedRate(
         () -> Thread.startVirtualThread(NightlyCompactionScheduler::runCompactionForToday),
@@ -60,35 +88,39 @@ public final class NightlyCompactionScheduler {
     }
 
     final LocalDate lastCompacted = readLastCompactedDate();
+    final LocalDate today = LocalDate.now(EST);
+    final LocalDate yesterday = today.minusDays(1);
+
     if (lastCompacted == null) {
       logger.info("[text kept private]");
+      sendStatus("[text kept private]");
       return;
     }
 
-    final LocalDate yesterday = LocalDate.now(EST).minusDays(1);
-    if (!lastCompacted.isBefore(yesterday)) {
-      logger.info("Compaction up to date (last: {})", lastCompacted);
-      return;
-    }
-
+    // Find all days with log files that haven't been compacted yet (up to yesterday)
     final List<LocalDate> missed = new ArrayList<>();
-    LocalDate date = lastCompacted.plusDays(1);
-    while (!date.isAfter(yesterday)) {
-      final File logFile = new File("/app/project/logs/conversations/" + date + ".md");
-      if (logFile.exists()) {
-        missed.add(date);
+    if (lastCompacted.isBefore(yesterday)) {
+      LocalDate date = lastCompacted.plusDays(1);
+      while (!date.isAfter(yesterday)) {
+        final File logFile = new File("/app/project/logs/conversations/" + date + ".md");
+        if (logFile.exists()) {
+          missed.add(date);
+        }
+        date = date.plusDays(1);
       }
-      date = date.plusDays(1);
     }
 
     if (missed.isEmpty()) {
-      logger.info("[text kept private]");
-      return;
-    }
-
-    logger.info("Catch-up: compacting {} missed day(s): {}", missed.size(), missed);
-    for (final LocalDate missedDate : missed) {
-      runCompactionFor(missedDate.toString());
+      logger.info("Compaction catch-up: nothing missed (last compacted: {})", lastCompacted);
+      debugLog("Catch-up: nothing missed. Last compacted=" + lastCompacted + " yesterday=" + yesterday);
+      sendStatus("[text kept private]" + lastCompacted + "`, nothing missed");
+    } else {
+      logger.info("Catch-up: compacting {} missed day(s): {}", missed.size(), missed);
+      debugLog("Catch-up: found " + missed.size() + " missed day(s): " + missed);
+      sendStatus(":arrows_counterclockwise: Catch-up: found `" + missed.size() + "` uncompacted day(s): " + missed);
+      for (final LocalDate missedDate : missed) {
+        runCompactionFor(missedDate.toString());
+      }
     }
   }
 
@@ -124,21 +156,52 @@ public final class NightlyCompactionScheduler {
 
   private static void runCompactionFor(final String date) {
     logger.info("Running compaction for {}", date);
+    debugLog("Compaction starting for " + date);
+    sendStatus(":brain: Compaction started for `" + date + "`...");
+
+    // Check if log file exists before running
+    final File logFile = new File("/app/project/logs/conversations/" + date + ".md");
+    if (!logFile.exists()) {
+      logger.warn("[text kept private]", date);
+      debugLog("No conversation log found for " + date + " — skipping");
+      sendStatus("[text kept private]" + date + "` — skipping");
+      return;
+    }
 
     final String prompt = """
 [text kept private]
-""".formatted(date, date);
+""".formatted(date, date, date);
 
     try {
-      final String result = ClaudeCliRunner.runWaiting(prompt, "sonnet", TOOLS, null, 300);
-      if (result == null || result.startsWith("Another AI request") || result.startsWith("Request timed out")
-          || result.startsWith("Claude returned an error") || result.startsWith("Failed to run Claude")) {
-        logger.warn("Compaction failed for {}: {}", date, result);
+      debugLog("Calling ClaudeCliRunner.runWaiting for " + date + "...");
+      final String result = ClaudeCliRunner.runWaiting(prompt, "sonnet", TOOLS, null, 300, COMPACTION_SYSTEM_PROMPT);
+      if (result == null) {
+        debugLog("Compaction FAILED for " + date + ": result was null (semaphore timeout?)");
+        sendStatus(":x: Compaction FAILED for `" + date + "`: timed out waiting for Claude lock");
+      } else if (result.startsWith("Request timed out") || result.startsWith("Failed to run Claude")) {
+        debugLog("Compaction FAILED for " + date + ": " + result.substring(0, Math.min(result.length(), 200)));
+        sendStatus(":x: Compaction FAILED for `" + date + "`: `" + result.substring(0, Math.min(result.length(), 200)) + "`");
       } else {
+        debugLog("Compaction complete for " + date + " — result length=" + result.length());
         logger.info("Compaction complete for {}", date);
+        sendStatus(":white_check_mark: Compaction complete for `" + date + "`");
       }
     } catch (final Exception e) {
       logger.error("Compaction failed for {}: {}", date, e.getMessage());
+      debugLog("Compaction exception for " + date + ": " + e.getMessage());
+      sendStatus(":x: Compaction exception for `" + date + "`: `" + e.getMessage() + "`");
+    }
+  }
+
+  private static void sendStatus(final String message) {
+    if (jda == null) return;
+    try {
+      final TextChannel channel = jda.getTextChannelById(STATUS_CHANNEL_ID);
+      if (channel != null) {
+        channel.sendMessage(message).queue(null, err -> logger.warn("Failed to send compaction status: {}", err.getMessage()));
+      }
+    } catch (final Exception e) {
+      logger.warn("sendStatus failed: {}", e.getMessage());
     }
   }
 }

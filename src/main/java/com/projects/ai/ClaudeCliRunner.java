@@ -55,6 +55,15 @@ public final class ClaudeCliRunner {
    */
   public static String runWaiting(final String message, final String model, final String allowedTools,
       final String conversationContext, final int waitSeconds) {
+    return runWaiting(message, model, allowedTools, conversationContext, waitSeconds, null);
+  }
+
+  /**
+   * Like runWaiting(), but allows a custom system prompt override.
+   * Pass null for systemPromptOverride to use the default R system prompt.
+   */
+  public static String runWaiting(final String message, final String model, final String allowedTools,
+      final String conversationContext, final int waitSeconds, final String systemPromptOverride) {
     try {
       if (!SYSTEM_LOCK.tryAcquire(waitSeconds, TimeUnit.SECONDS)) {
         logger.warn("runWaiting: timed out waiting {}s for semaphore", waitSeconds);
@@ -65,7 +74,7 @@ public final class ClaudeCliRunner {
       return null;
     }
     try {
-      return execute(message, model, allowedTools, conversationContext);
+      return execute(message, model, allowedTools, conversationContext, systemPromptOverride);
     } finally {
       SYSTEM_LOCK.release();
     }
@@ -99,7 +108,12 @@ public final class ClaudeCliRunner {
 
   private static String execute(final String message, final String model, final String allowedTools,
       final String conversationContext) {
-    final List<String> command = buildCommand(message, model, allowedTools, conversationContext);
+    return execute(message, model, allowedTools, conversationContext, null);
+  }
+
+  private static String execute(final String message, final String model, final String allowedTools,
+      final String conversationContext, final String systemPromptOverride) {
+    final List<String> command = buildCommand(message, model, allowedTools, conversationContext, systemPromptOverride);
     logger.info("Running claude CLI: model={}, tools={}", model, allowedTools);
 
     try {
@@ -418,6 +432,11 @@ public final class ClaudeCliRunner {
 
   private static List<String> buildCommand(final String message, final String model,
       final String allowedTools, final String conversationContext) {
+    return buildCommand(message, model, allowedTools, conversationContext, null);
+  }
+
+  private static List<String> buildCommand(final String message, final String model,
+      final String allowedTools, final String conversationContext, final String systemPromptOverride) {
     final List<String> cmd = new ArrayList<>();
     cmd.add("claude");
     cmd.add("--print");
@@ -432,8 +451,11 @@ public final class ClaudeCliRunner {
     if (ultrathink) {
       cmd.add("--ultrathink");
     }
+    final String sysPrompt = systemPromptOverride != null
+        ? systemPromptOverride
+        : (isSunday() ? SYSTEM_PROMPT + SUNDAY_ADDENDUM : SYSTEM_PROMPT);
     cmd.add("--system-prompt");
-    cmd.add(isSunday() ? SYSTEM_PROMPT + SUNDAY_ADDENDUM : SYSTEM_PROMPT);
+    cmd.add(sysPrompt);
     if (allowedTools != null) {
       cmd.add("--allowedTools");
       cmd.add(allowedTools);
