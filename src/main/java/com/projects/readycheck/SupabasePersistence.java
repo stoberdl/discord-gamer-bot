@@ -17,7 +17,11 @@ import org.slf4j.LoggerFactory;
 
 public class SupabasePersistence {
   private static final Logger logger = LoggerFactory.getLogger(SupabasePersistence.class);
-  private static final OkHttpClient client = new OkHttpClient();
+  private static final OkHttpClient client = new OkHttpClient.Builder()
+      .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+      .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+      .writeTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+      .build();
   private static final Gson gson = new Gson();
   private static final String SUPABASE_URL = System.getenv("SUPABASE_URL");
   private static final String SUPABASE_KEY = System.getenv("SUPABASE_KEY");

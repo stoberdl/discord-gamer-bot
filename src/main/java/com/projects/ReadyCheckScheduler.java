@@ -177,13 +177,10 @@ public final class ReadyCheckScheduler {
         continue;
       }
 
-      final boolean botsRemoved = removeBotsFromReadyCheck(readyCheck, jda);
+      removeBotsFromReadyCheck(readyCheck, jda);
       final boolean embedNeedsUpdate = checkAndReadyUsersInVoice(readyCheck, jda);
-      final boolean hasScheduledUsers = !readyCheck.getScheduledUsers().isEmpty();
 
-      if (hasScheduledUsers || embedNeedsUpdate || botsRemoved) {
-        ReadyCheckManager.updateReadyCheckEmbed(readyCheck.getId(), jda);
-      }
+      ReadyCheckManager.updateReadyCheckEmbed(readyCheck.getId(), jda);
 
       if (embedNeedsUpdate && ReadyCheckManager.checkIfAllReady(readyCheck.getId())) {
         ReadyCheckManager.notifyAllReady(readyCheck.getId(), jda);

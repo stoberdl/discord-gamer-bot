@@ -402,7 +402,8 @@ public final class ReadyCheckManager {
 
         ReadyCheckScheduler.cleanupExpiredScheduledUsers(readyCheck);
         updateMessage(readyCheck, channel, readyCheckId);
-        SupabasePersistence.saveActiveReadyCheck(readyCheck);
+        final ReadyCheck checkToSave = readyCheck;
+        Thread.startVirtualThread(() -> SupabasePersistence.saveActiveReadyCheck(checkToSave));
     }
 
     public static void notifyAllReady(final String readyCheckId, final JDA jda) {
@@ -419,7 +420,8 @@ public final class ReadyCheckManager {
         final String readyUserMentions = createReadyUserMentions(readyCheck, allUsers, guild);
 
         replaceReadyCheckWithSummary(readyCheckId, jda, readyUserNames, readyUserMentions);
-        SupabasePersistence.deleteActiveReadyCheck(readyCheckId);
+        final String idToDelete = readyCheckId;
+        Thread.startVirtualThread(() -> SupabasePersistence.deleteActiveReadyCheck(idToDelete));
         activeReadyChecks.remove(readyCheckId);
     }
 
