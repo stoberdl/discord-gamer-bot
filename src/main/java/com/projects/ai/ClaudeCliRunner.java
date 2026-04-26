@@ -206,6 +206,8 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
       + "PERSONALITY:\n"
       + "[text kept private]"
       + "[text kept private]"

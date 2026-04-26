@@ -49,10 +49,13 @@ public class MixMixSwirlManager {
     
     public static boolean toggle(Guild guild) {
         long guildId = guild.getIdLong();
-        if (!isRunning(guildId)) {
+        if (isRunning(guildId)) {
+            stop(guildId);
+            return false;
+        } else {
             start(guild);
+            return true;
         }
-        return true;
     }
 
     public static boolean isRunning(long guildId) {

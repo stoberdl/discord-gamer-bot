@@ -11,14 +11,6 @@ import com.projects.ai.UserTokenStore;
 import com.projects.apex.ApexTracker;
 import com.projects.apex.ApexTracker.ApexMatch;
 import com.projects.apex.ApexTracker.ApexPlayerData;
-import com.projects.foodle.FoodleEmbedBuilder;
-import com.projects.foodle.FoodleGame;
-import com.projects.foodle.FoodleManager;
-import com.projects.foodle.FoodleStats;
-import com.projects.loldle.LoldleEmbedBuilder;
-import com.projects.loldle.LoldleGame;
-import com.projects.loldle.LoldleManager;
-import com.projects.loldle.LoldleStats;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
@@ -59,13 +51,6 @@ public class CommandListener extends ListenerAdapter {
     switch (event.getName()) {
       case "ready" -> handleReadyCommand(event);
       case "apex" -> handleApex(event);
-      case "foodle" -> handleFoodle(event);
-      case "foodle-stats" -> handleFoodleStats(event);
-      case "foodle-leaderboard" -> handleFoodleLeaderboard(event);
-      case "foodle-giveup" -> handleFoodleGiveUp(event);
-      case "loldle" -> handleLoldle(event);
-      case "loldle-stats" -> handleLoldleStats(event);
-      case "loldle-leaderboard" -> handleLoldleLeaderboard(event);
       case "usage" -> handleUsage(event);
       case "rg" -> handleRandomGame(event);
       case "mixmixswirl" -> handleMixMixSwirl(event);
@@ -112,86 +97,6 @@ public class CommandListener extends ListenerAdapter {
         event.getHook().sendMessage("❌ Couldn't fetch Apex data: `" + e.getMessage() + "`").queue();
       }
     });
-  }
-
-
-  private void handleFoodle(final SlashCommandInteractionEvent event) {
-    final String playerId = event.getUser().getId();
-    final FoodleGame game = FoodleManager.getOrCreateGame(playerId);
-
-    if (game.isFinished()) {
-      event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
-    } else {
-      event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game))
-          .addActionRow(
-              Button.primary("foodle_guess", "📝 Guess"),
-              Button.danger("foodle_giveup", "🏳️ Give Up"))
-          .setEphemeral(true)
-          .queue();
-    }
-  }
-
-  private void handleFoodleStats(final SlashCommandInteractionEvent event) {
-    final String playerId = event.getUser().getId();
-    final String playerName = event.getMember() != null
-        ? event.getMember().getEffectiveName() : event.getUser().getName();
-    final FoodleStats stats = FoodleManager.getStats(playerId);
-    event.replyEmbeds(FoodleEmbedBuilder.buildStats(stats, playerName)).setEphemeral(true).queue();
-  }
-
-  private void handleFoodleLeaderboard(final SlashCommandInteractionEvent event) {
-    final var entries = FoodleManager.getLeaderboard(10);
-    event.replyEmbeds(FoodleEmbedBuilder.buildLeaderboard(entries, userId -> {
-      final Member m = event.getGuild().getMemberById(userId);
-      return m != null ? m.getEffectiveName() : "Unknown";
-    })).setEphemeral(true).queue();
-  }
-
-  private void handleFoodleGiveUp(final SlashCommandInteractionEvent event) {
-    final String playerId = event.getUser().getId();
-    final FoodleGame game = FoodleManager.giveUp(playerId);
-
-    final String playerName = event.getMember() != null
-        ? event.getMember().getEffectiveName() : event.getUser().getName();
-    if (game.getAttemptCount() == 0 && game.isGaveUp()) {
-      event.reply("[text kept private]" + game.getAnswer().toUpperCase() + "**.")
-          .setEphemeral(true).queue();
-      event.getChannel().sendMessage("😂 **" + playerName + "** gave up without even trying! "
-          + "The word was **" + game.getAnswer().toUpperCase() + "**. Big shame pon dem 🪦").queue();
-    } else {
-      event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
-      event.getChannel().sendMessage(FoodleEmbedBuilder.getLossMessage(playerName, game.getAnswer())).queue();
-      event.getChannel().sendMessageEmbeds(
-          FoodleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
-    }
-  }
-
-
-  private void handleLoldle(final SlashCommandInteractionEvent event) {
-    final String playerId = event.getUser().getId();
-    final LoldleGame game = LoldleManager.getOrCreateGame(playerId);
-
-    event.replyEmbeds(LoldleEmbedBuilder.buildBoard(game))
-        .addActionRow(
-            Button.primary("loldle_guess", "\uD83C\uDFAE Guess"),
-            Button.danger("loldle_giveup", "\uD83C\uDFF3\uFE0F Give Up"))
-        .queue(hook -> hook.retrieveOriginal().queue(msg -> game.setBoardMessageId(msg.getId())));
-  }
-
-  private void handleLoldleStats(final SlashCommandInteractionEvent event) {
-    final String playerId = event.getUser().getId();
-    final String playerName = event.getMember() != null
-        ? event.getMember().getEffectiveName() : event.getUser().getName();
-    final LoldleStats stats = LoldleManager.getStats(playerId);
-    event.replyEmbeds(LoldleEmbedBuilder.buildStats(stats, playerName)).queue();
-  }
-
-  private void handleLoldleLeaderboard(final SlashCommandInteractionEvent event) {
-    final var entries = LoldleManager.getLeaderboard(10);
-    event.replyEmbeds(LoldleEmbedBuilder.buildLeaderboard(entries, userId -> {
-      final Member m = event.getGuild().getMemberById(userId);
-      return m != null ? m.getEffectiveName() : "Unknown";
-    })).queue();
   }
 
   private static final String[] ENV_JOKES = {
@@ -330,8 +235,12 @@ public class CommandListener extends ListenerAdapter {
       event.reply("[text kept private]").setEphemeral(true).queue();
       return;
     }
-    MixMixSwirlManager.toggle(event.getGuild());
-    event.reply("[text kept private]").queue();
+    boolean started = MixMixSwirlManager.toggle(event.getGuild());
+    if (started) {
+      event.reply("[text kept private]").queue();
+    } else {
+      event.reply("[text kept private]").queue();
+    }
   }
 
   private void handleReadyCommand(final SlashCommandInteractionEvent event) {

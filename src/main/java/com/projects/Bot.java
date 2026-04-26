@@ -72,7 +72,6 @@ public final class Bot {
       ApexTracker.start(jda);
       VoiceLandmineScheduler.start(jda);
       AdvertisementScheduler.start(jda);
-      MixMixSwirlManager.autoStart(jda);
       ReminderScheduler.start(jda);
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
@@ -166,13 +165,6 @@ public final class Bot {
                     "people",
                     "Whether to @mention people in messages (default: true)",
                     false),
-            Commands.slash("foodle", "Start today's Foodle puzzle"),
-            Commands.slash("foodle-stats", "View your Foodle stats"),
-            Commands.slash("foodle-leaderboard", "View the Foodle leaderboard"),
-            Commands.slash("foodle-giveup", "Give up on today's Foodle"),
-            Commands.slash("loldle", "Start today's Loldle puzzle — guess the champion!"),
-            Commands.slash("loldle-stats", "View your Loldle stats"),
-            Commands.slash("loldle-leaderboard", "View the Loldle leaderboard"),
             Commands.slash("rg", "Get a random daily game to play"),
             Commands.slash("apex", "Show player1's current Apex Legends rank + recent matches"),
             Commands.slash("mixmixswirl", "Toggle continuous channel shuffle — runs every 15s until you run it again"),

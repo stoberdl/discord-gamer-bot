@@ -1,12 +1,6 @@
 package com.projects.listeners;
 
 import com.projects.ReadyCheckManager;
-import com.projects.foodle.FoodleEmbedBuilder;
-import com.projects.foodle.FoodleGame;
-import com.projects.foodle.FoodleManager;
-import com.projects.loldle.LoldleEmbedBuilder;
-import com.projects.loldle.LoldleGame;
-import com.projects.loldle.LoldleManager;
 import java.util.Objects;
 import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
@@ -22,137 +16,8 @@ public final class ModalListener extends ListenerAdapter {
   public void onModalInteraction(final ModalInteractionEvent event) {
     final String modalId = event.getModalId();
 
-    if (modalId.equals("foodle_guess_modal")) {
-      handleFoodleGuessModal(event);
-      return;
-    }
-
-    if (modalId.equals("loldle_guess_modal")) {
-      handleLoldleGuessModal(event);
-      return;
-    }
-
     if (modalId.startsWith(READY_AT_PREFIX)) {
       handleReadyAtModal(event, modalId);
-    }
-  }
-
-  private void handleFoodleGuessModal(final ModalInteractionEvent event) {
-    final String playerId = event.getUser().getId();
-    final String word = Objects.requireNonNull(event.getValue("word")).getAsString().trim().toLowerCase();
-
-    final FoodleManager.GuessResult result = FoodleManager.submitGuess(playerId, word);
-
-    switch (result.getStatus()) {
-      case WRONG_LENGTH -> {
-        event.reply("⚠️ Word must be 5 letters, bredrin.").setEphemeral(true).queue();
-        return;
-      }
-      case INVALID_WORD -> {
-        event.reply("⚠️ \"" + word + "\" nuh inna di word list.").setEphemeral(true).queue();
-        return;
-      }
-      case DUPLICATE_GUESS -> {
-        event.reply("⚠️ Yuh already guess dat one.").setEphemeral(true).queue();
-        return;
-      }
-      case ALREADY_FINISHED -> {
-        event.reply("[text kept private]").setEphemeral(true).queue();
-        return;
-      }
-      default -> {}
-    }
-
-    final FoodleGame game = result.getGame();
-
-    if (game.isFinished()) {
-      event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game)).setEphemeral(true).queue();
-
-      final String playerName = event.getMember() != null
-          ? event.getMember().getEffectiveName() : event.getUser().getName();
-      final String hypeMsg = game.isWon()
-          ? FoodleEmbedBuilder.getWinHypeMessage(game.getAttemptCount(), playerName)
-          : FoodleEmbedBuilder.getLossMessage(playerName, game.getAnswer());
-      event.getChannel().sendMessage(hypeMsg).queue();
-      event.getChannel().sendMessageEmbeds(
-          FoodleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
-    } else {
-      event.replyEmbeds(FoodleEmbedBuilder.buildBoard(game))
-          .addActionRow(
-              Button.primary("foodle_guess", "📝 Guess"),
-              Button.danger("foodle_giveup", "🏳️ Give Up"))
-          .setEphemeral(true)
-          .queue();
-    }
-  }
-
-  private void handleLoldleGuessModal(final ModalInteractionEvent event) {
-    final String playerId = event.getUser().getId();
-    final String input = Objects.requireNonNull(event.getValue("champion")).getAsString().trim();
-
-    final LoldleManager.GuessStatus result = LoldleManager.submitGuess(playerId, input);
-
-    switch (result.status()) {
-      case INVALID_CHAMPION -> {
-        event.reply("\u26A0\uFE0F \"" + input + "[text kept private]")
-            .setEphemeral(true).queue();
-        return;
-      }
-      case DUPLICATE_GUESS -> {
-        event.reply("[text kept private]").setEphemeral(true).queue();
-        return;
-      }
-      case ALREADY_FINISHED -> {
-        event.reply("[text kept private]")
-            .setEphemeral(true).queue();
-        return;
-      }
-      default -> {}
-    }
-
-    final LoldleGame game = result.game();
-    final String playerName = event.getMember() != null
-        ? event.getMember().getEffectiveName() : event.getUser().getName();
-    final String boardMsgId = game.getBoardMessageId();
-
-    event.deferReply(true).queue(hook -> hook.deleteOriginal().queue(null, err -> {}));
-
-    if (boardMsgId != null) {
-      if (game.isFinished()) {
-        event.getChannel().editMessageEmbedsById(boardMsgId, LoldleEmbedBuilder.buildBoard(game))
-            .setComponents(java.util.Collections.emptyList())
-            .queue();
-        final String msg = game.isWon()
-            ? LoldleEmbedBuilder.getWinHypeMessage(game.getAttemptCount(), playerName)
-            : LoldleEmbedBuilder.getLossMessage(playerName, game.getAnswer().name());
-        event.getChannel().sendMessage(msg).queue();
-        event.getChannel().sendMessageEmbeds(
-            LoldleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
-      } else {
-        event.getChannel().editMessageEmbedsById(boardMsgId, LoldleEmbedBuilder.buildBoard(game))
-            .setActionRow(
-                net.dv8tion.jda.api.interactions.components.buttons.Button.primary("loldle_guess", "\uD83C\uDFAE Guess"),
-                net.dv8tion.jda.api.interactions.components.buttons.Button.danger("loldle_giveup", "\uD83C\uDFF3\uFE0F Give Up"))
-            .queue();
-      }
-    } else {
-      if (game.isFinished()) {
-        event.getChannel().sendMessageEmbeds(LoldleEmbedBuilder.buildBoard(game))
-            .setComponents(java.util.Collections.emptyList())
-            .queue();
-        final String msg = game.isWon()
-            ? LoldleEmbedBuilder.getWinHypeMessage(game.getAttemptCount(), playerName)
-            : LoldleEmbedBuilder.getLossMessage(playerName, game.getAnswer().name());
-        event.getChannel().sendMessage(msg).queue();
-        event.getChannel().sendMessageEmbeds(
-            LoldleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
-      } else {
-        event.getChannel().sendMessageEmbeds(LoldleEmbedBuilder.buildBoard(game))
-            .setActionRow(
-                net.dv8tion.jda.api.interactions.components.buttons.Button.primary("loldle_guess", "\uD83C\uDFAE Guess"),
-                net.dv8tion.jda.api.interactions.components.buttons.Button.danger("loldle_giveup", "\uD83C\uDFF3\uFE0F Give Up"))
-            .queue(msg -> game.setBoardMessageId(msg.getId()));
-      }
     }
   }
 

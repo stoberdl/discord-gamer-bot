@@ -5,10 +5,6 @@ import com.google.gson.JsonParser;
 import com.projects.apex.ApexTracker;
 import com.projects.apex.ApexTracker.ApexMatch;
 import com.projects.apex.ApexTracker.ApexPlayerData;
-import com.projects.foodle.FoodleEmbedBuilder;
-import com.projects.foodle.FoodleManager;
-import com.projects.loldle.LoldleEmbedBuilder;
-import com.projects.loldle.LoldleManager;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.util.List;
@@ -54,10 +50,6 @@ public final class BotSlashExecutor {
           case "rg" -> executeRandomGame(channel);
           case "apex" -> executeApex(channel);
           case "usage" -> executeUsage(channel, jda, options);
-          case "foodle-leaderboard" -> executeFoodleLeaderboard(channel);
-          case "loldle-leaderboard" -> executeLoldleLeaderboard(channel);
-          case "foodle-stats" -> executeFoodleStats(channel, options);
-          case "loldle-stats" -> executeLoldleStats(channel, options);
           default -> channel.sendMessage("❌ Unknown command: `/" + command + "`").queue();
         }
       } catch (final Exception e) {
@@ -206,45 +198,4 @@ public final class BotSlashExecutor {
     }
   }
 
-  private static void executeFoodleLeaderboard(final TextChannel channel) {
-    final var entries = FoodleManager.getLeaderboard(10);
-    final var guild = channel.getGuild();
-    channel.sendMessageEmbeds(FoodleEmbedBuilder.buildLeaderboard(entries, userId -> {
-      final Member m = guild.getMemberById(userId);
-      return m != null ? m.getEffectiveName() : "Unknown";
-    })).queue();
-  }
-
-  private static void executeLoldleLeaderboard(final TextChannel channel) {
-    final var entries = LoldleManager.getLeaderboard(10);
-    final var guild = channel.getGuild();
-    channel.sendMessageEmbeds(LoldleEmbedBuilder.buildLeaderboard(entries, userId -> {
-      final Member m = guild.getMemberById(userId);
-      return m != null ? m.getEffectiveName() : "Unknown";
-    })).queue();
-  }
-
-  private static void executeFoodleStats(final TextChannel channel, final JsonObject options) {
-    final String userId = options.has("user") ? options.get("user").getAsString() : null;
-    if (userId == null) {
-      channel.sendMessage("[text kept private]").queue();
-      return;
-    }
-    final var stats = FoodleManager.getStats(userId);
-    final Member m = channel.getGuild().getMemberById(userId);
-    final String name = m != null ? m.getEffectiveName() : "Unknown";
-    channel.sendMessageEmbeds(FoodleEmbedBuilder.buildStats(stats, name)).queue();
-  }
-
-  private static void executeLoldleStats(final TextChannel channel, final JsonObject options) {
-    final String userId = options.has("user") ? options.get("user").getAsString() : null;
-    if (userId == null) {
-      channel.sendMessage("[text kept private]").queue();
-      return;
-    }
-    final var stats = LoldleManager.getStats(userId);
-    final Member m = channel.getGuild().getMemberById(userId);
-    final String name = m != null ? m.getEffectiveName() : "Unknown";
-    channel.sendMessageEmbeds(LoldleEmbedBuilder.buildStats(stats, name)).queue();
-  }
 }

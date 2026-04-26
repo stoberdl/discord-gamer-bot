@@ -4,12 +4,6 @@ import com.projects.ReadyCheckManager;
 import com.projects.cluck.CluckCluckBoomEmbedBuilder;
 import com.projects.cluck.CluckCluckBoomGame;
 import com.projects.cluck.CluckCluckBoomManager;
-import com.projects.foodle.FoodleEmbedBuilder;
-import com.projects.foodle.FoodleGame;
-import com.projects.foodle.FoodleManager;
-import com.projects.loldle.LoldleEmbedBuilder;
-import com.projects.loldle.LoldleGame;
-import com.projects.loldle.LoldleManager;
 import java.util.Random;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -30,10 +24,6 @@ public final class ButtonListener extends ListenerAdapter {
   private static final String PASS_PREFIX = "pass_";
   private static final String SAVE_READY_PREFIX = "save_ready_";
   private static final String CLUCK_PREFIX = "cluck_";
-  private static final String FOODLE_GUESS = "foodle_guess";
-  private static final String FOODLE_GIVEUP = "foodle_giveup";
-  private static final String LOLDLE_GUESS = "loldle_guess";
-  private static final String LOLDLE_GIVEUP = "loldle_giveup";
 
   @Override
   public void onButtonInteraction(final ButtonInteractionEvent event) {
@@ -41,14 +31,6 @@ public final class ButtonListener extends ListenerAdapter {
 
     if (buttonId.startsWith(CLUCK_PREFIX)) {
       handleCluckTile(event, buttonId);
-    } else if (buttonId.equals(FOODLE_GUESS)) {
-      handleFoodleGuessButton(event);
-    } else if (buttonId.equals(FOODLE_GIVEUP)) {
-      handleFoodleGiveUpButton(event);
-    } else if (buttonId.equals(LOLDLE_GUESS)) {
-      handleLoldleGuessButton(event);
-    } else if (buttonId.equals(LOLDLE_GIVEUP)) {
-      handleLoldleGiveUpButton(event);
     } else if (buttonId.startsWith(TOGGLE_READY_PREFIX)) {
       handleToggleReadyButton(event, extractReadyCheckId(buttonId, TOGGLE_READY_PREFIX));
     } else if (buttonId.startsWith(MAYBE_PREFIX)) {
@@ -98,79 +80,6 @@ public final class ButtonListener extends ListenerAdapter {
     event.editMessage(status)
         .setComponents(CluckCluckBoomEmbedBuilder.buildGrid(game))
         .queue();
-  }
-
-  private void handleFoodleGuessButton(final ButtonInteractionEvent event) {
-    final TextInput wordInput = TextInput.create("word", "Your 5-letter guess", TextInputStyle.SHORT)
-        .setPlaceholder("e.g. CRANE")
-        .setMinLength(5)
-        .setMaxLength(5)
-        .build();
-    final Modal modal = Modal.create("foodle_guess_modal", "Foodle Guess")
-        .addActionRow(wordInput)
-        .build();
-    event.replyModal(modal).queue();
-  }
-
-  private void handleFoodleGiveUpButton(final ButtonInteractionEvent event) {
-    final String playerId = event.getUser().getId();
-    final FoodleGame game = FoodleManager.giveUp(playerId);
-
-    final String playerName = event.getMember() != null
-        ? event.getMember().getEffectiveName() : event.getUser().getName();
-
-    if (game.getAttemptCount() == 0 && game.isGaveUp()) {
-      event.editMessageEmbeds(FoodleEmbedBuilder.buildBoard(game))
-          .setComponents()
-          .queue();
-      event.getHook().sendMessage("[text kept private]" + game.getAnswer().toUpperCase() + "**.").setEphemeral(true).queue();
-      event.getChannel().sendMessage("😂 **" + playerName + "** gave up without even trying! "
-          + "The word was **" + game.getAnswer().toUpperCase() + "**. Big shame pon dem 🪦").queue();
-    } else {
-      event.editMessageEmbeds(FoodleEmbedBuilder.buildBoard(game))
-          .setComponents()
-          .queue();
-      event.getChannel().sendMessage(FoodleEmbedBuilder.getLossMessage(playerName, game.getAnswer())).queue();
-      event.getChannel().sendMessageEmbeds(
-          FoodleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
-    }
-  }
-
-  private void handleLoldleGuessButton(final ButtonInteractionEvent event) {
-    final TextInput champInput = TextInput.create("champion", "Champion name", TextInputStyle.SHORT)
-        .setPlaceholder("e.g. Ahri, Lee Sin, Miss Fortune")
-        .setMinLength(2)
-        .setMaxLength(30)
-        .build();
-    final Modal modal = Modal.create("loldle_guess_modal", "Loldle Guess")
-        .addActionRow(champInput)
-        .build();
-    event.replyModal(modal).queue();
-  }
-
-  private void handleLoldleGiveUpButton(final ButtonInteractionEvent event) {
-    final String playerId = event.getUser().getId();
-    final LoldleGame game = LoldleManager.giveUp(playerId);
-
-    final String playerName = event.getMember() != null
-        ? event.getMember().getEffectiveName() : event.getUser().getName();
-
-    if (game.getAttemptCount() == 0 && game.isGaveUp()) {
-      event.editMessageEmbeds(LoldleEmbedBuilder.buildBoard(game))
-          .setComponents()
-          .queue();
-      event.getChannel().sendMessage("\uD83D\uDE02 **" + playerName
-          + "[text kept private]"
-          + game.getAnswer().name() + "**. Shame! \uD83E\uDEA6").queue();
-    } else {
-      event.editMessageEmbeds(LoldleEmbedBuilder.buildBoard(game))
-          .setComponents()
-          .queue();
-      event.getChannel().sendMessage(
-          LoldleEmbedBuilder.getLossMessage(playerName, game.getAnswer().name())).queue();
-      event.getChannel().sendMessageEmbeds(
-          LoldleEmbedBuilder.buildCompletionCard(game, playerName)).queue();
-    }
   }
 
   private String extractReadyCheckId(final String buttonId, final String prefix) {
