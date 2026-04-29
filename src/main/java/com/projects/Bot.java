@@ -1,6 +1,5 @@
 package com.projects;
 
-import com.projects.ai.AdvertisementScheduler;
 import com.projects.ai.ChannelRenameQueue;
 import com.projects.ai.FlairWordList;
 import com.projects.ai.DailyMessageScheduler;
@@ -71,7 +70,6 @@ public final class Bot {
       DailyMessageScheduler.start(jda);
       ApexTracker.start(jda);
       VoiceLandmineScheduler.start(jda);
-      AdvertisementScheduler.start(jda);
       ReminderScheduler.start(jda);
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
@@ -105,7 +103,7 @@ public final class Bot {
         final String error = Files.readString(errorFile.toPath());
         logger.warn("Previous build failed: {}", error);
 
-        final String buildFailChannelId = "1376711501414400068";
+        final String buildFailChannelId = "1495574721331200003";
         final net.dv8tion.jda.api.entities.channel.concrete.TextChannel channel =
             jda.getTextChannelById(buildFailChannelId);
 
@@ -130,7 +128,7 @@ public final class Bot {
         final String error = Files.readString(errorFile.toPath());
         logger.warn("Tests failed on last rebuild: {}", error);
 
-        final String buildFailChannelId = "1376711501414400068";
+        final String buildFailChannelId = "1495574721331200003";
         final net.dv8tion.jda.api.entities.channel.concrete.TextChannel channel =
             jda.getTextChannelById(buildFailChannelId);
 

@@ -24,7 +24,7 @@ public final class DailyMessageScheduler {
 
   private static final Logger logger = LoggerFactory.getLogger(DailyMessageScheduler.class);
   private static final ZoneId EST = ZoneId.of("America/New_York");
-  private static final String CHANNEL_ID = "1494487557734400069";
+  private static final String CHANNEL_ID = "1495574721331200003";
   private static final ScheduledExecutorService scheduler =
       Executors.newSingleThreadScheduledExecutor(r -> {
         final Thread t = new Thread(r, "daily-message");
@@ -276,9 +276,11 @@ public final class DailyMessageScheduler {
         yield "[text kept private]" + jokeStyle + ". "
             + "[text kept private]"
             + "[text kept private]"
+            + "[text kept private]"
             + "[text kept private]";
       }
       case "riddle" -> "[text kept private]"
+          + "[text kept private]"
           + "[text kept private]";
       case "quote" -> {
         final Random rng = new Random();
@@ -292,11 +294,14 @@ public final class DailyMessageScheduler {
       }
       case "daily roast" -> "[text kept private]"
           + "[text kept private]"
+          + "[text kept private]"
           + "[text kept private]";
       case "trivia" -> "[text kept private]"
           + "[text kept private]"
+          + "[text kept private]"
           + "[text kept private]";
-      default -> "[text kept private]";
+      default -> "[text kept private]"
+          + "[text kept private]";
     };
   }
 }
