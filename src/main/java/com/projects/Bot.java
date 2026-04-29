@@ -5,6 +5,7 @@ import com.projects.ai.FlairWordList;
 import com.projects.ai.DailyMessageScheduler;
 import com.projects.ai.NightlyCompactionScheduler;
 import com.projects.ai.ReminderScheduler;
+import com.projects.ai.StartupMessageQueue;
 import com.projects.apex.ApexTracker;
 import com.projects.botconfig.BotConfig;
 import com.projects.listeners.*;
@@ -71,6 +72,7 @@ public final class Bot {
       ApexTracker.start(jda);
       VoiceLandmineScheduler.start(jda);
       ReminderScheduler.start(jda);
+      StartupMessageQueue.processOnStartup(jda);
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
       Thread.currentThread().interrupt();

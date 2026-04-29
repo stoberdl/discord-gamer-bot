@@ -25,9 +25,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.slf4j.Logger;
@@ -967,6 +969,147 @@ public final class MessageListener extends ListenerAdapter {
 
     } catch (final Exception e) {
       logger.debug("[text kept private]", e.getMessage());
+      return null;
+    }
+  }
+
+  /**
+   * Processes a queued @R mention that was missed while the bot was offline.
+   * Called by StartupMessageQueue on startup. Replies to the original message.
+   */
+  public static void processQueuedMention(final JDA jda, final TextChannel channel,
+      final Message originalMessage) {
+    final String raw = originalMessage.getContentRaw().trim();
+    final String selfId = jda.getSelfUser().getId();
+    final String mentionText = raw.replaceAll("<@!?" + selfId + ">", "").trim();
+
+    if (mentionText.isEmpty()) return;
+
+    final String userId = originalMessage.getAuthor().getId();
+    final String userName = originalMessage.getAuthor().getName();
+
+    logger.info("[QUEUE] Replying to missed message from {} in #{}", userName, channel.getName());
+    ConversationLogger.logMessage(userName, userId, "[queued] " + raw);
+
+    Thread.startVirtualThread(() -> {
+      final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
+      Thread.startVirtualThread(() -> {
+        while (!typingStop.get()) {
+          channel.sendTyping().queue();
+          try { Thread.sleep(8000); } catch (final InterruptedException e) { break; }
+        }
+      });
+
+      try {
+        final String allowedTools = AiConfig.getAllowedToolsFlag(userId);
+
+        String conversationContext = buildConversationContextStatic(channel, jda);
+        final String masterLog = loadMasterLog();
+        if (masterLog != null) {
+          conversationContext = masterLog + (conversationContext != null ? "\n\n" + conversationContext : "");
+        }
+
+        final Member member = channel.getGuild().getMemberById(userId);
+        if (member != null) {
+          final String serverCtx = ServerContextBuilder.build(channel.getGuild(), member);
+          conversationContext = (conversationContext == null || conversationContext.isEmpty())
+              ? serverCtx : conversationContext + "\n\n" + serverCtx;
+        }
+
+        final String queueNote = "[text kept private]";
+        conversationContext = (conversationContext == null || conversationContext.isEmpty())
+            ? queueNote : conversationContext + "\n\n" + queueNote;
+
+        final String response = ClaudeCliRunner.runWithTracking(
+            mentionText, "sonnet", allowedTools, conversationContext, userId);
+
+        final var result = DiscordCommandExecutor.parseAndExecute(
+            response, jda, channel.getId(), member, originalMessage.getId());
+
+        if (result.hasText()) {
+          ConversationLogger.logResponse(result.text());
+          final String textToSend = result.text();
+          // Send as reply to the original missed message
+          if (textToSend.length() <= MAX_DISCORD_LENGTH) {
+            channel.sendMessage(textToSend)
+                .setMessageReference(originalMessage.getId())
+                .queue();
+          } else {
+            int offset = 0;
+            int sent = 0;
+            boolean first = true;
+            while (offset < textToSend.length() && sent < MAX_CHUNKS) {
+              int end = Math.min(offset + MAX_DISCORD_LENGTH, textToSend.length());
+              if (end < textToSend.length()) {
+                final int nl = textToSend.lastIndexOf('\n', end);
+                if (nl > offset) end = nl;
+              }
+              final String chunk = textToSend.substring(offset, end);
+              if (first) {
+                channel.sendMessage(chunk)
+                    .setMessageReference(originalMessage.getId())
+                    .queue();
+                first = false;
+              } else {
+                channel.sendMessage(chunk).queue();
+              }
+              offset = end;
+              sent++;
+            }
+          }
+        }
+        if (result.hasGifs()) {
+          for (final String gifUrl : result.gifUrls()) {
+            channel.sendMessage(gifUrl).queue();
+          }
+        }
+        if (result.hasEmbeds()) {
+          channel.sendMessageEmbeds(result.embeds()).queue();
+        }
+      } finally {
+        typingStop.set(true);
+      }
+    });
+  }
+
+  /** Static version of buildConversationContext for use outside of event context. */
+  private static String buildConversationContextStatic(final TextChannel channel, final JDA jda) {
+    try {
+      final long selfIdLong = jda.getSelfUser().getIdLong();
+      final String selfIdStr = jda.getSelfUser().getId();
+      final List<Message> history = channel.getHistory().retrievePast(50).complete();
+
+      if (history == null || history.isEmpty()) return null;
+
+      final List<Message> chronological = new ArrayList<>(history);
+      Collections.reverse(chronological);
+
+      final List<String> turns = new ArrayList<>();
+      for (final Message msg : chronological) {
+        final String content = msg.getContentRaw().trim();
+        if (content.isEmpty()) continue;
+
+        if (!msg.getAuthor().isBot() && msg.getMentions().isMentioned(jda.getSelfUser())) {
+          final String cleaned = content.replaceAll("<@!?" + selfIdStr + ">", "").trim();
+          if (!cleaned.isEmpty()) {
+            final String truncated = cleaned.length() > 500 ? cleaned.substring(0, 500) + "..." : cleaned;
+            turns.add("User (" + msg.getAuthor().getName() + "): " + truncated);
+          }
+          continue;
+        }
+
+        if (msg.getAuthor().getIdLong() == selfIdLong && msg.getEmbeds().isEmpty()) {
+          if (!turns.isEmpty() && turns.get(turns.size() - 1).startsWith("User")) {
+            final String truncated = content.length() > 500 ? content.substring(0, 500) + "..." : content;
+            turns.add("Assistant: " + truncated);
+          }
+        }
+      }
+
+      if (turns.isEmpty()) return null;
+      return "Previous conversation in this channel:\n" + String.join("\n", turns);
+    } catch (final Exception e) {
+      logger.debug("Failed to build static conversation context: {}", e.getMessage());
       return null;
     }
   }
