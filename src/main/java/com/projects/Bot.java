@@ -70,6 +70,7 @@ public final class Bot {
       NightlyCompactionScheduler.start(jda);
       DailyMessageScheduler.start(jda);
       ApexTracker.start(jda);
+      LeagueMatchMonitor.start(jda);
       VoiceLandmineScheduler.start(jda);
       ReminderScheduler.start(jda);
       StartupMessageQueue.processOnStartup(jda);

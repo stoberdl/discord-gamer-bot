@@ -25,6 +25,10 @@ public final class AiConfig {
     return OPUS_USERS.contains(userId);
   }
 
+  public static boolean isFullToolsUser(final String userId) {
+    return TOOLS_FULL_USERS.contains(userId);
+  }
+
   public static long getRateLimitMs() {
     return RATE_LIMIT_MS;
   }

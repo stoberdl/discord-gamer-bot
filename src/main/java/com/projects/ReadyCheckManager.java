@@ -111,7 +111,7 @@ public final class ReadyCheckManager {
         }
 
         try {
-            String targetAvatar = specialMode ? "scary.jpg" : "normal.png";
+            String targetAvatar = specialMode ? "normal.png" : "scary.jpg";
             java.io.File avatarFile = new java.io.File(targetAvatar);
 
             if (!avatarFile.exists()) {

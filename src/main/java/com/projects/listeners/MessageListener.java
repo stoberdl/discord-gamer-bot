@@ -121,9 +121,30 @@ public final class MessageListener extends ListenerAdapter {
           "https://discord.com/channels/1094411354112000065/1094773741977600063/1188632199168000067"
   );
 
-  @Override
+  private static final String LEAGUE_CHANNEL_ID = "1495574721331200020";
+  private static final String MEMBER9_USER_ID = "100000000000000022";
+  private static final List<String> MEMBER9_LOSS_ROASTS = Arrays.asList(
+      "Bredda... another loss? Your LP dropping faster than your metabolism. Go eat a salad and think about what you did.",
+      "[text kept private]",
+      "[text kept private]",
+      "Another one. You know what burns more calories than ranked? Winning. Try it sometime, the weight might come off.",
+      "Defeat posted. Somewhere Gragas is looking at you like 'at least I win teamfights, fatty.'",
+      "The match history doesn't lie Member9. Neither does a scale. Both say the same thing: you need to do better.",
+      "[text kept private]",
+      "Rahtid... another loss fi di biome. The server sends thoughts and prayers. Mostly thoughts about how you keep dying.",
+      "Defeat. Mi feel like di LP loss is just karma fi every time you enforced server rules you didn't follow yourself.",
+      "Another game, another L. If you queued as much as you ate youd be challenger by now. Just saying."
+  );
+
   public void onMessageReceived(final MessageReceivedEvent event) {
-    if (event.getAuthor().isBot() || !event.isFromGuild()) {
+    if (!event.isFromGuild()) {
+      return;
+    }
+
+    if (event.getAuthor().isBot()) {
+      if (LEAGUE_CHANNEL_ID.equals(event.getChannel().getId())) {
+        Thread.startVirtualThread(() -> handleLeagueBotMessage(event));
+      }
       return;
     }
 
@@ -429,6 +450,78 @@ public final class MessageListener extends ListenerAdapter {
     });
   }
 
+  private void handleLeagueBotMessage(final MessageReceivedEvent event) {
+    try {
+      final var embeds = event.getMessage().getEmbeds();
+      if (embeds.isEmpty()) return;
+      final String rawContent = event.getMessage().getContentRaw().toLowerCase();
+      final String botName = event.getAuthor().getName().toLowerCase();
+
+      final boolean isOpgg = botName.contains("op.gg") || botName.contains("opgg")
+          || botName.contains("op gg");
+
+      boolean isLoss = false;
+      boolean isTanner = rawContent.contains("member5");
+
+      for (final net.dv8tion.jda.api.entities.MessageEmbed embed : embeds) {
+        final String title = embed.getTitle() != null ? embed.getTitle().toLowerCase() : "";
+        final String desc = embed.getDescription() != null ? embed.getDescription().toLowerCase() : "";
+        final String authorName = embed.getAuthor() != null && embed.getAuthor().getName() != null
+            ? embed.getAuthor().getName().toLowerCase() : "";
+        final String footer = embed.getFooter() != null && embed.getFooter().getText() != null
+            ? embed.getFooter().getText().toLowerCase() : "";
+        final String embedUrl = embed.getUrl() != null ? embed.getUrl().toLowerCase() : "";
+
+        final boolean embedIsOpgg = embedUrl.contains("op.gg") || authorName.contains("op.gg")
+            || footer.contains("op.gg");
+
+        if (!isOpgg && !embedIsOpgg) continue;
+        if (authorName.contains("member5") || title.contains("member5")
+            || desc.contains("member5") || footer.contains("member5")) {
+          isTanner = true;
+        }
+
+        if (title.contains("defeat") || desc.startsWith("defeat")) {
+          isLoss = true;
+        }
+
+        if (embed.getColorRaw() != 0x1FFFFFFF) {
+          final int r = (embed.getColorRaw() >> 16) & 0xFF;
+          final int g = (embed.getColorRaw() >> 8) & 0xFF;
+          final int b = embed.getColorRaw() & 0xFF;
+          if (r > 150 && r > g * 2 && r > b * 2) {
+            isLoss = true;
+          }
+        }
+      }
+
+      if (isLoss && isTanner) {
+        logger.info("[text kept private]");
+        Thread.startVirtualThread(() -> {
+          try {
+            final String prompt = "[text kept private]"
+                + "[text kept private]"
+                + "[text kept private]"
+                + "[text kept private]";
+            final String roast = ClaudeCliRunner.run(prompt, "sonnet", "none", null, MEMBER9_USER_ID);
+            final String finalRoast = (roast == null || roast.isBlank())
+                ? "[text kept private]" : roast.trim();
+            final net.dv8tion.jda.api.entities.User member9 =
+                event.getJDA().retrieveUserById(MEMBER9_USER_ID).complete();
+            if (member9 != null) {
+              member9.openPrivateChannel().queue(ch -> ch.sendMessage(finalRoast).queue());
+              logger.info("[text kept private]", finalRoast);
+            }
+          } catch (final Exception ex) {
+            logger.warn("[text kept private]", ex.getMessage());
+          }
+        });
+      }
+    } catch (final Exception e) {
+      logger.debug("Loss watcher error: {}", e.getMessage());
+    }
+  }
+
   private void handleLurkerResponse(final MessageReceivedEvent event) {
     try {
       final String triggerContent = event.getMessage().getContentRaw().trim();
@@ -613,14 +706,21 @@ public final class MessageListener extends ListenerAdapter {
       final Message.Attachment imageAttachment, final Message referencedMessage) {
     final String userId = event.getAuthor().getId();
 
+    boolean flairOverride = false;
+    String workingText = mentionText;
+    if (workingText.toLowerCase().startsWith("flair ") && AiConfig.isFullToolsUser(userId)) {
+      flairOverride = true;
+      workingText = workingText.substring(5).trim();
+    }
+
     String model = "sonnet";
-    String message = mentionText;
-    if (mentionText.startsWith("o ") || mentionText.equals("o")) {
+    String message = workingText;
+    if (workingText.startsWith("o ") || workingText.equals("o")) {
       model = "opus";
-      message = mentionText.substring(1).trim();
-    } else if (mentionText.startsWith("u ") || mentionText.equals("u")) {
+      message = workingText.substring(1).trim();
+    } else if (workingText.startsWith("u ") || workingText.equals("u")) {
       model = "sonnet-ultrathink";
-      message = mentionText.substring(1).trim();
+      message = workingText.substring(1).trim();
     }
 
     // Require either text or an image
@@ -629,11 +729,13 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    if (!message.isEmpty() && JailbreakFilter.isJailbreakAttempt(message)) {
+    if (!flairOverride && !message.isEmpty() && JailbreakFilter.isJailbreakAttempt(message)) {
       event.getChannel().sendMessage(
           "Yuh really ah try dat? 😒 Mi nuh swing dat way widout consent bredda. Step off.").queue();
       return;
     }
+
+    final boolean finalFlairOverride = flairOverride;
 
     final long now = System.currentTimeMillis();
     final Long lastUsed = aiCooldowns.get(userId);
@@ -735,7 +837,10 @@ public final class MessageListener extends ListenerAdapter {
               : conversationContext + "\n\n" + serverContext;
         }
 
-        final String response = ClaudeCliRunner.runWithTracking(prompt, finalModel, allowedTools, conversationContext, userId);
+        final String response = finalFlairOverride
+            ? ClaudeCliRunner.runWithTrackingOverride(prompt, finalModel, allowedTools,
+                conversationContext, userId, ClaudeCliRunner.FLAIR_OVERRIDE_PROMPT)
+            : ClaudeCliRunner.runWithTracking(prompt, finalModel, allowedTools, conversationContext, userId);
 
         final var result = DiscordCommandExecutor.parseAndExecute(
             response, event.getJDA(), event.getChannel().getId(),
@@ -769,6 +874,9 @@ public final class MessageListener extends ListenerAdapter {
             textToSend = textToSend + "\n-# • Opus";
           } else if (finalModel.endsWith("-ultrathink") && !textToSend.contains("• ultrathink")) {
             textToSend = textToSend + "\n-# 🧠 ultrathink";
+          }
+          if (finalFlairOverride) {
+            textToSend = textToSend + "\n-# ⚠️ flair override active — following command";
           }
           sendChunked(event, textToSend);
         }
