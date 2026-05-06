@@ -816,13 +816,13 @@ public final class MessageListener extends ListenerAdapter {
         if (masterLog != null) {
           conversationContext = masterLog + (conversationContext != null ? "\n\n" + conversationContext : "");
         }
-        if ("opus".equals(finalModel)) {
+        if (!finalFlairOverride && "opus".equals(finalModel)) {
           final String opusNote = "[text kept private]";
           conversationContext = (conversationContext == null || conversationContext.isEmpty())
               ? opusNote
               : conversationContext + "\n\n" + opusNote;
         }
-        if (finalModel.endsWith("-ultrathink")) {
+        if (!finalFlairOverride && finalModel.endsWith("-ultrathink")) {
           final String ultrathinkNote = "[text kept private]";
           conversationContext = (conversationContext == null || conversationContext.isEmpty())
               ? ultrathinkNote
@@ -870,13 +870,18 @@ public final class MessageListener extends ListenerAdapter {
         }
         if (result.hasText()) {
           String textToSend = result.text();
-          if ("opus".equals(finalModel) && !textToSend.contains("• Opus")) {
-            textToSend = textToSend + "\n-# • Opus";
-          } else if (finalModel.endsWith("-ultrathink") && !textToSend.contains("• ultrathink")) {
-            textToSend = textToSend + "\n-# 🧠 ultrathink";
-          }
           if (finalFlairOverride) {
-            textToSend = textToSend + "\n-# ⚠️ flair override active — following command";
+            final StringBuilder flairFooter = new StringBuilder("\n-# ⚠️ flair");
+            if ("opus".equals(finalModel)) flairFooter.append(" • Opus");
+            else if (finalModel.endsWith("-ultrathink")) flairFooter.append(" • ultrathink");
+            flairFooter.append(" — following command");
+            textToSend = textToSend + flairFooter;
+          } else {
+            if ("opus".equals(finalModel) && !textToSend.contains("• Opus")) {
+              textToSend = textToSend + "\n-# • Opus";
+            } else if (finalModel.endsWith("-ultrathink") && !textToSend.contains("• ultrathink")) {
+              textToSend = textToSend + "\n-# 🧠 ultrathink";
+            }
           }
           sendChunked(event, textToSend);
         }
