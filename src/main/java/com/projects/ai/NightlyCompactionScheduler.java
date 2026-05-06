@@ -39,6 +39,8 @@ public final class NightlyCompactionScheduler {
       Pattern.compile("Last compacted: (\\d{4}-\\d{2}-\\d{2})");
   private static final String TOOLS = "Read,Write,Edit,Glob,Grep";
   
+  private static final String LAST_COMPACTED_FILE = "[text kept private]";
+  
   private static final String STATUS_CHANNEL_ID = "1424909087539200010";
   private static final String DEBUG_LOG = "[text kept private]";
   private static final DateTimeFormatter DEBUG_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -125,6 +127,18 @@ public final class NightlyCompactionScheduler {
   }
 
   private static LocalDate readLastCompactedDate() {
+    final File tracker = new File(LAST_COMPACTED_FILE);
+    if (tracker.exists()) {
+      try {
+        final String raw = Files.readString(tracker.toPath()).trim();
+        final LocalDate date = LocalDate.parse(raw);
+        logger.info("Last compacted date from tracker file: {}", date);
+        return date;
+      } catch (final Exception e) {
+        logger.warn("Could not parse tracker file {}: {}", LAST_COMPACTED_FILE, e.getMessage());
+      }
+    }
+    // Fallback: parse master_log.md (legacy, for first-time runs before tracker exists)
     try {
       final File masterLog = new File("[text kept private]");
       if (!masterLog.exists()) return null;
@@ -134,10 +148,25 @@ public final class NightlyCompactionScheduler {
       while (m.find()) {
         last = LocalDate.parse(m.group(1));
       }
+      if (last != null) {
+        logger.info("Last compacted date from master_log.md (fallback): {}", last);
+      }
       return last;
     } catch (final IOException e) {
       logger.warn("Could not read master_log.md for last compacted date: {}", e.getMessage());
       return null;
+    }
+  }
+
+  /** Writes the compacted date to the Java-owned tracker file. Never depends on Claude. */
+  private static void writeLastCompactedDate(final LocalDate date) {
+    try {
+      final File tracker = new File(LAST_COMPACTED_FILE);
+      tracker.getParentFile().mkdirs();
+      Files.writeString(tracker.toPath(), date.toString());
+      logger.info("Wrote last compacted date to tracker: {}", date);
+    } catch (final IOException e) {
+      logger.error("Failed to write last compacted date to tracker file: {}", e.getMessage());
     }
   }
 
@@ -184,6 +213,7 @@ public final class NightlyCompactionScheduler {
       } else {
         debugLog("Compaction complete for " + date + " — result length=" + result.length());
         logger.info("Compaction complete for {}", date);
+        writeLastCompactedDate(LocalDate.parse(date));
         sendStatus(":white_check_mark: Compaction complete for `" + date + "`");
       }
     } catch (final Exception e) {
