@@ -121,6 +121,26 @@ public final class MessageListener extends ListenerAdapter {
           "https://discord.com/channels/1094411354112000065/1094773741977600063/1188632199168000067"
   );
 
+  private static final double x = 0.07;  private static final List<String> MINION_GIF_URLS = Arrays.asList(
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]",
+      "[text kept private]"
+  );
+
   private static final String LEAGUE_CHANNEL_ID = "1495574721331200020";
   private static final String MEMBER9_USER_ID = "100000000000000022";
   private static final List<String> MEMBER9_LOSS_ROASTS = Arrays.asList(
@@ -749,6 +769,30 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
     aiCooldowns.put(userId, now);
+
+    if (!finalFlairOverride && random.nextDouble() < x) {
+      logger.info("[text kept private]");
+      final String x = message;
+      Thread.startVirtualThread(() -> {
+        final String x = ClaudeCliRunner.runx(x);
+        if (x != null && !x.isBlank()) {
+          final var x = DiscordCommandExecutor.parseAndExecute(
+              x, event.getJDA(), event.getChannel().getId());
+          if (x.hasGifs()) {
+            for (final String gifUrl : x.gifUrls()) {
+              event.getChannel().sendMessage(gifUrl).queue();
+            }
+          }
+          if (x.hasText() && !x.text().isBlank()) {
+            event.getChannel().sendMessage(x.text()).queue();
+          }
+        } else {
+          final String fallback = MINION_GIF_URLS.get(random.nextInt(MINION_GIF_URLS.size()));
+          event.getChannel().sendMessage(fallback).queue();
+        }
+      });
+      return;
+    }
 
     // Truncate user text to 2000 chars (before appending image path)
     if (message.length() > MAX_DISCORD_LENGTH) {

@@ -219,6 +219,10 @@ public final class ClaudeCliRunner {
 
   private static final String SUNDAY_ADDENDUM =
       "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
       + "[text kept private]";
 
   private static String getDevNull() {
@@ -233,13 +237,7 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "RESPONSE STYLE:\n"
-      + "[text kept private]"
+      + "PERSONALITY:\n"
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
@@ -249,20 +247,13 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
+      + "RESPONSE RULES:\n"
+      + "[text kept private]"
+      + "- Never repeat the user's question back to them.\n"
+      + "- Use Discord markdown: **bold**, *italic*, ~~strikethrough~~, ||spoiler||, `code`, ```codeblock```, > quote, -# subtext\n"
       + "[text kept private]"
       + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
+      + "WEB SEARCH:\n"
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
@@ -312,10 +303,6 @@ public final class ClaudeCliRunner {
       + "For destructive actions (kick, ban, delete role), confirm with the user before executing. "
       + "[text kept private]"
       + "MESSAGES:\n"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
@@ -408,10 +395,22 @@ public final class ClaudeCliRunner {
       "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
+      + "[text kept private]"
       + "[text kept private]";
 
   private static final String LURKER_PROMPT =
       "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]";
+
+  private static final String x =
+      "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
@@ -478,6 +477,66 @@ public final class ClaudeCliRunner {
       return null;
     } finally {
       LURKER_LOCK.release();
+    }
+  }
+
+  
+  private static final Semaphore x = new Semaphore(1);
+
+  
+  public static String runx(final String message) {
+    if (!x.tryAcquire()) {
+      return null;
+    }
+    try {
+      final List<String> cmd = new ArrayList<>();
+      cmd.add("claude");
+      cmd.add("--print");
+      cmd.add("--dangerously-skip-permissions");
+      cmd.add("--model");
+      cmd.add("sonnet");
+      cmd.add("--system-prompt");
+      cmd.add(x);
+      cmd.add("--allowedTools");
+      cmd.add("WebSearch");
+      cmd.add(message.isEmpty() ? "Bello!" : message);
+
+      logger.info("[text kept private]");
+      final ProcessBuilder pb = new ProcessBuilder(cmd);
+      pb.directory(new File("/app/project"));
+      pb.redirectInput(new File(getDevNull()));
+      final Process process = pb.start();
+
+      final StringBuilder stdout = new StringBuilder();
+      final Thread reader = Thread.startVirtualThread(() -> {
+        try (var br = new java.io.BufferedReader(
+            new java.io.InputStreamReader(process.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+          String line;
+          while ((line = br.readLine()) != null) {
+            if (!stdout.isEmpty()) stdout.append("\n");
+            stdout.append(line);
+          }
+        } catch (final Exception ignored) {}
+      });
+
+      final boolean finished = process.waitFor(60, TimeUnit.SECONDS);
+      if (!finished) {
+        process.destroyForcibly();
+        reader.join(3000);
+        logger.warn("[text kept private]");
+        return null;
+      }
+      reader.join(5000);
+
+      if (process.exitValue() != 0) {
+        return null;
+      }
+      return stdout.toString().trim();
+    } catch (final Exception e) {
+      logger.error("[text kept private]", e);
+      return null;
+    } finally {
+      x.release();
     }
   }
 
