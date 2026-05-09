@@ -3,6 +3,7 @@ target/
 !**/src/main/**/target/
 !**/src/test/**/target/
 saved_ready_checks.json
+avatar_override.flag
 
 ### IntelliJ IDEA ###
 .idea/

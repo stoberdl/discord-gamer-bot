@@ -682,6 +682,10 @@ public final class MessageListener extends ListenerAdapter {
           .orElse(null);
     }
 
+    if (handleAvatarOverrideCommand(event, mentionText, imageAttachment)) {
+      return;
+    }
+
     if (!fullMessage.isEmpty() || imageAttachment != null) {
       handleAiChat(event, fullMessage, imageAttachment, referencedMessage);
       return;
@@ -933,6 +937,55 @@ public final class MessageListener extends ListenerAdapter {
   }
 
   /** Downloads an attachment to a temp file. Returns null on failure. */
+  /**
+   * Returns true if the message was a pfp override command and was handled
+   * (caller should not pass to AI chat).
+   */
+  private boolean handleAvatarOverrideCommand(
+      final MessageReceivedEvent event,
+      final String mentionText,
+      final Message.Attachment imageAttachment) {
+    final String trimmed = mentionText == null ? "" : mentionText.trim().toLowerCase();
+
+    if (trimmed.equals("clear pfp")) {
+      Thread.startVirtualThread(() -> {
+        try {
+          com.projects.ReadyCheckManager.clearManualAvatar();
+          event.getChannel().sendMessage("[text kept private]").queue();
+        } catch (final Exception e) {
+          event.getChannel().sendMessage("failed to clear pfp: " + e.getMessage()).queue();
+        }
+      });
+      return true;
+    }
+
+    if (trimmed.equals("set pfp")) {
+      if (imageAttachment == null) {
+        event.getChannel().sendMessage("attach an image with `set pfp`.").queue();
+        return true;
+      }
+      Thread.startVirtualThread(() -> {
+        File raw = null;
+        try {
+          raw = downloadAttachment(imageAttachment);
+          if (raw == null) {
+            event.getChannel().sendMessage("couldn't download that image.").queue();
+            return;
+          }
+          com.projects.ReadyCheckManager.setManualAvatar(raw);
+          event.getChannel().sendMessage("[text kept private]").queue();
+        } catch (final Exception e) {
+          event.getChannel().sendMessage("failed to set pfp: " + e.getMessage()).queue();
+        } finally {
+          if (raw != null && raw.exists()) raw.delete();
+        }
+      });
+      return true;
+    }
+
+    return false;
+  }
+
   private File downloadAttachment(final Message.Attachment att) {
     try {
       final String name = att.getFileName();

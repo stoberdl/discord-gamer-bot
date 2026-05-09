@@ -37,6 +37,7 @@ public final class ReadyCheckManager {
     private static boolean specialMode = false;
     private static final Random random = new Random();
     private static final java.io.File AVATAR_STATE_FILE = new java.io.File("avatar_state.txt");
+    private static final java.io.File AVATAR_OVERRIDE_FLAG = new java.io.File("avatar_override.flag");
     private static boolean lastSetWasSpecial = false;
     private static long lastAvatarChange = 0;
     private static final long AVATAR_COOLDOWN = 600000;
@@ -100,8 +101,42 @@ public final class ReadyCheckManager {
         updateBotAvatar();
     }
 
+    public static boolean isManualAvatarOverrideActive() {
+        return AVATAR_OVERRIDE_FLAG.exists();
+    }
+
+    public static void setManualAvatar(final java.io.File rawImage) throws Exception {
+        if (globalJDA == null) throw new IllegalStateException("JDA not ready");
+        final java.io.File resized = com.projects.util.AvatarUtil.resizeTo128(rawImage);
+        try {
+            globalJDA.getSelfUser().getManager()
+                    .setAvatar(Icon.from(resized))
+                    .complete();
+            java.nio.file.Files.writeString(AVATAR_OVERRIDE_FLAG.toPath(),
+                    String.valueOf(System.currentTimeMillis()));
+            lastAvatarChange = System.currentTimeMillis();
+            logger.info("Manual avatar override set");
+        } finally {
+            resized.delete();
+        }
+    }
+
+    public static void clearManualAvatar() {
+        if (AVATAR_OVERRIDE_FLAG.exists() && !AVATAR_OVERRIDE_FLAG.delete()) {
+            logger.warn("Failed to delete avatar override flag");
+        }
+        lastSetWasSpecial = !specialMode;
+        lastAvatarChange = 0;
+        updateBotAvatar();
+    }
+
     public static void updateBotAvatar() {
         if (globalJDA == null) return;
+
+        if (AVATAR_OVERRIDE_FLAG.exists()) {
+            logger.debug("Manual avatar override active — skipping auto-update");
+            return;
+        }
 
         long timeSinceLastChange = System.currentTimeMillis() - lastAvatarChange;
         if (timeSinceLastChange < AVATAR_COOLDOWN) {
