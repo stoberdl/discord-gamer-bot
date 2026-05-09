@@ -18,6 +18,8 @@ public final class ClaudeCliRunner {
   private static final Logger logger = LoggerFactory.getLogger(ClaudeCliRunner.class);
   private static final int TIMEOUT_SECONDS = 1200;
   
+  private static final Semaphore GLOBAL_CLI_LOCK = new Semaphore(1);
+  
   private static final ConcurrentHashMap<String, Semaphore> USER_LOCKS = new ConcurrentHashMap<>();
   /** Shared semaphore for background/scheduled tasks. */
   private static final Semaphore SYSTEM_LOCK = new Semaphore(1);
@@ -143,6 +145,24 @@ public final class ClaudeCliRunner {
 
   private static String execute(final String message, final String model, final String allowedTools,
       final String conversationContext, final String systemPromptOverride) {
+    try {
+      if (!GLOBAL_CLI_LOCK.tryAcquire(30, TimeUnit.SECONDS)) {
+        logger.warn("Global CLI lock busy, another claude process is running");
+        return "[text kept private]";
+      }
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return "Interrupted waiting for CLI slot.";
+    }
+    try {
+      return executeInternal(message, model, allowedTools, conversationContext, systemPromptOverride);
+    } finally {
+      GLOBAL_CLI_LOCK.release();
+    }
+  }
+
+  private static String executeInternal(final String message, final String model, final String allowedTools,
+      final String conversationContext, final String systemPromptOverride) {
     final List<String> command = buildCommand(message, model, allowedTools, conversationContext, systemPromptOverride);
     logger.info("Running claude CLI: model={}, tools={}", model, allowedTools);
 
@@ -238,6 +258,14 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]"
       + "PERSONALITY:\n"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
@@ -370,6 +398,9 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]"
       + "Use these when users ask to add, remove, or view words in the flair list.\n\n"
+      + "BOT AVATAR:\n"
+      + "[text kept private]"
+      + "[text kept private]"
       + "Actions are gated by the requesting user's Discord permissions. If they lack permission, the action fails.\n\n"
       + "GIT SAFETY RULES:\n"
       + "- You are on the dev/bot branch. NEVER switch to main or master.\n"
@@ -424,6 +455,11 @@ public final class ClaudeCliRunner {
     if (!LURKER_LOCK.tryAcquire()) {
       return null;
     }
+    if (!GLOBAL_CLI_LOCK.tryAcquire()) {
+      LURKER_LOCK.release();
+      logger.debug("[text kept private]");
+      return null;
+    }
     try {
       final List<String> cmd = new ArrayList<>();
       cmd.add("claude");
@@ -476,6 +512,7 @@ public final class ClaudeCliRunner {
       logger.error("Lurker CLI failed", e);
       return null;
     } finally {
+      GLOBAL_CLI_LOCK.release();
       LURKER_LOCK.release();
     }
   }
@@ -486,6 +523,11 @@ public final class ClaudeCliRunner {
   
   public static String runx(final String message) {
     if (!x.tryAcquire()) {
+      return null;
+    }
+    if (!GLOBAL_CLI_LOCK.tryAcquire()) {
+      x.release();
+      logger.debug("[text kept private]");
       return null;
     }
     try {
@@ -536,6 +578,7 @@ public final class ClaudeCliRunner {
       logger.error("[text kept private]", e);
       return null;
     } finally {
+      GLOBAL_CLI_LOCK.release();
       x.release();
     }
   }
