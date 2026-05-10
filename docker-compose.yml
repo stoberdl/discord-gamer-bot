@@ -22,3 +22,6 @@ services:
       - ~/.gitconfig:/home/botuser/.gitconfig:ro
       - ~/.ssh:/home/botuser/.ssh:ro
     restart: unless-stopped
+    mem_limit: 768m
+    memswap_limit: 1536m
+    mem_swappiness: 60

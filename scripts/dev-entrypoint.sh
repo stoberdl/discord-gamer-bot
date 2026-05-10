@@ -1,6 +1,9 @@
 #!/bin/bash
 cd /app/project
 
+export MAVEN_OPTS="-Xmx384m -XX:MaxMetaspaceSize=96m"
+JAVA_RUN_OPTS="-Xmx192m -Xms64m -XX:+UseSerialGC"
+
 git config --global --add safe.directory /app/project
 
 BRANCH=$(git branch --show-current)
@@ -50,7 +53,7 @@ LAST_GOOD_JAR="/app/app.jar"
 
 while true; do
   echo "=== Starting bot ==="
-  java -jar "$LAST_GOOD_JAR"
+  java $JAVA_RUN_OPTS -jar "$LAST_GOOD_JAR"
   EXIT_CODE=$?
 
   if [ $EXIT_CODE -eq 42 ]; then
