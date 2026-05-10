@@ -2,12 +2,8 @@ package com.projects.ai;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.projects.apex.ApexTracker;
-import com.projects.apex.ApexTracker.ApexMatch;
-import com.projects.apex.ApexTracker.ApexPlayerData;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
-import java.util.List;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import net.dv8tion.jda.api.JDA;
@@ -48,7 +44,6 @@ public final class BotSlashExecutor {
       try {
         switch (command) {
           case "rg" -> executeRandomGame(channel);
-          case "apex" -> executeApex(channel);
           case "usage" -> executeUsage(channel, jda, options);
           default -> channel.sendMessage("❌ Unknown command: `/" + command + "`").queue();
         }
@@ -62,40 +57,6 @@ public final class BotSlashExecutor {
   private static void executeRandomGame(final TextChannel channel) {
     final GameOfTheDayProvider.Game game = GameOfTheDayProvider.getRandom();
     channel.sendMessage("🎮 **Random Game:** [" + game.name() + "](" + game.url() + ")").queue();
-  }
-
-  private static void executeApex(final TextChannel channel) {
-    try {
-      final ApexPlayerData data = ApexTracker.fetchPlayerData();
-      final List<ApexMatch> matches = ApexTracker.fetchRecentMatches(5);
-
-      final StringBuilder sb = new StringBuilder();
-      final String statusDot = data.online() ? "🟢" : "⚫";
-      sb.append(statusDot).append(" **player1** — Level ").append(data.level()).append("\n");
-      sb.append("🏆 **").append(data.rankName());
-      if (data.rankDiv() > 0) sb.append(" ").append(data.rankDiv());
-      sb.append("** — ").append(data.rankScore()).append(" RP\n");
-      sb.append("🎮 Currently on: **").append(data.selectedLegend()).append("**\n");
-
-      if (!matches.isEmpty()) {
-        sb.append("\n**Last ").append(matches.size()).append(" matches:**\n");
-        for (final ApexMatch m : matches) {
-          final String rpStr = m.rpGain() >= 0 ? "+" + m.rpGain() : String.valueOf(m.rpGain());
-          final String rpEmoji = m.rpGain() >= 0 ? "📈" : "📉";
-          sb.append(rpEmoji).append(" `").append(rpStr).append(" RP`");
-          sb.append(" — ").append(m.legend());
-          sb.append(" | #").append(m.placement());
-          sb.append(" | ").append(m.kills()).append("K");
-          sb.append(" | ").append(m.damage()).append(" dmg\n");
-        }
-      } else {
-        sb.append("[text kept private]");
-      }
-
-      channel.sendMessage(sb.toString()).queue();
-    } catch (final Exception e) {
-      channel.sendMessage("❌ Couldn't fetch Apex data: `" + e.getMessage() + "`").queue();
-    }
   }
 
   private static final String[] ENV_JOKES = {

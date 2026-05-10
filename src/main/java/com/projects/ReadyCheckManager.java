@@ -36,8 +36,11 @@ public final class ReadyCheckManager {
     private static JDA globalJDA;
     private static boolean specialMode = false;
     private static final Random random = new Random();
-    private static final java.io.File AVATAR_STATE_FILE = new java.io.File("avatar_state.txt");
-    private static final java.io.File AVATAR_OVERRIDE_FLAG = new java.io.File("avatar_override.flag");
+    private static final java.io.File AVATAR_STATE_FILE =
+            new java.io.File(System.getProperty("user.dir"), "avatar_state.txt");
+    private static final java.io.File AVATAR_OVERRIDE_FLAG =
+            new java.io.File(System.getProperty("user.dir"), "avatar_override.flag");
+    private static volatile boolean manualOverrideActive = false;
     private static boolean lastSetWasSpecial = false;
     private static long lastAvatarChange = 0;
     private static final long AVATAR_COOLDOWN = 600000;
@@ -102,26 +105,28 @@ public final class ReadyCheckManager {
     }
 
     public static boolean isManualAvatarOverrideActive() {
-        return AVATAR_OVERRIDE_FLAG.exists();
+        return manualOverrideActive || AVATAR_OVERRIDE_FLAG.exists();
     }
 
     public static void setManualAvatar(final java.io.File rawImage) throws Exception {
         if (globalJDA == null) throw new IllegalStateException("JDA not ready");
         final java.io.File resized = com.projects.util.AvatarUtil.resizeTo128(rawImage);
         try {
+            manualOverrideActive = true;
+            java.nio.file.Files.writeString(AVATAR_OVERRIDE_FLAG.toPath(),
+                    String.valueOf(System.currentTimeMillis()));
             globalJDA.getSelfUser().getManager()
                     .setAvatar(Icon.from(resized))
                     .complete();
-            java.nio.file.Files.writeString(AVATAR_OVERRIDE_FLAG.toPath(),
-                    String.valueOf(System.currentTimeMillis()));
             lastAvatarChange = System.currentTimeMillis();
-            logger.info("Manual avatar override set");
+            logger.info("Manual avatar override set ({})", AVATAR_OVERRIDE_FLAG.getAbsolutePath());
         } finally {
             resized.delete();
         }
     }
 
     public static void clearManualAvatar() {
+        manualOverrideActive = false;
         if (AVATAR_OVERRIDE_FLAG.exists() && !AVATAR_OVERRIDE_FLAG.delete()) {
             logger.warn("Failed to delete avatar override flag");
         }
@@ -133,7 +138,7 @@ public final class ReadyCheckManager {
     public static void updateBotAvatar() {
         if (globalJDA == null) return;
 
-        if (AVATAR_OVERRIDE_FLAG.exists()) {
+        if (isManualAvatarOverrideActive()) {
             logger.debug("Manual avatar override active — skipping auto-update");
             return;
         }
@@ -198,6 +203,11 @@ public final class ReadyCheckManager {
     public static void initializeBotAvatar() {
         if (globalJDA == null) return;
         loadAvatarState();
+        if (AVATAR_OVERRIDE_FLAG.exists()) {
+            manualOverrideActive = true;
+            logger.info("Manual avatar override flag found at startup ({}) — auto-switching paused",
+                    AVATAR_OVERRIDE_FLAG.getAbsolutePath());
+        }
         updateBotAvatar();
     }
 

@@ -46,7 +46,7 @@ public final class CluckCluckBoomEmbedBuilder {
     if (game.isWon()) {
       return "🎉 **" + playerName + "** found all 5 chickens!! CLUCK CLUCK BOOM but yuh survived!! 🐔🏆";
     } else if (game.isGameOver()) {
-      return "💥 **" + playerName + "[text kept private]";
+      return "💥 **" + playerName + "** stepped on a bomb!! BOOM!! Game over 💣☠️";
     } else {
       return "🐔 **Cluck Cluck Boom** — "
           + game.getChickensFound() + "/" + CluckCluckBoomGame.NUM_CHICKENS

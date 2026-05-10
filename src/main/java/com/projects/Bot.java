@@ -6,7 +6,6 @@ import com.projects.ai.DailyMessageScheduler;
 import com.projects.ai.NightlyCompactionScheduler;
 import com.projects.ai.ReminderScheduler;
 import com.projects.ai.StartupMessageQueue;
-import com.projects.apex.ApexTracker;
 import com.projects.botconfig.BotConfig;
 import com.projects.listeners.*;
 import java.io.File;
@@ -69,9 +68,6 @@ public final class Bot {
       reportTestFailure();
       NightlyCompactionScheduler.start(jda);
       DailyMessageScheduler.start(jda);
-      ApexTracker.start(jda);
-      LeagueMatchMonitor.start(jda);
-      VoiceLandmineScheduler.start(jda);
       ReminderScheduler.start(jda);
       StartupMessageQueue.processOnStartup(jda);
     } catch (final InterruptedException e) {
@@ -167,7 +163,6 @@ public final class Bot {
                     "Whether to @mention people in messages (default: true)",
                     false),
             Commands.slash("rg", "Get a random daily game to play"),
-            Commands.slash("apex", "Show player1's current Apex Legends rank + recent matches"),
             Commands.slash("mixmixswirl", "Toggle continuous channel shuffle — runs every 15s until you run it again"),
             Commands.slash("addword", "Add a word to R's substitution list (replaces 'flair' in responses)")
                 .addOption(OptionType.STRING, "word", "Word to add (max 15 chars)", true),

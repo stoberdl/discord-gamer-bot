@@ -270,6 +270,10 @@ public final class DailyMessageScheduler {
   }
 
   private static String buildPrompt(final String contentType) {
+    final String voiceNote =
+        "[text kept private]"
+        + "[text kept private]"
+        + "improvise within it.";
     return switch (contentType) {
       case "joke" -> {
         final String jokeStyle = JOKE_STYLES[LocalDate.now(EST).getDayOfYear() % JOKE_STYLES.length];
@@ -277,31 +281,32 @@ public final class DailyMessageScheduler {
             + "[text kept private]"
             + "[text kept private]"
             + "[text kept private]"
-            + "[text kept private]";
+            + "[text kept private]" + voiceNote;
       }
       case "riddle" -> "[text kept private]"
           + "[text kept private]"
-          + "[text kept private]";
+          + "[text kept private]" + voiceNote;
       case "quote" -> {
         final Random rng = new Random();
         final boolean useFaker = rng.nextBoolean();
         final String[][] pool = useFaker ? FAKER_QUOTES : CS_QUOTES;
         final String[] picked = pool[rng.nextInt(pool.length)];
         final String label = useFaker ? "LoL pro (Faker) quote" : "CS pro quote";
-        yield "Here is a " + label + ": \"" + picked[0] + "\" — " + picked[1] + "\n"
+        yield "Here is a " + label + ": \"" + picked[0] + "\" - " + picked[1] + "\n"
             + "[text kept private]" + picked[1] + "' attribution, "
-            + "[text kept private]";
+            + "[text kept private]" + voiceNote;
       }
       case "daily roast" -> "[text kept private]"
           + "[text kept private]"
           + "[text kept private]"
-          + "[text kept private]";
+          + "[text kept private]"
+          + "[text kept private]"
+          + "[text kept private]"
+          + "Never apologetic. Under 3 sentences." + voiceNote;
       case "trivia" -> "[text kept private]"
           + "[text kept private]"
-          + "[text kept private]"
-          + "[text kept private]";
-      default -> "[text kept private]"
-          + "[text kept private]";
+          + "[text kept private]" + voiceNote;
+      default -> "[text kept private]" + voiceNote;
     };
   }
 }
