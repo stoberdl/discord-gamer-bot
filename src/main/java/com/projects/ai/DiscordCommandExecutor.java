@@ -181,6 +181,8 @@ public final class DiscordCommandExecutor {
           case "flair_remove_word" -> resultText = executeFlairRemoveWord(cmd);
           case "flair_list_words" -> resultText = executeFlairListWords();
 
+          case "set_bot_avatar" -> resultText = executeSetBotAvatar(jda, cmd);
+
           default -> logger.warn("Unknown command action: {}", action);
         }
 
@@ -1533,6 +1535,42 @@ public final class DiscordCommandExecutor {
       }
     }
     return eb.build();
+  }
+
+  // ========== BOT AVATAR ==========
+
+  private static String executeSetBotAvatar(final JDA jda, final JsonObject cmd) {
+    if (!cmd.has("url")) return "[set_bot_avatar requires 'url']";
+    String url = cmd.get("url").getAsString();
+
+    if (url.contains("cdn.discordapp.com") && url.contains(".webp")) {
+      url = url.replace(".webp", ".png");
+    }
+
+    File tmp = null;
+    try {
+      final String lower = url.split("\\?")[0].toLowerCase();
+      final String ext = lower.endsWith(".png") ? ".png"
+          : lower.endsWith(".gif") ? ".gif"
+          : ".jpg";
+      tmp = File.createTempFile("r_pfp_url_", ext);
+
+      final java.net.http.HttpClient client = java.net.http.HttpClient.newHttpClient();
+      final java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder()
+          .uri(java.net.URI.create(url))
+          .header("User-Agent", "Mozilla/5.0 (compatible; DiscordBot)")
+          .build();
+      client.send(req, java.net.http.HttpResponse.BodyHandlers.ofFile(tmp.toPath()));
+
+      com.projects.ReadyCheckManager.setManualAvatar(tmp);
+      logger.info("Bot avatar set from URL: {}", url);
+      return null;
+    } catch (final Exception e) {
+      logger.error("Failed to set bot avatar from URL: {}", url, e);
+      return "[Failed to set bot avatar: " + e.getMessage() + "]";
+    } finally {
+      if (tmp != null && tmp.exists()) tmp.delete();
+    }
   }
 
   public record Result(String text, List<MessageEmbed> embeds, List<String> imagePaths, List<String> gifUrls) {
