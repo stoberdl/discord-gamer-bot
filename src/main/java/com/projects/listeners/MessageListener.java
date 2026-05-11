@@ -767,14 +767,45 @@ public final class MessageListener extends ListenerAdapter {
     final String finalModel = model;
 
     Thread.startVirtualThread(() -> {
+      // If the message (or a replied-to message) contains an X/Twitter link,
+      // wait 5s so Discord has time to parse the embed, then re-fetch the message to read it.
       final boolean hasXLink = finalMessage.contains("x.com/") || finalMessage.contains("twitter.com/")
           || (event.getMessage().getReferencedMessage() != null
               && (event.getMessage().getReferencedMessage().getContentRaw().contains("x.com/")
                   || event.getMessage().getReferencedMessage().getContentRaw().contains("twitter.com/")));
+      String xEmbedContext = null;
       if (hasXLink) {
-        try { Thread.sleep(4000); } catch (final InterruptedException ie) {
+        try { Thread.sleep(5000); } catch (final InterruptedException ie) {
           Thread.currentThread().interrupt();
           return;
+        }
+        // Re-fetch the message to grab the now-loaded embed
+        try {
+          final Message refreshed = event.getChannel()
+              .retrieveMessageById(event.getMessageId()).complete();
+          if (refreshed != null && !refreshed.getEmbeds().isEmpty()) {
+            final net.dv8tion.jda.api.entities.MessageEmbed embed = refreshed.getEmbeds().get(0);
+            final StringBuilder eb = new StringBuilder("[X/Twitter embed: ");
+            if (embed.getAuthor() != null && embed.getAuthor().getName() != null) {
+              eb.append("author=").append(embed.getAuthor().getName()).append(", ");
+            }
+            if (embed.getTitle() != null) {
+              eb.append("title=").append(embed.getTitle()).append(", ");
+            }
+            if (embed.getDescription() != null) {
+              final String desc = embed.getDescription().length() > 500
+                  ? embed.getDescription().substring(0, 500) + "..." : embed.getDescription();
+              eb.append("text=").append(desc).append(", ");
+            }
+            if (embed.getImage() != null && embed.getImage().getUrl() != null) {
+              eb.append("image=").append(embed.getImage().getUrl());
+            }
+            eb.append("]");
+            xEmbedContext = eb.toString();
+            logger.info("[X-EMBED] Captured embed after delay: {}", xEmbedContext.length() > 120 ? xEmbedContext.substring(0, 120) + "..." : xEmbedContext);
+          }
+        } catch (final Exception xe) {
+          logger.debug("[X-EMBED] Failed to re-fetch message for embed: {}", xe.getMessage());
         }
       }
 
@@ -802,11 +833,12 @@ public final class MessageListener extends ListenerAdapter {
           historyImageFiles.addAll(collectImagesFromHistory(event));
         }
 
-        // Build prompt: append image path(s) so Claude CLI loads them as vision input
+        final String baseMessage = (xEmbedContext != null && !finalMessage.contains(xEmbedContext))
+            ? xEmbedContext + "\n" + finalMessage : finalMessage;
         final String prompt;
         final boolean hasAnyImage = tempImageFile != null || !historyImageFiles.isEmpty();
         if (hasAnyImage) {
-          final StringBuilder sb = new StringBuilder(finalMessage.isEmpty() ? "" : finalMessage);
+          final StringBuilder sb = new StringBuilder(baseMessage.isEmpty() ? "" : baseMessage);
           if (tempImageFile != null) {
             if (sb.length() > 0) sb.append("\n");
             sb.append(tempImageFile.getAbsolutePath());
@@ -817,7 +849,7 @@ public final class MessageListener extends ListenerAdapter {
           }
           prompt = sb.toString();
         } else {
-          prompt = finalMessage;
+          prompt = baseMessage;
         }
 
         final String allowedTools = AiConfig.getAllowedToolsFlag(userId);
