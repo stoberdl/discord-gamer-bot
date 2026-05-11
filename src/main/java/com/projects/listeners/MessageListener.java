@@ -29,6 +29,7 @@ import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.messages.MessageSnapshot;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
@@ -158,7 +159,7 @@ public final class MessageListener extends ListenerAdapter {
       processedMessages.clear();
     }
 
-    final String messageContent = event.getMessage().getContentRaw().trim();
+    final String messageContent = getEffectiveContent(event.getMessage());
 
     ConversationLogger.logMessage(
         event.getAuthor().getName(), event.getAuthor().getId(), messageContent);
@@ -652,7 +653,7 @@ public final class MessageListener extends ListenerAdapter {
   }
 
   private void handleBotMention(final MessageReceivedEvent event) {
-    final String raw = event.getMessage().getContentRaw().trim();
+    final String raw = getEffectiveContent(event.getMessage());
     final String selfId = event.getJDA().getSelfUser().getId();
     final String mentionText = raw.replaceAll("<@!?" + selfId + ">", "").trim();
     logger.debug("Bot mention - raw: '{}', mentionText: '{}'", raw, mentionText);
@@ -1297,6 +1298,30 @@ public final class MessageListener extends ListenerAdapter {
       logger.debug("Could not load master_log: {}", e.getMessage());
       return null;
     }
+  }
+
+  /**
+   * Returns the effective text content of a message, falling back to forwarded message
+   * snapshot content when the raw content is empty (Discord forwarded messages).
+   */
+  private static String getEffectiveContent(final Message message) {
+    final String raw = message.getContentRaw().trim();
+    if (!raw.isEmpty()) {
+      return raw;
+    }
+    final List<MessageSnapshot> snapshots = message.getMessageSnapshots();
+    if (snapshots == null || snapshots.isEmpty()) {
+      return "";
+    }
+    final StringBuilder sb = new StringBuilder();
+    for (final MessageSnapshot snap : snapshots) {
+      final String content = snap.getContentRaw();
+      if (content != null && !content.isBlank()) {
+        if (sb.length() > 0) sb.append("\n");
+        sb.append("[forwarded] ").append(content);
+      }
+    }
+    return sb.toString().trim();
   }
 
   private void sendChunked(final MessageReceivedEvent event, final String text) {
