@@ -180,18 +180,6 @@ public final class MessageListener extends ListenerAdapter {
       logger.info("[LURKER] roll miss ({}) in #{}", String.format("%.4f", lurkerRoll), lurkerChannel);
     }
 
-    if (random.nextDouble() < 0.01) {
-      final Member landmineMember = event.getMember();
-      if (landmineMember != null && !landmineMember.hasPermission(Permission.ADMINISTRATOR)) {
-        event.getChannel().sendMessage(
-            "💣 **BOOM** — " + event.getAuthor().getAsMention() + "[text kept private]"
-        ).queue();
-        landmineMember.timeoutFor(10, TimeUnit.MINUTES).queue(
-            null,
-            err -> logger.warn("Landmine timeout failed for {}: {}", landmineMember.getUser().getName(), err.getMessage())
-        );
-      }
-    }
 
     if (messageContent.startsWith("!steg")) {
       handleSteg(event, messageContent);
