@@ -32,15 +32,15 @@ public final class DailyMessageScheduler {
         return t;
       });
 
-  private static final String[] CONTENT_TYPES = {"joke", "quote", "joke", "daily roast", "joke", "trivia", "quote", "riddle"};
+  private static final String[] CONTENT_TYPES = {"food", "quote", "food", "daily roast", "trivia", "quote", "food", "trivia"};
 
-  private static final String[] JOKE_STYLES = {
-    "a dark humour joke",
-    "a self-aware absurdist joke",
+  private static final String[] FOOD_SPOTLIGHTS = {
+    "Taco Bell Crunchwrap Supreme",
+    "[text kept private]",
+    "Domino's ExtravaganZZa pizza",
     "[text kept private]",
     "[text kept private]",
     "[text kept private]",
-    "a dry, deadpan one-liner",
     "[text kept private]",
     "[text kept private]"
   };
@@ -112,6 +112,50 @@ public final class DailyMessageScheduler {
     {"[text kept private]", "Faker"},
     {"[text kept private]", "Faker"},
     {"[text kept private]", "Faker"},
+  };
+
+  private static final String[][] LOL_PRO_QUOTES = {
+    {"[text kept private]", "Caps"},
+    {"[text kept private]", "Caps"},
+    {"[text kept private]", "Caps"},
+    {"[text kept private]", "Doublelift"},
+    {"[text kept private]", "Doublelift"},
+    {"[text kept private]", "Doublelift"},
+    {"[text kept private]", "Doublelift"},
+    {"[text kept private]", "Chovy"},
+    {"[text kept private]", "Chovy"},
+    {"[text kept private]", "Chovy"},
+    {"[text kept private]", "Ruler"},
+    {"[text kept private]", "Ruler"},
+    {"[text kept private]", "Ruler"},
+    {"[text kept private]", "ShowMaker"},
+    {"[text kept private]", "ShowMaker"},
+    {"[text kept private]", "Peanut"},
+    {"[text kept private]", "Peanut"},
+    {"[text kept private]", "Zeus"},
+    {"[text kept private]", "Zeus"},
+    {"[text kept private]", "Smeb"},
+  };
+
+  private static final String[][] APEX_QUOTES = {
+    {"[text kept private]", "ImperialHal"},
+    {"[text kept private]", "ImperialHal"},
+    {"[text kept private]", "ImperialHal"},
+    {"[text kept private]", "ImperialHal"},
+    {"[text kept private]", "ImperialHal"},
+    {"[text kept private]", "ImperialHal"},
+    {"[text kept private]", "ImperialHal"},
+    {"[text kept private]", "HisWattson"},
+    {"[text kept private]", "HisWattson"},
+    {"[text kept private]", "HisWattson"},
+    {"[text kept private]", "HisWattson"},
+    {"[text kept private]", "HisWattson"},
+    {"[text kept private]", "Mande"},
+    {"[text kept private]", "Mande"},
+    {"[text kept private]", "Mande"},
+    {"[text kept private]", "Mande"},
+    {"[text kept private]", "Mande"},
+    {"[text kept private]", "Mande"},
   };
 
   private DailyMessageScheduler() {}
@@ -275,23 +319,23 @@ public final class DailyMessageScheduler {
         + "[text kept private]"
         + "improvise within it.";
     return switch (contentType) {
-      case "joke" -> {
-        final String jokeStyle = JOKE_STYLES[LocalDate.now(EST).getDayOfYear() % JOKE_STYLES.length];
-        yield "[text kept private]" + jokeStyle + ". "
-            + "[text kept private]"
+      case "food" -> {
+        final String food = FOOD_SPOTLIGHTS[LocalDate.now(EST).getDayOfYear() % FOOD_SPOTLIGHTS.length];
+        yield "[text kept private]"
+            + "[text kept private]" + food + "**. "
             + "[text kept private]"
             + "[text kept private]"
             + "[text kept private]" + voiceNote;
       }
-      case "riddle" -> "[text kept private]"
-          + "[text kept private]"
-          + "[text kept private]" + voiceNote;
       case "quote" -> {
         final Random rng = new Random();
-        final boolean useFaker = rng.nextBoolean();
-        final String[][] pool = useFaker ? FAKER_QUOTES : CS_QUOTES;
+        final int pick = rng.nextInt(4);        final String[][] pool;
+        final String label;
+        if (pick == 0) { pool = FAKER_QUOTES; label = "Faker (LoL GOAT) quote"; }
+        else if (pick == 1) { pool = LOL_PRO_QUOTES; label = "LoL pro quote"; }
+        else if (pick == 2) { pool = APEX_QUOTES; label = "Apex pro/streamer quote"; }
+        else { pool = CS_QUOTES; label = "CS pro quote"; }
         final String[] picked = pool[rng.nextInt(pool.length)];
-        final String label = useFaker ? "LoL pro (Faker) quote" : "CS pro quote";
         yield "Here is a " + label + ": \"" + picked[0] + "\" - " + picked[1] + "\n"
             + "[text kept private]" + picked[1] + "' attribution, "
             + "[text kept private]" + voiceNote;

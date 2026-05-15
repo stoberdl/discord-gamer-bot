@@ -23,8 +23,6 @@ COPY pom.xml .
 RUN mvn dependency:go-offline -q
 
 COPY src ./src
-COPY normal.png .
-COPY scary.jpg .
 
 RUN mvn clean package -DskipTests
 RUN cp target/gamer-bot-1.0-SNAPSHOT-jar-with-dependencies.jar app.jar

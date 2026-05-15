@@ -421,7 +421,6 @@ public final class ClaudeCliRunner {
       + "Use these when users ask to add, remove, or view words in the flair list.\n\n"
       + "BOT AVATAR:\n"
       + "[text kept private]"
-      + "[text kept private]"
       + "Actions are gated by the requesting user's Discord permissions. If they lack permission, the action fails.\n\n"
       + "GIT SAFETY RULES:\n"
       + "- You are on the dev/bot branch. NEVER switch to main or master.\n"

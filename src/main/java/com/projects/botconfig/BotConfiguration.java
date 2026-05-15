@@ -8,7 +8,6 @@ public class BotConfiguration {
   private static final Logger logger = LoggerFactory.getLogger(BotConfiguration.class);
 
   public static final long EIGHT_HOURS_MS = TimeUnit.HOURS.toMillis(8);
-  public static final long AVATAR_COOLDOWN_MS = TimeUnit.MINUTES.toMillis(10);
   public static final int MAX_MINUTES_COUNTDOWN = 1440;
   public static final int MIN_MINUTES_COUNTDOWN = 1;
 

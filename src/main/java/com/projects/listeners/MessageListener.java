@@ -975,18 +975,6 @@ public final class MessageListener extends ListenerAdapter {
       final Message.Attachment imageAttachment) {
     final String trimmed = mentionText == null ? "" : mentionText.trim().toLowerCase();
 
-    if (trimmed.equals("clear pfp")) {
-      Thread.startVirtualThread(() -> {
-        try {
-          com.projects.ReadyCheckManager.clearManualAvatar();
-          event.getChannel().sendMessage("[text kept private]").queue();
-        } catch (final Exception e) {
-          event.getChannel().sendMessage("failed to clear pfp: " + e.getMessage()).queue();
-        }
-      });
-      return true;
-    }
-
     if (trimmed.equals("set pfp")) {
       if (imageAttachment == null) {
         event.getChannel().sendMessage("attach an image with `set pfp`.").queue();
@@ -1001,7 +989,7 @@ public final class MessageListener extends ListenerAdapter {
             return;
           }
           com.projects.ReadyCheckManager.setManualAvatar(raw);
-          event.getChannel().sendMessage("[text kept private]").queue();
+          event.getChannel().sendMessage("done").queue();
         } catch (final Exception e) {
           event.getChannel().sendMessage("failed to set pfp: " + e.getMessage()).queue();
         } finally {

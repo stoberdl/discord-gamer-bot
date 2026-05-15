@@ -23,7 +23,6 @@ import net.dv8tion.jda.api.interactions.components.ActionRow;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import static com.projects.ReadyCheckManager.updateBotAvatar;
 
 public final class ReadyCheckScheduler {
   private static final Logger logger = LoggerFactory.getLogger(ReadyCheckScheduler.class);
@@ -140,7 +139,6 @@ public final class ReadyCheckScheduler {
     scheduler.scheduleWithFixedDelay(() -> {
       try {
         updateAllReadyCheckCountdowns();
-        updateBotAvatar();
       } catch (final Exception e) {
         logger.error("Error in periodic updater: {}", e.getMessage(), e);
       }

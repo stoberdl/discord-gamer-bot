@@ -36,14 +36,6 @@ public final class ReadyCheckManager {
     private static JDA globalJDA;
     private static boolean specialMode = false;
     private static final Random random = new Random();
-    private static final java.io.File AVATAR_STATE_FILE =
-            new java.io.File(System.getProperty("user.dir"), "avatar_state.txt");
-    private static final java.io.File AVATAR_OVERRIDE_FLAG =
-            new java.io.File(System.getProperty("user.dir"), "avatar_override.flag");
-    private static volatile boolean manualOverrideActive = false;
-    private static boolean lastSetWasSpecial = false;
-    private static long lastAvatarChange = 0;
-    private static final long AVATAR_COOLDOWN = 600000;
 
     private static final LocalTime SPECIAL_MODE_START = LocalTime.of(19, 0);    private static final LocalTime SPECIAL_MODE_END = LocalTime.of(4, 0);    private static final ZoneId SYSTEM_TIMEZONE = ZoneId.systemDefault();
 
@@ -101,114 +93,19 @@ public final class ReadyCheckManager {
 
     public static void setSpecialMode(final boolean enabled) {
         specialMode = enabled;
-        updateBotAvatar();
-    }
-
-    public static boolean isManualAvatarOverrideActive() {
-        return manualOverrideActive || AVATAR_OVERRIDE_FLAG.exists();
     }
 
     public static void setManualAvatar(final java.io.File rawImage) throws Exception {
         if (globalJDA == null) throw new IllegalStateException("JDA not ready");
         final java.io.File resized = com.projects.util.AvatarUtil.resizeTo128(rawImage);
         try {
-            manualOverrideActive = true;
-            java.nio.file.Files.writeString(AVATAR_OVERRIDE_FLAG.toPath(),
-                    String.valueOf(System.currentTimeMillis()));
             globalJDA.getSelfUser().getManager()
                     .setAvatar(Icon.from(resized))
                     .complete();
-            lastAvatarChange = System.currentTimeMillis();
-            logger.info("Manual avatar override set ({})", AVATAR_OVERRIDE_FLAG.getAbsolutePath());
+            logger.info("Bot avatar set from file");
         } finally {
             resized.delete();
         }
-    }
-
-    public static void clearManualAvatar() {
-        manualOverrideActive = false;
-        if (AVATAR_OVERRIDE_FLAG.exists() && !AVATAR_OVERRIDE_FLAG.delete()) {
-            logger.warn("Failed to delete avatar override flag");
-        }
-        lastSetWasSpecial = !specialMode;
-        lastAvatarChange = 0;
-        updateBotAvatar();
-    }
-
-    public static void updateBotAvatar() {
-        if (globalJDA == null) return;
-
-        if (isManualAvatarOverrideActive()) {
-            logger.debug("Manual avatar override active — skipping auto-update");
-            return;
-        }
-
-        long timeSinceLastChange = System.currentTimeMillis() - lastAvatarChange;
-        if (timeSinceLastChange < AVATAR_COOLDOWN) {
-            logger.debug("Avatar change on cooldown for {} more seconds",
-                    (AVATAR_COOLDOWN - timeSinceLastChange) / 1000);
-            return;
-        }
-
-        try {
-            String targetAvatar = specialMode ? "normal.png" : "scary.jpg";
-            java.io.File avatarFile = new java.io.File(targetAvatar);
-
-            if (!avatarFile.exists()) {
-                logger.warn("Avatar file not found: {}", targetAvatar);
-                return;
-            }
-
-            if (specialMode == lastSetWasSpecial) {
-                logger.debug("Avatar already matches current mode, skipping");
-                return;
-            }
-
-            globalJDA.getSelfUser().getManager()
-                    .setAvatar(Icon.from(avatarFile))
-                    .queue(
-                            success -> {
-                                logger.info("Avatar changed to: {}", targetAvatar);
-                                lastAvatarChange = System.currentTimeMillis();
-                                lastSetWasSpecial = specialMode;
-                                saveAvatarState();
-                            },
-                            error -> logger.error("Failed to change avatar: {}", error.getMessage())
-                    );
-        } catch (Exception e) {
-            logger.error("Error updating avatar: {}", e.getMessage());
-        }
-    }
-
-    private static void saveAvatarState() {
-        try {
-            java.nio.file.Files.writeString(AVATAR_STATE_FILE.toPath(), String.valueOf(lastSetWasSpecial));
-        } catch (Exception e) {
-            logger.warn("Failed to save avatar state: {}", e.getMessage());
-        }
-    }
-
-    private static void loadAvatarState() {
-        try {
-            if (AVATAR_STATE_FILE.exists()) {
-                String state = java.nio.file.Files.readString(AVATAR_STATE_FILE.toPath()).trim();
-                lastSetWasSpecial = Boolean.parseBoolean(state);
-                logger.info("Loaded avatar state from file: lastSetWasSpecial={}", lastSetWasSpecial);
-            }
-        } catch (Exception e) {
-            logger.warn("Failed to load avatar state: {}", e.getMessage());
-        }
-    }
-
-    public static void initializeBotAvatar() {
-        if (globalJDA == null) return;
-        loadAvatarState();
-        if (AVATAR_OVERRIDE_FLAG.exists()) {
-            manualOverrideActive = true;
-            logger.info("Manual avatar override flag found at startup ({}) — auto-switching paused",
-                    AVATAR_OVERRIDE_FLAG.getAbsolutePath());
-        }
-        updateBotAvatar();
     }
 
     public static Map<String, ReadyCheck> getActiveReadyChecks() {

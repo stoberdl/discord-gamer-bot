@@ -24,7 +24,6 @@ import net.dv8tion.jda.api.utils.cache.CacheFlag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import static com.projects.ReadyCheckManager.initializeBotAvatar;
 
 public final class Bot {
   private static final Logger logger = LoggerFactory.getLogger(Bot.class);
@@ -63,7 +62,6 @@ public final class Bot {
       ChannelRenameQueue.getInstance().init(jda);
       FlairWordList.loadFromDatabase();
       registerSlashCommands();
-      initializeBotAvatar();
       reportBuildFailure();
       reportTestFailure();
       NightlyCompactionScheduler.start(jda);
