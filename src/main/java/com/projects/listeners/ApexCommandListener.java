@@ -24,6 +24,7 @@ public final class ApexCommandListener extends ListenerAdapter {
       switch (event.getName()) {
         case "apextrack" -> handleApexTrack(event);
         case "apexsession" -> event.reply(ApexSessionManager.statusText()).queue();
+        case "apexrank" -> handleRankLookup(event);
         default -> {  }
       }
     } catch (final RuntimeException e) {
@@ -103,6 +104,37 @@ public final class ApexCommandListener extends ListenerAdapter {
       sb.append(snap.isPresent()
           ? snap.get().rankLabel() + ", " + snap.get().rp() + " RP"
           : "RP unavailable");
+      if (e.discordUserId != null && !e.discordUserId.isBlank()) {
+        sb.append(" — <@").append(e.discordUserId).append('>');
+      }
+      sb.append('\n');
+      sleep();
+    }
+    event.getHook().sendMessage(sb.toString()).queue();
+  }
+
+  private void handleRankLookup(final SlashCommandInteractionEvent event) {
+    final List<ApexRoster.Entry> roster = ApexRoster.all();
+    if (roster.isEmpty()) {
+      event.reply("Apex roster is empty. Add players with `/apextrack add`.").queue();
+      return;
+    }
+    event.deferReply().queue();
+    final StringBuilder sb = new StringBuilder("**Apex Ranks**\n");
+    for (final ApexRoster.Entry e : roster) {
+      final String platform = e.platform != null ? e.platform : "PC";
+      final Optional<RankSnapshot> snap = e.uid != null && !e.uid.isBlank()
+          ? AlsApiClient.fetchByUid(e.uid, platform)
+          : AlsApiClient.fetchByName(e.eaName, platform);
+      sb.append("• **").append(e.eaName).append("** — ");
+      if (snap.isPresent()) {
+        final RankSnapshot rs = snap.get();
+        sb.append(rs.rankLabel()).append(", ").append(rs.rp()).append(" RP");
+        if (rs.inGame()) sb.append(" 🎮");
+        else if (rs.online()) sb.append(" 🟢");
+      } else {
+        sb.append("unavailable");
+      }
       if (e.discordUserId != null && !e.discordUserId.isBlank()) {
         sb.append(" — <@").append(e.discordUserId).append('>');
       }

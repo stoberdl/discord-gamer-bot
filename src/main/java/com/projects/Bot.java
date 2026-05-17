@@ -191,7 +191,8 @@ public final class Bot {
                     new SubcommandData("channel", "Set the channel for all Apex tracking output")
                         .addOption(
                             OptionType.CHANNEL, "channel", "Target channel (defaults to here)", false)),
-            Commands.slash("apexsession", "Show the current Apex tracking session status"))
+            Commands.slash("apexsession", "Show the current Apex tracking session status"),
+            Commands.slash("apexrank", "Quick rank lookup for all players on the Apex roster"))
         .queue(
             success -> logger.info("Slash commands registered successfully!"),
             failure -> logger.error("Failed to register slash commands: ", failure));
