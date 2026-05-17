@@ -1,0 +1,138 @@
+package com.projects.apex;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Thin client for the Apex Legends Status (ALS) API {@code /bridge} endpoint.
+ * Used to read a player's current ranked RP. Key comes from {@code APEX_API_KEY}.
+ */
+public final class AlsApiClient {
+  private static final Logger logger = LoggerFactory.getLogger(AlsApiClient.class);
+  private static final String BASE = "https://api.mozambiquehe.re/bridge";
+  private static final String API_KEY =
+      System.getenv("APEX_API_KEY") == null ? "" : System.getenv("APEX_API_KEY").trim();
+  private static final OkHttpClient HTTP =
+      new OkHttpClient.Builder()
+          .connectTimeout(Duration.ofSeconds(15))
+          .readTimeout(Duration.ofSeconds(25))
+          .build();
+
+  /** A single point-in-time rank reading for one player. */
+  public record RankSnapshot(
+      String eaName,
+      String uid,
+      String platform,
+      int rp,
+      String rankName,
+      int rankDiv,
+      String selectedLegend,
+      boolean online,
+      boolean inGame,
+      Instant fetchedAt) {
+
+    /** Human-readable rank, e.g. "Gold 2" or "Unranked". */
+    public String rankLabel() {
+      if (rankName == null || rankName.isBlank() || "Unranked".equalsIgnoreCase(rankName)) {
+        return "Unranked";
+      }
+      return rankDiv > 0 ? rankName + " " + rankDiv : rankName;
+    }
+  }
+
+  private AlsApiClient() {}
+
+  /** True if an API key is configured. */
+  public static boolean isConfigured() {
+    return !API_KEY.isBlank();
+  }
+
+  /** Looks a player up by EA/Origin in-game name. */
+  public static Optional<RankSnapshot> fetchByName(final String eaName, final String platform) {
+    return fetch("player=" + enc(eaName) + "&platform=" + enc(platform), platform);
+  }
+
+  
+  public static Optional<RankSnapshot> fetchByUid(final String uid, final String platform) {
+    return fetch("uid=" + enc(uid) + "&platform=" + enc(platform), platform);
+  }
+
+  private static Optional<RankSnapshot> fetch(final String query, final String platform) {
+    if (API_KEY.isBlank()) {
+      logger.error("APEX_API_KEY not set — cannot query ALS API");
+      return Optional.empty();
+    }
+    final Request request =
+        new Request.Builder().url(BASE + "?auth=" + API_KEY + "&" + query).get().build();
+    try (Response response = HTTP.newCall(request).execute()) {
+      final String raw = response.body() == null ? "" : response.body().string();
+      if (!response.isSuccessful()) {
+        logger.warn("ALS API HTTP {}: {}", response.code(), trim(raw));
+        return Optional.empty();
+      }
+      final JsonObject json = JsonParser.parseString(raw).getAsJsonObject();
+      if (json.has("Error")) {
+        logger.warn("ALS API error: {}", json.get("Error").getAsString());
+        return Optional.empty();
+      }
+      return Optional.of(parse(json, platform));
+    } catch (final IOException e) {
+      logger.error("ALS API request failed", e);
+      return Optional.empty();
+    } catch (final RuntimeException e) {
+      logger.error("ALS API response could not be parsed", e);
+      return Optional.empty();
+    }
+  }
+
+  private static RankSnapshot parse(final JsonObject json, final String platform) {
+    final JsonObject global = json.getAsJsonObject("global");
+    final JsonObject rank = global.getAsJsonObject("rank");
+    final JsonObject realtime =
+        json.has("realtime") && json.get("realtime").isJsonObject()
+            ? json.getAsJsonObject("realtime")
+            : null;
+    return new RankSnapshot(
+        str(global, "name"),
+        str(global, "uid"),
+        platform,
+        intOf(rank, "rankScore"),
+        str(rank, "rankName"),
+        intOf(rank, "rankDiv"),
+        realtime == null ? "" : str(realtime, "selectedLegend"),
+        realtime != null && intOf(realtime, "isOnline") == 1,
+        realtime != null && intOf(realtime, "isInGame") == 1,
+        Instant.now());
+  }
+
+  private static String str(final JsonObject o, final String key) {
+    return o != null && o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsString() : "";
+  }
+
+  private static int intOf(final JsonObject o, final String key) {
+    try {
+      return o != null && o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsInt() : 0;
+    } catch (final NumberFormatException e) {
+      return 0;
+    }
+  }
+
+  private static String enc(final String s) {
+    return URLEncoder.encode(s == null ? "" : s, StandardCharsets.UTF_8);
+  }
+
+  private static String trim(final String s) {
+    return s.length() > 200 ? s.substring(0, 200) : s;
+  }
+}

@@ -1,0 +1,278 @@
+package com.projects.ai;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.projects.botconfig.AppPaths;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+
+public final class RebuildSummaryReporter {
+  private static final Logger logger = LoggerFactory.getLogger(RebuildSummaryReporter.class);
+
+  private static final String PROJECT_DIR = AppPaths.PROJECT_DIR;
+  private static final Path REQUEST_FILE = Paths.get(PROJECT_DIR, "logs/rebuild_request.json");
+  private static final Path STATUS_FILE = Paths.get(PROJECT_DIR, "logs/rebuild_status.txt");
+  private static final Path LAST_COMMIT_FILE =
+      Paths.get(PROJECT_DIR, "logs/last_summarized_commit.txt");
+
+  private static final int MAX_DIFF_CHARS = 12000;
+  private static final int CLAUDE_TIMEOUT_SEC = 150;
+  private static final int MAX_DISCORD_CHARS = 1800;
+
+  private static final String SYSTEM_PROMPT =
+      "You summarize git commits for a software project's developer channel. "
+          + "[text kept private]"
+          + "[text kept private]"
+          + "[text kept private]"
+          + "[text kept private]"
+          + "the summary.";
+
+  private RebuildSummaryReporter() {}
+
+  
+  public static void recordRebuildRequest(final String channelId, final String userId,
+      final String instruction) {
+    try {
+      Files.createDirectories(REQUEST_FILE.getParent());
+      final JsonObject o = new JsonObject();
+      o.addProperty("channelId", channelId);
+      o.addProperty("userId", userId);
+      o.addProperty("instruction", instruction == null ? "" : instruction);
+      Files.writeString(REQUEST_FILE, new Gson().toJson(o), StandardCharsets.UTF_8);
+    } catch (final IOException e) {
+      logger.error("Failed to record rebuild request", e);
+    }
+  }
+
+  /** On startup: if this restart followed a {@code !rebuild}, post the summary. */
+  public static void report(final JDA jda) {
+    Thread.startVirtualThread(() -> {
+      try {
+        runReport(jda);
+      } catch (final RuntimeException e) {
+        logger.error("Rebuild summary reporter failed", e);
+      }
+    });
+  }
+
+  private static void runReport(final JDA jda) {
+    if (!Files.exists(REQUEST_FILE)) {
+      return;    }
+    final String channelId = readChannelId();
+    final TextChannel channel = channelId == null ? null : jda.getTextChannelById(channelId);
+    if (channel == null) {
+      logger.warn("Rebuild summary: channel {} unavailable", channelId);
+      cleanup();
+      return;
+    }
+
+    final String status = readFile(STATUS_FILE);
+    if (status != null && !status.isBlank()) {
+      final String kind = status.startsWith("FAILED_TESTS") ? "tests failed" : "build failed";
+      final String detail = status.contains("\n") ? status.substring(status.indexOf('\n') + 1) : "";
+      channel.sendMessage("❌ **Rebuild — " + kind + "[text kept private]"
+          + codeBlock(detail)).queue();
+      cleanup();
+      return;
+    }
+
+    final String head = git("rev-parse", "HEAD");
+    if (head == null) {
+      channel.sendMessage("✅ Rebuilt and back online.").queue();
+      cleanup();
+      return;
+    }
+    final String last = trimOrNull(readFile(LAST_COMMIT_FILE));
+    if (head.equals(last)) {
+      channel.sendMessage("[text kept private]").queue();
+      cleanup();
+      return;
+    }
+
+    final String range = (last != null && commitExists(last)) ? last + "..HEAD" : "HEAD~1..HEAD";
+    final String stat = git("diff", "--stat", range, "--", ":(exclude)logs");
+    final String diff = git("diff", range, "--", ":(exclude)logs",
+        ":(exclude)*.png", ":(exclude)*.jpg", ":(exclude)*.flag", ":(exclude)avatar_state.txt");
+    final String commits = git("log", "--no-merges", "--format=- %s", range);
+
+    if (diff == null || diff.isBlank()) {
+      channel.sendMessage("[text kept private]")
+          .queue();
+      writeLastCommit(head);
+      cleanup();
+      return;
+    }
+
+    final String shortHash = head.length() >= 7 ? head.substring(0, 7) : head;
+    final String summary = summarize(commits, stat, diff);
+    final String body = (summary != null && !summary.isBlank())
+        ? summary
+        : "_(Claude summary unavailable)_\nCommits:\n" + safe(commits);
+    channel.sendMessage(
+        "🔧 **Rebuild summary** — commit `" + shortHash + "`\n" + truncate(body, MAX_DISCORD_CHARS))
+        .queue();
+    writeLastCommit(head);
+    cleanup();
+  }
+
+  // ── Claude (Haiku) ───────────────────────────────────────────────────────
+
+  private static String summarize(final String commits, final String stat, final String diff) {
+    final String prompt = "Commit message(s):\n" + safe(commits)
+        + "\n\nChanged files:\n" + safe(stat)
+        + "\n\nCode diff:\n" + truncate(diff, MAX_DIFF_CHARS);
+    final List<String> cmd = List.of(
+        "claude", "--print", "--model", "haiku", "--dangerously-skip-permissions",
+        "--system-prompt", SYSTEM_PROMPT, prompt);
+    try {
+      final ProcessBuilder pb = new ProcessBuilder(cmd);
+      pb.directory(new File(PROJECT_DIR));
+      pb.redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));
+      pb.redirectErrorStream(false);
+      final Process process = pb.start();
+      final StringBuilder out = new StringBuilder();
+      try (BufferedReader reader = new BufferedReader(
+          new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+          out.append(line).append('\n');
+        }
+      }
+      if (!process.waitFor(CLAUDE_TIMEOUT_SEC, TimeUnit.SECONDS)) {
+        process.destroyForcibly();
+        logger.warn("Claude Haiku summary timed out");
+        return null;
+      }
+      return out.toString().trim();
+    } catch (final IOException e) {
+      logger.error("Claude Haiku summary failed", e);
+      return null;
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return null;
+    }
+  }
+
+  // ── git ──────────────────────────────────────────────────────────────────
+
+  private static boolean commitExists(final String ref) {
+    return git("cat-file", "-e", ref + "^{commit}") != null;
+  }
+
+  /** Runs a git command in the project dir; returns trimmed stdout, or null on failure. */
+  private static String git(final String... args) {
+    final List<String> cmd = new ArrayList<>();
+    cmd.add("git");
+    cmd.add("-C");
+    cmd.add(PROJECT_DIR);
+    for (final String a : args) {
+      cmd.add(a);
+    }
+    try {
+      final Process process = new ProcessBuilder(cmd).redirectErrorStream(false).start();
+      final StringBuilder out = new StringBuilder();
+      try (BufferedReader reader = new BufferedReader(
+          new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+          out.append(line).append('\n');
+        }
+      }
+      if (!process.waitFor(30, TimeUnit.SECONDS)) {
+        process.destroyForcibly();
+        return null;
+      }
+      return process.exitValue() == 0 ? out.toString().trim() : null;
+    } catch (final IOException e) {
+      logger.error("git {} failed", String.join(" ", args), e);
+      return null;
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return null;
+    }
+  }
+
+  // ── state files ──────────────────────────────────────────────────────────
+
+  private static String readChannelId() {
+    try {
+      final JsonObject o =
+          JsonParser.parseString(Files.readString(REQUEST_FILE)).getAsJsonObject();
+      return o.has("channelId") ? o.get("channelId").getAsString() : null;
+    } catch (final IOException | RuntimeException e) {
+      logger.error("Could not read rebuild_request.json", e);
+      return null;
+    }
+  }
+
+  private static void writeLastCommit(final String head) {
+    try {
+      Files.writeString(LAST_COMMIT_FILE, head, StandardCharsets.UTF_8);
+    } catch (final IOException e) {
+      logger.warn("Failed to write last_summarized_commit.txt", e);
+    }
+  }
+
+  private static void cleanup() {
+    deleteQuietly(REQUEST_FILE);
+    deleteQuietly(STATUS_FILE);
+  }
+
+  private static void deleteQuietly(final Path path) {
+    try {
+      Files.deleteIfExists(path);
+    } catch (final IOException e) {
+      logger.warn("Failed to delete {}", path, e);
+    }
+  }
+
+  private static String readFile(final Path path) {
+    try {
+      return Files.exists(path) ? Files.readString(path) : null;
+    } catch (final IOException e) {
+      logger.warn("Failed to read {}", path, e);
+      return null;
+    }
+  }
+
+  // ── formatting ───────────────────────────────────────────────────────────
+
+  private static String trimOrNull(final String s) {
+    if (s == null) {
+      return null;
+    }
+    final String t = s.trim();
+    return t.isEmpty() ? null : t;
+  }
+
+  private static String safe(final String s) {
+    return s == null ? "(none)" : s;
+  }
+
+  private static String truncate(final String s, final int max) {
+    if (s == null) {
+      return "";
+    }
+    return s.length() > max ? s.substring(0, max) + "\n…(truncated)" : s;
+  }
+
+  private static String codeBlock(final String s) {
+    final String body = truncate(s == null ? "" : s, 1500);
+    return "```\n" + body + "\n```";
+  }
+}

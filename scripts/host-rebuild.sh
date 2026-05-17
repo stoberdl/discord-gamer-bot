@@ -1,0 +1,67 @@
+#!/bin/bash
+# Host rebuild loop for gamer-bot — the systemd (non-Docker) deployment.
+#
+# The bot exits with code 42 to request a rebuild (the Discord !rebuild command).
+# This wrapper then runs tests, builds the JAR, commits to dev/bot, pushes, and
+# restarts the bot. On test/build failure it rolls back and restarts the last
+# good JAR. Any other exit code is treated as a crash and simply restarted.
+set -u
+
+REPO="/home/bot/Gamer-Bot"
+RUN_DIR="/home/bot/.gamer-bot"
+GOOD_JAR="$RUN_DIR/app-good.jar"
+BUILT_JAR="target/gamer-bot-1.0-SNAPSHOT-jar-with-dependencies.jar"
+STATUS_FILE="$REPO/logs/rebuild_status.txt"
+
+export MAVEN_OPTS="-Xmx512m -XX:MaxMetaspaceSize=128m"
+
+cd "$REPO" || { echo "repo $REPO missing"; exit 1; }
+mkdir -p "$RUN_DIR" "$REPO/logs"
+
+# Build the JAR and promote it to the known-good location. GOOD_JAR lives
+# outside the repo so 'mvn clean' and 'git clean' cannot touch it.
+promote() {
+  mvn clean package -DskipTests -q 2>/tmp/gb-build-error.log || return 1
+  cp "$BUILT_JAR" "$GOOD_JAR"
+}
+
+if [ ! -f "$GOOD_JAR" ]; then
+  echo "=== Initial build ==="
+  promote || { echo "Initial build failed"; cat /tmp/gb-build-error.log; exit 1; }
+fi
+
+while true; do
+  echo "=== Starting bot ==="
+  java -jar "$GOOD_JAR"
+  EXIT_CODE=$?
+
+  if [ "$EXIT_CODE" -ne 42 ]; then
+    echo "=== Bot exited (code $EXIT_CODE) — restarting in 5s ==="
+    sleep 5
+    continue
+  fi
+
+  echo "=== Rebuild requested ==="
+  rm -f "$STATUS_FILE"
+
+  if ! mvn test -q 2>/tmp/gb-test-error.log; then
+    echo "=== TESTS FAILED — rolling back ==="
+    { echo "FAILED_TESTS"; tail -c 3000 /tmp/gb-test-error.log; } > "$STATUS_FILE"
+    git checkout -- . ; git clean -fd -e logs
+    sleep 2
+    continue
+  fi
+
+  if promote; then
+    echo "=== Build succeeded ==="
+    git add -A
+    git diff --cached --quiet || git commit -m "bot: auto-commit after rebuild"
+    git push origin dev/bot 2>/tmp/gb-push-error.log \
+      || echo "Push failed: $(cat /tmp/gb-push-error.log)"
+  else
+    echo "=== BUILD FAILED — rolling back ==="
+    { echo "FAILED_BUILD"; tail -c 3000 /tmp/gb-build-error.log; } > "$STATUS_FILE"
+    git checkout -- . ; git clean -fd -e logs
+  fi
+  sleep 2
+done

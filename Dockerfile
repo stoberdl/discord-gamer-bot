@@ -11,8 +11,11 @@ RUN apt-get update && apt-get install -y maven curl git openssh-client \
     && apt-get install -y nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-RUN useradd -m -s /bin/bash -u 1001 botuser \
+RUN userdel -r ubuntu 2>/dev/null || true \
+    && useradd -m -s /bin/bash -u 1000 botuser \
     && mkdir -p /app && chown -R botuser:botuser /app
+
+ENV PUPPETEER_SKIP_DOWNLOAD=true
 
 RUN npm install -g @anthropic-ai/claude-code ccusage
 
@@ -26,8 +29,6 @@ COPY src ./src
 
 RUN mvn clean package -DskipTests
 RUN cp target/gamer-bot-1.0-SNAPSHOT-jar-with-dependencies.jar app.jar
-
-RUN java -cp app.jar com.microsoft.playwright.CLI install chromium || true
 
 RUN chown -R botuser:botuser /app
 

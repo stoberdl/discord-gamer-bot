@@ -4,8 +4,11 @@ import com.projects.ai.ChannelRenameQueue;
 import com.projects.ai.FlairWordList;
 import com.projects.ai.DailyMessageScheduler;
 import com.projects.ai.NightlyCompactionScheduler;
+import com.projects.ai.RebuildSummaryReporter;
 import com.projects.ai.ReminderScheduler;
 import com.projects.ai.StartupMessageQueue;
+import com.projects.apex.ApexPresenceListener;
+import com.projects.apex.ApexSessionManager;
 import com.projects.botconfig.BotConfig;
 import com.projects.listeners.*;
 import java.io.File;
@@ -18,6 +21,7 @@ import net.dv8tion.jda.api.interactions.commands.Command;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import net.dv8tion.jda.api.interactions.commands.build.OptionData;
+import net.dv8tion.jda.api.interactions.commands.build.SubcommandData;
 import net.dv8tion.jda.api.requests.GatewayIntent;
 import net.dv8tion.jda.api.utils.MemberCachePolicy;
 import net.dv8tion.jda.api.utils.cache.CacheFlag;
@@ -45,7 +49,7 @@ public final class Bot {
       jda =
           JDABuilder.createDefault(botToken)
               .enableIntents(EnumSet.allOf(GatewayIntent.class))
-              .enableCache(CacheFlag.MEMBER_OVERRIDES)
+              .enableCache(CacheFlag.MEMBER_OVERRIDES, CacheFlag.ACTIVITY, CacheFlag.ONLINE_STATUS)
               .setMemberCachePolicy(MemberCachePolicy.ALL)
               .addEventListeners(new CommandListener())
               .addEventListeners(new MessageListener())
@@ -53,6 +57,8 @@ public final class Bot {
               .addEventListeners(new ButtonListener())
               .addEventListeners(new SelectionMenuListener())
               .addEventListeners(new MessageDeleteListener())
+              .addEventListeners(new ApexPresenceListener())
+              .addEventListeners(new ApexCommandListener())
               .build();
 
       jda.awaitReady();
@@ -64,10 +70,12 @@ public final class Bot {
       registerSlashCommands();
       reportBuildFailure();
       reportTestFailure();
+      RebuildSummaryReporter.report(jda);
       NightlyCompactionScheduler.start(jda);
       DailyMessageScheduler.start(jda);
       ReminderScheduler.start(jda);
       StartupMessageQueue.processOnStartup(jda);
+      ApexSessionManager.start(jda);
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
       Thread.currentThread().interrupt();
@@ -169,7 +177,21 @@ public final class Bot {
                     .addChoices(
                         new Command.Choice("Today", "today"),
                         new Command.Choice("Weekly (last 7 days)", "weekly"),
-                        new Command.Choice("All-time total", "total"))))
+                        new Command.Choice("All-time total", "total"))),
+            Commands.slash("apextrack", "Manage Apex RP session tracking")
+                .addSubcommands(
+                    new SubcommandData("add", "Add a player to the Apex tracking roster")
+                        .addOption(OptionType.STRING, "name", "Apex / EA in-game name", true)
+                        .addOption(
+                            OptionType.STRING, "platform", "PC, PS4, X1 or SWITCH (default PC)", false)
+                        .addOption(OptionType.USER, "discord", "Discord user to link (optional)", false),
+                    new SubcommandData("remove", "Remove a player from the roster")
+                        .addOption(OptionType.STRING, "name", "EA in-game name to remove", true),
+                    new SubcommandData("list", "Show tracked players and their current RP"),
+                    new SubcommandData("channel", "Set the channel for all Apex tracking output")
+                        .addOption(
+                            OptionType.CHANNEL, "channel", "Target channel (defaults to here)", false)),
+            Commands.slash("apexsession", "Show the current Apex tracking session status"))
         .queue(
             success -> logger.info("Slash commands registered successfully!"),
             failure -> logger.error("Failed to register slash commands: ", failure));

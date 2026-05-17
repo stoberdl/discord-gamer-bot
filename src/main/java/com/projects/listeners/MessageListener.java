@@ -3,6 +3,7 @@ package com.projects.listeners;
 import com.projects.ReadyCheckManager;
 import com.projects.ai.ClaudeCliRunner;
 import com.projects.ai.ConversationLogger;
+import com.projects.ai.RebuildSummaryReporter;
 import com.projects.ai.DiscordCommandExecutor;
 import com.projects.ai.JailbreakFilter;
 import com.projects.ai.ServerContextBuilder;
@@ -304,6 +305,7 @@ public final class MessageListener extends ListenerAdapter {
         ? messageContent.substring(8).trim() : "";
 
     if (instruction.isEmpty()) {
+      RebuildSummaryReporter.recordRebuildRequest(event.getChannel().getId(), userId, "");
       event.getChannel().sendMessage("Rebuilding and restarting...").queue(
           msg -> System.exit(42));
       return;
@@ -319,6 +321,8 @@ public final class MessageListener extends ListenerAdapter {
 
         final String truncated = response.length() > 1800
             ? response.substring(0, 1800) + "..." : response;
+        RebuildSummaryReporter.recordRebuildRequest(
+            event.getChannel().getId(), userId, instruction);
         event.getChannel().sendMessage(truncated + "\n\nRebuilding...").queue(
             msg -> System.exit(42));
       } catch (final Exception e) {
