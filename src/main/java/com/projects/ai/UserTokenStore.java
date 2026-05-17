@@ -17,7 +17,7 @@ import org.slf4j.LoggerFactory;
 public final class UserTokenStore {
   private static final Logger logger = LoggerFactory.getLogger(UserTokenStore.class);
   private static final Path STORE_PATH =
-      Paths.get("[text kept private]");
+      Paths.get(com.projects.botconfig.AppPaths.PROJECT_DIR, "logs/user_tokens.json");
   private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
   public record UserUsage(long tokens, double cost, int requests) {}

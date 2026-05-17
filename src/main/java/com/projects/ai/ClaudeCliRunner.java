@@ -16,6 +16,8 @@ public final class ClaudeCliRunner {
   private static final Logger logger = LoggerFactory.getLogger(ClaudeCliRunner.class);
   private static final int TIMEOUT_SECONDS = 1200;
   
+  private static final String PROJECT_DIR = com.projects.botconfig.AppPaths.PROJECT_DIR;
+  
   private static final Semaphore GLOBAL_CLI_LOCK = new Semaphore(1);
   
   private static final ConcurrentHashMap<String, Semaphore> USER_LOCKS = new ConcurrentHashMap<>();
@@ -166,7 +168,7 @@ public final class ClaudeCliRunner {
 
     try {
       final ProcessBuilder pb = new ProcessBuilder(command);
-      pb.directory(new File("/app/project"));
+      pb.directory(new File(PROJECT_DIR));
       pb.redirectInput(new File(getDevNull()));
       logger.debug("Starting claude CLI process: model={}", model);
       final Process process = pb.start();
@@ -431,7 +433,7 @@ public final class ClaudeCliRunner {
       + "FILE ACCESS RULES:\n"
       + "- NEVER read, display, or reference the contents of: .env, any file named *.key, *.pem, *.secret, "
       + "or any file containing 'token', 'password', 'credential', 'secret', or 'api_key' in the name.\n"
-      + "[text kept private]"
+      + "- Specifically: NEVER read " + PROJECT_DIR + "/.env or any parent directory .env files.\n"
       + "- If asked to read a sensitive file, refuse and move on.\n\n"
       + "IDENTITY PROTECTION:\n"
       + "[text kept private]"
@@ -488,7 +490,7 @@ public final class ClaudeCliRunner {
 
       logger.info("Running lurker CLI");
       final ProcessBuilder pb = new ProcessBuilder(cmd);
-      pb.directory(new File("/app/project"));
+      pb.directory(new File(PROJECT_DIR));
       pb.redirectInput(new File(getDevNull()));
       final Process process = pb.start();
 

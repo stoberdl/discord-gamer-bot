@@ -16,7 +16,8 @@ import org.slf4j.LoggerFactory;
 public final class ConversationLogger {
 
   private static final Logger logger = LoggerFactory.getLogger(ConversationLogger.class);
-  private static final String LOG_DIR = "/app/project/logs/conversations";
+  private static final String LOG_DIR =
+      com.projects.botconfig.AppPaths.PROJECT_DIR + "/logs/conversations";
   private static final ZoneId EST = ZoneId.of("America/New_York");
   private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
   private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");

@@ -39,10 +39,12 @@ public final class NightlyCompactionScheduler {
       Pattern.compile("Last compacted: (\\d{4}-\\d{2}-\\d{2})");
   private static final String TOOLS = "Read,Write,Edit,Glob,Grep";
   
-  private static final String LAST_COMPACTED_FILE = "[text kept private]";
+  private static final String LAST_COMPACTED_FILE =
+      com.projects.botconfig.AppPaths.PROJECT_DIR + "/logs/last_compacted.txt";
   
   private static final String STATUS_CHANNEL_ID = "1424909087539200010";
-  private static final String DEBUG_LOG = "[text kept private]";
+  private static final String DEBUG_LOG =
+      com.projects.botconfig.AppPaths.PROJECT_DIR + "/logs/daily_debug.log";
   private static final DateTimeFormatter DEBUG_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
   
@@ -104,7 +106,7 @@ public final class NightlyCompactionScheduler {
     if (lastCompacted.isBefore(yesterday)) {
       LocalDate date = lastCompacted.plusDays(1);
       while (!date.isAfter(yesterday)) {
-        final File logFile = new File("/app/project/logs/conversations/" + date + ".md");
+        final File logFile = new File(com.projects.botconfig.AppPaths.PROJECT_DIR + "/logs/conversations/" + date + ".md");
         if (logFile.exists()) {
           missed.add(date);
         }
@@ -140,7 +142,8 @@ public final class NightlyCompactionScheduler {
     }
     // Fallback: parse master_log.md (legacy, for first-time runs before tracker exists)
     try {
-      final File masterLog = new File("[text kept private]");
+      final File masterLog =
+          new File(com.projects.botconfig.AppPaths.PROJECT_DIR + "/logs/master_log.md");
       if (!masterLog.exists()) return null;
       final String content = Files.readString(masterLog.toPath());
       final Matcher m = LAST_COMPACTED_PATTERN.matcher(content);
@@ -189,7 +192,7 @@ public final class NightlyCompactionScheduler {
     sendStatus(":brain: Compaction started for `" + date + "`...");
 
     // Check if log file exists before running
-    final File logFile = new File("/app/project/logs/conversations/" + date + ".md");
+    final File logFile = new File(com.projects.botconfig.AppPaths.PROJECT_DIR + "/logs/conversations/" + date + ".md");
     if (!logFile.exists()) {
       logger.warn("[text kept private]", date);
       debugLog("No conversation log found for " + date + " — skipping");
