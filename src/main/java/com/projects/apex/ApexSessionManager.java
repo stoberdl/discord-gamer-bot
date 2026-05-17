@@ -275,16 +275,26 @@ public final class ApexSessionManager {
 
   private static void announceEnd(final Session s) {
     final StringBuilder sb = new StringBuilder("🏁 **Apex session ended** — RP results\n");
+    int changed = 0;
+    int unknown = 0;
     for (final TrackedPlayer tp : s.players) {
-      sb.append("• ").append(displayName(tp)).append(" — ");
-      if (tp.startKnown && tp.endKnown) {
-        final int delta = tp.endRp - tp.startRp;
-        sb.append(tp.startRp).append(" → ").append(tp.endRp)
-            .append("  **").append(signed(delta)).append(" RP**  [").append(tp.endRank).append(']');
-      } else {
-        sb.append("RP unavailable this session");
+      if (!tp.startKnown || !tp.endKnown) {
+        unknown++;
+        continue;
       }
-      sb.append('\n');
+      final int delta = tp.endRp - tp.startRp;
+      if (delta == 0) {
+        continue;      }
+      changed++;
+      sb.append("• ").append(displayName(tp)).append(" — ")
+          .append(tp.startRp).append(" → ").append(tp.endRp)
+          .append("  **").append(signed(delta)).append(" RP**  [").append(tp.endRank).append("]\n");
+    }
+    if (changed == 0) {
+      sb.append("_No RP changes this session._\n");
+    }
+    if (unknown > 0) {
+      sb.append("_(").append(unknown).append(" player(s) had no RP data this session.)_\n");
     }
     sb.append("_Duration: ")
         .append(humanDuration(Duration.ofMillis(Math.max(0, s.endMs - s.startMs))))

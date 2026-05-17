@@ -181,7 +181,10 @@ public final class Bot {
             Commands.slash("apextrack", "Manage Apex RP session tracking")
                 .addSubcommands(
                     new SubcommandData("add", "Add a player to the Apex tracking roster")
-                        .addOption(OptionType.STRING, "name", "Apex / EA in-game name", true)
+                        .addOption(
+                            OptionType.STRING, "name", "Apex / EA in-game name (or provide uid)", false)
+                        .addOption(
+                            OptionType.STRING, "uid", "ALS player UID (alternative to name)", false)
                         .addOption(
                             OptionType.STRING, "platform", "PC, PS4, X1 or SWITCH (default PC)", false)
                         .addOption(OptionType.USER, "discord", "Discord user to link (optional)", false),

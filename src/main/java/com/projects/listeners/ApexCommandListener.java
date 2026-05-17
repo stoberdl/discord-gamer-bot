@@ -54,21 +54,34 @@ public final class ApexCommandListener extends ListenerAdapter {
 
   private void handleAdd(final SlashCommandInteractionEvent event) {
     final String name = event.getOption("name", OptionMapping::getAsString);
+    final String uidOpt = event.getOption("uid", OptionMapping::getAsString);
     final String platform = normalizePlatform(event.getOption("platform", OptionMapping::getAsString));
     final OptionMapping discord = event.getOption("discord");
     final String discordId = discord != null ? discord.getAsUser().getId() : null;
 
+    final boolean hasName = name != null && !name.isBlank();
+    final boolean hasUid = uidOpt != null && !uidOpt.isBlank();
+    if (!hasName && !hasUid) {
+      event.reply("Provide either `name` (EA/Origin in-game name) or `uid`.")
+          .setEphemeral(true).queue();
+      return;
+    }
+
     event.deferReply().queue();
-    final Optional<RankSnapshot> snap = AlsApiClient.fetchByName(name, platform);
+    final Optional<RankSnapshot> snap = hasUid
+        ? AlsApiClient.fetchByUid(uidOpt.trim(), platform)
+        : AlsApiClient.fetchByName(name, platform);
     if (snap.isEmpty()) {
+      final String what = hasUid ? "UID `" + uidOpt.trim() + "`" : "**" + name + "**";
       event.getHook().sendMessage(
-          "❌ Couldn't find **" + name + "** on **" + platform
-              + "[text kept private]"
+          "❌ Couldn't find " + what + " on **" + platform
+              + "**. Check the value and platform (PC, PS4, X1, SWITCH). "
               + "PC/Steam players must use their EA/Origin name.").queue();
       return;
     }
     final RankSnapshot rs = snap.get();
-    final String eaName = rs.eaName().isBlank() ? name : rs.eaName();
+    final String eaName = !rs.eaName().isBlank() ? rs.eaName()
+        : (hasName ? name : "uid:" + rs.uid());
     ApexRoster.put(new ApexRoster.Entry(eaName, platform, rs.uid(), discordId));
 
     final String rpPart = "Unranked".equals(rs.rankLabel())
