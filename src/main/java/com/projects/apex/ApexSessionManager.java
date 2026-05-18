@@ -243,7 +243,7 @@ public final class ApexSessionManager {
       return;
     }
     refreshCurrent(active);
-    editEmbed(buildEmbed(active, false), active);
+    editEmbed(buildEmbed(active, false, true), active);
     logLine("SESSION UPDATE");
   }
 
@@ -254,7 +254,7 @@ public final class ApexSessionManager {
     }
     s.endMs = System.currentTimeMillis();
     refreshCurrent(s);
-    editEmbed(buildEmbed(s, true), s);
+    editEmbed(buildEmbed(s, true, true), s);
     logLine("SESSION END");
     if (updateTask != null) {
       updateTask.cancel(false);
@@ -281,6 +281,11 @@ public final class ApexSessionManager {
 
 
   private static MessageEmbed buildEmbed(final Session s, final boolean ended) {
+    return buildEmbed(s, ended, false);
+  }
+
+  private static MessageEmbed buildEmbed(final Session s, final boolean ended,
+      final boolean filterZeroDelta) {
     final EmbedBuilder eb = new EmbedBuilder();
     eb.setTitle(ended ? "🏁 Apex Session — Complete" : "🎮 Apex Session — Live");
     eb.setColor(ended ? COLOR_ENDED : COLOR_LIVE);
@@ -294,7 +299,12 @@ public final class ApexSessionManager {
       eb.addField("No players tracked", "Add players with `/apextrack add`.", false);
     }
     final String currentLabel = ended ? "End" : "Now";
+    int shown = 0;
     for (final TrackedPlayer tp : s.players) {
+      if (filterZeroDelta && tp.startKnown && tp.endKnown
+          && tp.endRp - tp.startRp == 0) {
+        continue;
+      }
       final StringBuilder v = new StringBuilder();
       v.append("Start — ").append(tp.startKnown
           ? tp.startRank + " · " + rp(tp.startRp) + " RP" : "_unavailable_").append('\n');
@@ -308,6 +318,10 @@ public final class ApexSessionManager {
         v.append("_unavailable_");
       }
       eb.addField(displayName(tp), v.toString(), false);
+      shown++;
+    }
+    if (shown == 0 && !s.players.isEmpty()) {
+      eb.addField("No RP changes", "All tracked players unchanged.", false);
     }
     eb.setFooter("Last updated");
     eb.setTimestamp(Instant.now());
