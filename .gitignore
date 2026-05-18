@@ -43,6 +43,7 @@ logs/apex_config.json
 logs/apex_sessions.json
 logs/apex_sessions.log
 logs/apex_active_session.json
+logs/apex_rank_history.jsonl
 logs/rebuild_request.json
 logs/rebuild_status.txt
 logs/last_summarized_commit.txt
