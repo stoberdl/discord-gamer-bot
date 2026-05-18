@@ -86,7 +86,7 @@ public final class ApexSessionManager {
     long startMs;
     long endMs;
     String triggeredBy;
-    List<TrackedPlayer> players = new ArrayList<>();
+    String updateMessageId;    List<TrackedPlayer> players = new ArrayList<>();
   }
 
   // ── lifecycle ────────────────────────────────────────────────────────────
@@ -209,21 +209,41 @@ public final class ApexSessionManager {
     if (active == null) {
       return;
     }
-    final StringBuilder sb = new StringBuilder("📊 **Apex session update** — RP so far\n");
     for (final TrackedPlayer tp : active.players) {
       final Optional<RankSnapshot> snap = snapshot(tp);
-      if (!tp.startKnown || snap.isEmpty()) {
-        sb.append("• ").append(displayName(tp)).append(" — RP unavailable\n");
-      } else {
-        final int now = snap.get().rp();
-        sb.append("• ").append(displayName(tp)).append(" — ")
-            .append(tp.startRp).append(" → ").append(now)
-            .append(" (").append(signed(now - tp.startRp)).append(" RP)\n");
+      if (snap.isPresent()) {
+        tp.endRp = snap.get().rp();
+        tp.endRank = snap.get().rankLabel();
+        tp.endKnown = true;
       }
       pause();
     }
-    send(sb.toString());
+    final String updateText = buildUpdateText(active);
+    if (active.updateMessageId != null) {
+      edit(active.updateMessageId, updateText);
+    } else {
+      sendAndStore(updateText, active);
+    }
     logLine("HOURLY UPDATE");
+  }
+
+  
+  private static String buildUpdateText(final Session s) {
+    final StringBuilder sb = new StringBuilder("📊 **Apex session update** — RP so far\n");
+    for (final TrackedPlayer tp : s.players) {
+      if (!tp.startKnown || !tp.endKnown) {
+        continue;      }
+      final int delta = tp.endRp - tp.startRp;
+      if (delta == 0) {
+        continue;      }
+      sb.append("• ").append(displayName(tp)).append(" — ")
+          .append(tp.startRp).append(" → ").append(tp.endRp)
+          .append(" (").append(signed(delta)).append(" RP)")
+          .append("  [").append(tp.endRank).append("]\n");
+    }
+    return sb.toString().trim().isEmpty()
+        ? "📊 **Apex session update** — no RP changes yet"
+        : sb.toString();
   }
 
   private static void endSession() {
@@ -271,6 +291,9 @@ public final class ApexSessionManager {
       }
     }
     send(sb.toString());
+
+    final String updateText = buildUpdateText(s);
+    sendAndStore(updateText, s);
   }
 
   private static void announceEnd(final Session s) {
@@ -348,17 +371,50 @@ public final class ApexSessionManager {
   }
 
   private static void send(final String message) {
+    final TextChannel channel = getOutputChannel();
+    if (channel == null) {
+      return;
+    }
+    channel.sendMessage(message).queue();
+  }
+
+  
+  private static void sendAndStore(final String message, final Session s) {
+    final TextChannel channel = getOutputChannel();
+    if (channel == null) {
+      return;
+    }
+    channel.sendMessage(message).queue(msg -> {
+      s.updateMessageId = msg.getId();
+      saveActive(s);
+    });
+  }
+
+  
+  private static void edit(final String messageId, final String newContent) {
+    final TextChannel channel = getOutputChannel();
+    if (channel == null) {
+      return;
+    }
+    channel.editMessageById(messageId, newContent).queue(
+        null,
+        err -> {
+          logger.warn("Apex tracker: failed to edit message {} — sending new", messageId);
+          channel.sendMessage(newContent).queue();
+        });
+  }
+
+  private static TextChannel getOutputChannel() {
     final String channelId = ApexConfig.getChannelId();
     if (jda == null || channelId == null || channelId.isBlank()) {
       logger.warn("Apex tracker: no output channel set — set one with /apextrack channel");
-      return;
+      return null;
     }
     final TextChannel channel = jda.getTextChannelById(channelId);
     if (channel == null) {
       logger.warn("Apex output channel {} not found", channelId);
-      return;
     }
-    channel.sendMessage(message).queue();
+    return channel;
   }
 
   private static void pause() {
