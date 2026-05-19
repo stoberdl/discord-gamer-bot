@@ -183,6 +183,9 @@ public final class DiscordCommandExecutor {
 
           case "set_bot_avatar" -> resultText = executeSetBotAvatar(jda, cmd);
 
+          case "create_emoji" -> resultText = executeCreateEmoji(guild, cmd, requestingUser);
+          case "delete_emoji" -> resultText = executeDeleteEmoji(guild, cmd, requestingUser);
+
           default -> logger.warn("Unknown command action: {}", action);
         }
 
@@ -1535,6 +1538,84 @@ public final class DiscordCommandExecutor {
       }
     }
     return eb.build();
+  }
+
+  // ========== EMOJI MANAGEMENT ==========
+
+  private static String executeCreateEmoji(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_GUILD_EXPRESSIONS);
+    if (err != null) return err;
+
+    if (!cmd.has("name") || !cmd.has("url")) {
+      return "[create_emoji requires 'name' and 'url']";
+    }
+
+    final String name = cmd.get("name").getAsString().replaceAll("[^a-zA-Z0-9_]", "_");
+    if (name.length() < 2 || name.length() > 32) {
+      return "[Emoji name must be 2-32 characters: '" + name + "']";
+    }
+
+    final String url = cmd.get("url").getAsString();
+    try {
+      final java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+          .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+          .build();
+      final java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder()
+          .uri(java.net.URI.create(url))
+          .header("User-Agent", "Mozilla/5.0 (compatible; DiscordBot)")
+          .build();
+      final java.net.http.HttpResponse<byte[]> resp =
+          client.send(req, java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+
+      if (resp.statusCode() != 200) {
+        return "[Failed to download emoji image: HTTP " + resp.statusCode() + "]";
+      }
+
+      final byte[] data = resp.body();
+      if (data.length > 256_000) {
+        return "[Emoji image too large (" + (data.length / 1024) + "KB) — Discord max is 256KB]";
+      }
+
+      final Icon icon = Icon.from(data);
+      final var emoji = guild.createEmoji(name, icon).complete();
+      logger.info("Created emoji '{}' (id: {})", name, emoji.getId());
+      return null;
+    } catch (final Exception e) {
+      logger.error("Failed to create emoji '{}'", name, e);
+      return "[Failed to create emoji '" + name + "': " + e.getMessage() + "]";
+    }
+  }
+
+  private static String executeDeleteEmoji(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_GUILD_EXPRESSIONS);
+    if (err != null) return err;
+
+    if (!cmd.has("emoji_id") && !cmd.has("name")) {
+      return "[delete_emoji requires 'emoji_id' or 'name']";
+    }
+
+    try {
+      net.dv8tion.jda.api.entities.emoji.RichCustomEmoji target = null;
+      if (cmd.has("emoji_id")) {
+        target = guild.getEmojiById(cmd.get("emoji_id").getAsString());
+      } else {
+        final String name = cmd.get("name").getAsString();
+        target = guild.getEmojisByName(name, true).stream().findFirst().orElse(null);
+      }
+
+      if (target == null) return "[Emoji not found]";
+      target.delete().complete();
+      logger.info("Deleted emoji '{}'", target.getName());
+    } catch (final Exception e) {
+      return "[Failed to delete emoji: " + e.getMessage() + "]";
+    }
+    return null;
   }
 
   // ========== BOT AVATAR ==========

@@ -379,7 +379,19 @@ async function buildHtml() {
 (async () => {
   const html = await buildHtml();
 
-  const browser = await puppeteer.launch({
+  const fs = require('fs');
+  const systemPaths = [
+    '/usr/bin/chromium-browser',
+    '/usr/bin/chromium',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/google-chrome',
+  ];
+  let execPath = undefined;
+  for (const p of systemPaths) {
+    if (fs.existsSync(p)) { execPath = p; break; }
+  }
+
+  const launchOpts = {
     headless: true,
     args: [
       '--no-sandbox',
@@ -400,11 +412,16 @@ async function buildHtml() {
       '--mute-audio',
       '--safebrowsing-disable-auto-update',
     ]
-  });
+  };
+  if (execPath) launchOpts.executablePath = execPath;
+
+  const browser = await puppeteer.launch(launchOpts);
 
   const page = await browser.newPage();
   await page.setViewport({ width: 600, height: 800, deviceScaleFactor: 2 });
-  await page.setContent(html, { waitUntil: 'networkidle0' });
+  await page.setContent(html, { waitUntil: 'networkidle2', timeout: 15000 }).catch(() =>
+    page.setContent(html, { waitUntil: 'domcontentloaded' })
+  );
 
   const card = await page.$('.card');
   const tmpFile = path.join(os.tmpdir(), `card-${crypto.randomUUID()}.png`);

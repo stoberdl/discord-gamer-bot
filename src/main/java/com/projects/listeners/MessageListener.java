@@ -844,6 +844,23 @@ public final class MessageListener extends ListenerAdapter {
           prompt = baseMessage;
         }
 
+        // Append all attachment URLs as metadata so the AI can reference them
+        // (e.g. for create_emoji commands that need direct URLs)
+        final List<Message.Attachment> allAttachments = event.getMessage().getAttachments();
+        final StringBuilder attachmentMeta = new StringBuilder();
+        if (allAttachments.size() > 1) {
+          attachmentMeta.append("\n[Attachments (").append(allAttachments.size()).append("):");
+          for (final Message.Attachment att : allAttachments) {
+            attachmentMeta.append("\n  ").append(att.getFileName())
+                .append(" — ").append(att.getUrl());
+          }
+          attachmentMeta.append("]");
+        } else if (allAttachments.size() == 1) {
+          attachmentMeta.append("\n[Attachment: ")
+              .append(allAttachments.get(0).getFileName())
+              .append(" — ").append(allAttachments.get(0).getUrl()).append("]");
+        }
+
         final String allowedTools = AiConfig.getAllowedToolsFlag(userId);
         String conversationContext = isSummarizeWithReply
             ? buildConversationContext(event)
@@ -873,10 +890,13 @@ public final class MessageListener extends ListenerAdapter {
               : conversationContext + "\n\n" + serverContext;
         }
 
+        final String finalPrompt = attachmentMeta.length() > 0
+            ? prompt + attachmentMeta.toString() : prompt;
+
         final String response = finalFlairOverride
-            ? ClaudeCliRunner.runWithTrackingOverride(prompt, finalModel, allowedTools,
+            ? ClaudeCliRunner.runWithTrackingOverride(finalPrompt, finalModel, allowedTools,
                 conversationContext, userId, ClaudeCliRunner.FLAIR_OVERRIDE_PROMPT)
-            : ClaudeCliRunner.runWithTracking(prompt, finalModel, allowedTools, conversationContext, userId);
+            : ClaudeCliRunner.runWithTracking(finalPrompt, finalModel, allowedTools, conversationContext, userId);
 
         final var result = DiscordCommandExecutor.parseAndExecute(
             response, event.getJDA(), event.getChannel().getId(),

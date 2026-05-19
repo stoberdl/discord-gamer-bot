@@ -15,7 +15,7 @@ RUN userdel -r ubuntu 2>/dev/null || true \
     && useradd -m -s /bin/bash -u 1000 botuser \
     && mkdir -p /app && chown -R botuser:botuser /app
 
-ENV PUPPETEER_SKIP_DOWNLOAD=true
+ENV PUPPETEER_CACHE_DIR=/app/.puppeteer-cache
 
 RUN npm install -g @anthropic-ai/claude-code ccusage
 
