@@ -458,6 +458,14 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]";
 
+  private static final String HAIKU_DECISION_PROMPT =
+      "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "nothing Member9 would care about.";
+
   
   private static final Semaphore LURKER_LOCK = new Semaphore(1);
 
@@ -466,29 +474,106 @@ public final class ClaudeCliRunner {
     if (!LURKER_LOCK.tryAcquire()) {
       return null;
     }
-    if (!GLOBAL_CLI_LOCK.tryAcquire()) {
-      LURKER_LOCK.release();
-      logger.debug("[text kept private]");
-      return null;
-    }
     try {
-      final List<String> cmd = new ArrayList<>();
-      cmd.add("claude");
-      cmd.add("--print");
-      cmd.add("--dangerously-skip-permissions");
-      cmd.add("--model");
-      cmd.add("sonnet");
-      cmd.add("--system-prompt");
-      cmd.add(LURKER_PROMPT);
-      cmd.add("--allowedTools");
-      cmd.add("WebSearch");
-      if (conversationContext != null && !conversationContext.isEmpty()) {
-        cmd.add("--append-system-prompt");
-        cmd.add(conversationContext);
+      if (!GLOBAL_CLI_LOCK.tryAcquire()) {
+        logger.debug("[text kept private]");
+        return null;
       }
-      cmd.add(message);
+      final boolean shouldRespond;
+      try {
+        shouldRespond = runHaikuDecision(message);
+      } finally {
+        GLOBAL_CLI_LOCK.release();
+      }
+      if (!shouldRespond) {
+        logger.info("[text kept private]");
+        return null;
+      }
 
-      logger.info("Running lurker CLI");
+      if (!GLOBAL_CLI_LOCK.tryAcquire()) {
+        logger.debug("[text kept private]");
+        return null;
+      }
+      try {
+        return executeLurkerSonnet(message, conversationContext);
+      } finally {
+        GLOBAL_CLI_LOCK.release();
+      }
+    } finally {
+      LURKER_LOCK.release();
+    }
+  }
+
+  
+  private static boolean runHaikuDecision(final String context) {
+    final List<String> cmd = new ArrayList<>();
+    cmd.add("claude");
+    cmd.add("--print");
+    cmd.add("--dangerously-skip-permissions");
+    cmd.add("--model");
+    cmd.add("claude-haiku-4-5");
+    cmd.add("--system-prompt");
+    cmd.add(HAIKU_DECISION_PROMPT);
+    cmd.add(context);
+
+    try {
+      final ProcessBuilder pb = new ProcessBuilder(cmd);
+      pb.directory(new File(PROJECT_DIR));
+      pb.redirectInput(new File(getDevNull()));
+      final Process process = pb.start();
+
+      final StringBuilder stdout = new StringBuilder();
+      final Thread reader = Thread.startVirtualThread(() -> {
+        try (var br = new java.io.BufferedReader(
+            new java.io.InputStreamReader(process.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+          String line;
+          while ((line = br.readLine()) != null) {
+            if (!stdout.isEmpty()) stdout.append("\n");
+            stdout.append(line);
+          }
+        } catch (final Exception ignored) {}
+      });
+
+      final boolean finished = process.waitFor(30, TimeUnit.SECONDS);
+      if (!finished) {
+        process.destroyForcibly();
+        reader.join(3000);
+        logger.warn("[LURKER] Haiku decision timed out");
+        return false;
+      }
+      reader.join(3000);
+
+      if (process.exitValue() != 0) return false;
+
+      final String answer = stdout.toString().trim().toUpperCase();
+      logger.info("[LURKER] Haiku decision: {}", answer.length() > 20 ? answer.substring(0, 20) : answer);
+      return answer.startsWith("YES");
+    } catch (final Exception e) {
+      logger.warn("[LURKER] Haiku decision failed: {}", e.getMessage());
+      return false;
+    }
+  }
+
+  
+  private static String executeLurkerSonnet(final String message, final String conversationContext) {
+    final List<String> cmd = new ArrayList<>();
+    cmd.add("claude");
+    cmd.add("--print");
+    cmd.add("--dangerously-skip-permissions");
+    cmd.add("--model");
+    cmd.add("sonnet");
+    cmd.add("--system-prompt");
+    cmd.add(LURKER_PROMPT);
+    cmd.add("--allowedTools");
+    cmd.add("WebSearch");
+    if (conversationContext != null && !conversationContext.isEmpty()) {
+      cmd.add("--append-system-prompt");
+      cmd.add(conversationContext);
+    }
+    cmd.add(message);
+
+    logger.info("[LURKER] Running sonnet (haiku approved)");
+    try {
       final ProcessBuilder pb = new ProcessBuilder(cmd);
       pb.directory(new File(PROJECT_DIR));
       pb.redirectInput(new File(getDevNull()));
@@ -510,21 +595,16 @@ public final class ClaudeCliRunner {
       if (!finished) {
         process.destroyForcibly();
         reader.join(3000);
-        logger.warn("Lurker CLI timed out");
+        logger.warn("[LURKER] Sonnet CLI timed out");
         return null;
       }
       reader.join(5000);
 
-      if (process.exitValue() != 0) {
-        return null;
-      }
+      if (process.exitValue() != 0) return null;
       return stdout.toString().trim();
     } catch (final Exception e) {
-      logger.error("Lurker CLI failed", e);
+      logger.error("[LURKER] Sonnet CLI failed", e);
       return null;
-    } finally {
-      GLOBAL_CLI_LOCK.release();
-      LURKER_LOCK.release();
     }
   }
 

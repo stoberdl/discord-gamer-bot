@@ -43,7 +43,6 @@ public final class MessageListener extends ListenerAdapter {
   private static final Pattern R_PATTERN = Pattern.compile("^[rR](?:\\s+(in|at)\\s+([\\w:.,\\s]{1,50}))?$");
   private static final int MAX_DISCORD_LENGTH = 2000;
   private static final int MAX_CHUNKS = 5;
-  private static final double LURKER_CHANCE = 0.04;
   private static final long LURKER_COOLDOWN_MS = 5 * 60 * 1000L;  private static final int LURKER_CONTEXT_MESSAGES = 5;
   private final AtomicLong lastLurkerTime = new AtomicLong(0);
   private final Map<String, Long> aiCooldowns = new ConcurrentHashMap<>();
@@ -165,20 +164,12 @@ public final class MessageListener extends ListenerAdapter {
     ConversationLogger.logMessage(
         event.getAuthor().getName(), event.getAuthor().getId(), messageContent);
 
-    final double lurkerRoll = random.nextDouble();
-    final String lurkerChannel = event.getChannel().getName();
-    if (lurkerRoll < LURKER_CHANCE) {
-      final long now = System.currentTimeMillis();
-      final long last = lastLurkerTime.get();
-      final long msSinceLast = now - last;
-      if (msSinceLast >= LURKER_COOLDOWN_MS && lastLurkerTime.compareAndSet(last, now)) {
-        logger.info("[text kept private]", String.format("%.4f", lurkerRoll), lurkerChannel);
-        Thread.startVirtualThread(() -> handleLurkerResponse(event));
-      } else {
-        logger.info("[text kept private]", String.format("%.4f", lurkerRoll), lurkerChannel, msSinceLast / 1000);
-      }
-    } else {
-      logger.info("[LURKER] roll miss ({}) in #{}", String.format("%.4f", lurkerRoll), lurkerChannel);
+    final long now = System.currentTimeMillis();
+    final long last = lastLurkerTime.get();
+    final long msSinceLast = now - last;
+    if (msSinceLast >= LURKER_COOLDOWN_MS && lastLurkerTime.compareAndSet(last, now)) {
+      logger.info("[text kept private]", event.getChannel().getName());
+      Thread.startVirtualThread(() -> handleLurkerResponse(event));
     }
 
 
