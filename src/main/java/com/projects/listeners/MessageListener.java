@@ -43,7 +43,7 @@ public final class MessageListener extends ListenerAdapter {
   private static final Pattern R_PATTERN = Pattern.compile("^[rR](?:\\s+(in|at)\\s+([\\w:.,\\s]{1,50}))?$");
   private static final int MAX_DISCORD_LENGTH = 2000;
   private static final int MAX_CHUNKS = 5;
-  private static final long LURKER_COOLDOWN_MS = 5 * 60 * 1000L;  private static final int LURKER_CONTEXT_MESSAGES = 5;
+  private static final long LURKER_COOLDOWN_MS = 20 * 60 * 1000L;  private static final int LURKER_CONTEXT_MESSAGES = 5;
   private final AtomicLong lastLurkerTime = new AtomicLong(0);
   private final Map<String, Long> aiCooldowns = new ConcurrentHashMap<>();
   private final Map<String, Boolean> processedMessages = new ConcurrentHashMap<>();
