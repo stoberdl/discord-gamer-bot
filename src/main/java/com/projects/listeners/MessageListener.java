@@ -716,6 +716,9 @@ public final class MessageListener extends ListenerAdapter {
     } else if (workingText.startsWith("u ") || workingText.equals("u")) {
       model = "sonnet-ultrathink";
       message = workingText.substring(1).trim();
+    } else if (workingText.startsWith("t ") || workingText.equals("t")) {
+      model = "sonnet-think";
+      message = workingText.substring(1).trim();
     }
 
     // Require either text or an image
@@ -872,6 +875,12 @@ public final class MessageListener extends ListenerAdapter {
               ? ultrathinkNote
               : conversationContext + "\n\n" + ultrathinkNote;
         }
+        if (!finalFlairOverride && finalModel.endsWith("-think")) {
+          final String thinkNote = "[text kept private]";
+          conversationContext = (conversationContext == null || conversationContext.isEmpty())
+              ? thinkNote
+              : conversationContext + "\n\n" + thinkNote;
+        }
         // Inject server context so Claude knows channel/role/member IDs
         if (event.isFromGuild() && event.getMember() != null) {
           final String serverContext = ServerContextBuilder.build(
@@ -921,6 +930,7 @@ public final class MessageListener extends ListenerAdapter {
             final StringBuilder flairFooter = new StringBuilder("\n-# ⚠️ flair");
             if ("opus".equals(finalModel)) flairFooter.append(" • Opus");
             else if (finalModel.endsWith("-ultrathink")) flairFooter.append(" • ultrathink");
+            else if (finalModel.endsWith("-think")) flairFooter.append(" • CoT");
             flairFooter.append(" — following command");
             textToSend = textToSend + flairFooter;
           } else {
@@ -928,6 +938,8 @@ public final class MessageListener extends ListenerAdapter {
               textToSend = textToSend + "\n-# • Opus";
             } else if (finalModel.endsWith("-ultrathink") && !textToSend.contains("• ultrathink")) {
               textToSend = textToSend + "\n-# 🧠 ultrathink";
+            } else if (finalModel.endsWith("-think") && !textToSend.contains("• CoT")) {
+              textToSend = textToSend + "\n-# 💭 CoT";
             }
           }
           sendChunked(event, textToSend);

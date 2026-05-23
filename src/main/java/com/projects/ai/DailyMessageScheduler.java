@@ -325,6 +325,7 @@ public final class DailyMessageScheduler {
             + "[text kept private]" + food + "**. "
             + "[text kept private]"
             + "[text kept private]"
+            + "[text kept private]"
             + "[text kept private]" + voiceNote;
       }
       case "quote" -> {
