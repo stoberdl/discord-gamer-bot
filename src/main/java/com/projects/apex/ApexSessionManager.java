@@ -35,6 +35,7 @@ import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import static com.projects.apex.ApexRankEmoji.emojiFor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -299,6 +300,7 @@ public final class ApexSessionManager {
       eb.addField("No players tracked", "Add players with `/apextrack add`.", false);
     }
     final String currentLabel = ended ? "End" : "Now";
+    final Guild guild = getGuild();
     int shown = 0;
     for (final TrackedPlayer tp : s.players) {
       if (filterZeroDelta && tp.startKnown && tp.endKnown
@@ -307,13 +309,16 @@ public final class ApexSessionManager {
       }
       final StringBuilder v = new StringBuilder();
       v.append("Start — ").append(tp.startKnown
-          ? tp.startRank + " · " + rp(tp.startRp) + " RP" : "_unavailable_").append('\n');
+          ? emojiFor(tp.startRank, guild) + tp.startRank + " · " + rp(tp.startRp) + " RP"
+          : "_unavailable_").append('\n');
       v.append(currentLabel).append(" — ");
       if (tp.startKnown && tp.endKnown) {
-        v.append(tp.endRank).append(" · ").append(rp(tp.endRp)).append(" RP")
+        v.append(emojiFor(tp.endRank, guild)).append(tp.endRank)
+            .append(" · ").append(rp(tp.endRp)).append(" RP")
             .append("  **(").append(signed(tp.endRp - tp.startRp)).append(" RP)**");
       } else if (tp.endKnown) {
-        v.append(tp.endRank).append(" · ").append(rp(tp.endRp)).append(" RP");
+        v.append(emojiFor(tp.endRank, guild)).append(tp.endRank)
+            .append(" · ").append(rp(tp.endRp)).append(" RP");
       } else {
         v.append("_unavailable_");
       }
@@ -442,6 +447,13 @@ public final class ApexSessionManager {
   }
 
   // ── helpers ──────────────────────────────────────────────────────────────
+
+  private static Guild getGuild() {
+    if (jda == null || jda.getGuilds().isEmpty()) {
+      return null;
+    }
+    return jda.getGuilds().get(0);
+  }
 
   private static boolean isApexTrigger(final Member m) {
     if (m == null || !AiConfig.isFullToolsUser(m.getId())) {

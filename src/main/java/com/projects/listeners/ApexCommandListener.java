@@ -1,5 +1,7 @@
 package com.projects.listeners;
 
+import static com.projects.apex.ApexRankEmoji.emojiFor;
+
 import com.projects.apex.AlsApiClient;
 import com.projects.apex.AlsApiClient.RankSnapshot;
 import com.projects.apex.ApexConfig;
@@ -86,7 +88,7 @@ public final class ApexCommandListener extends ListenerAdapter {
 
     final String rpPart = "Unranked".equals(rs.rankLabel())
         ? "[text kept private]"
-        : "**" + rs.rankLabel() + "**, **" + rs.rp() + " RP**";
+        : emojiFor(rs.rankLabel(), event.getGuild()) + "**" + rs.rankLabel() + "**, **" + rs.rp() + " RP**";
     final String assoc = discordId != null ? " — linked to <@" + discordId + ">" : "";
     event.getHook().sendMessage(
         "✅ Now tracking **" + eaName + "** (" + platform + ") — " + rpPart + assoc + ".").queue();
@@ -115,7 +117,8 @@ public final class ApexCommandListener extends ListenerAdapter {
           : AlsApiClient.fetchByName(e.eaName, platform);
       sb.append("• **").append(e.eaName).append("** (").append(platform).append(") — ");
       sb.append(snap.isPresent()
-          ? snap.get().rankLabel() + ", " + snap.get().rp() + " RP"
+          ? emojiFor(snap.get().rankLabel(), event.getGuild()) + snap.get().rankLabel()
+              + ", " + snap.get().rp() + " RP"
           : "RP unavailable");
       if (e.discordUserId != null && !e.discordUserId.isBlank()) {
         sb.append(" — <@").append(e.discordUserId).append('>');
@@ -142,7 +145,8 @@ public final class ApexCommandListener extends ListenerAdapter {
       sb.append("• **").append(e.eaName).append("** — ");
       if (snap.isPresent()) {
         final RankSnapshot rs = snap.get();
-        sb.append(rs.rankLabel()).append(", ").append(rs.rp()).append(" RP");
+        sb.append(emojiFor(rs.rankLabel(), event.getGuild()))
+            .append(rs.rankLabel()).append(", ").append(rs.rp()).append(" RP");
         if (rs.inGame()) sb.append(" 🎮");
         else if (rs.online()) sb.append(" 🟢");
       } else {

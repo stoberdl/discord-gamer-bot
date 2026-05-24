@@ -124,6 +124,9 @@ public final class MessageListener extends ListenerAdapter {
 
   private static final String LEAGUE_CHANNEL_ID = "1495574721331200020";
   private static final String MEMBER9_USER_ID = "100000000000000022";
+  private static final Pattern DISCORD_MSG_LINK_PATTERN = Pattern.compile(
+      "https://discord\\.com/channels/(\\d+)/(\\d+)/(\\d+)");
+
   private static final List<String> MEMBER9_LOSS_ROASTS = Arrays.asList(
       "Bredda... another loss? Your LP dropping faster than your metabolism. Go eat a salad and think about what you did.",
       "[text kept private]",
@@ -161,8 +164,9 @@ public final class MessageListener extends ListenerAdapter {
 
     final String messageContent = getEffectiveContent(event.getMessage());
 
+    // Log all incoming guild messages for daily conversation records (include message ID for link lookups)
     ConversationLogger.logMessage(
-        event.getAuthor().getName(), event.getAuthor().getId(), messageContent);
+        event.getAuthor().getName(), event.getAuthor().getId(), event.getMessageId(), messageContent);
 
     final long now = System.currentTimeMillis();
     final long last = lastLurkerTime.get();
@@ -795,6 +799,36 @@ public final class MessageListener extends ListenerAdapter {
         }
       }
 
+      String discordLinkContext = null;
+      final Matcher discordLinkMatcher = DISCORD_MSG_LINK_PATTERN.matcher(finalMessage);
+      if (discordLinkMatcher.find()) {
+        final String linkedChannelId = discordLinkMatcher.group(2);
+        final String linkedMessageId = discordLinkMatcher.group(3);
+        // First try the conversation logs (fast, no API call)
+        final String logEntry = com.projects.ai.ConversationLogger.findMessageById(linkedMessageId);
+        if (logEntry != null) {
+          discordLinkContext = "[Discord link — logged message content:\n" + logEntry + "]";
+          logger.info("[DISCORD-LINK] Found message {} in logs", linkedMessageId);
+        } else {
+          // Fall back to JDA live fetch
+          try {
+            final var targetChannel = event.getJDA().getTextChannelById(linkedChannelId);
+            if (targetChannel != null) {
+              final Message linked = targetChannel.retrieveMessageById(linkedMessageId).complete();
+              if (linked != null) {
+                final String author = linked.getAuthor().getName();
+                final String content = linked.getContentRaw();
+                discordLinkContext = "[Discord link — message by " + author + ": \""
+                    + (content.length() > 800 ? content.substring(0, 800) + "..." : content) + "\"]";
+                logger.info("[DISCORD-LINK] Fetched message {} via JDA from #{}", linkedMessageId, targetChannel.getName());
+              }
+            }
+          } catch (final Exception de) {
+            logger.debug("[DISCORD-LINK] Failed to fetch linked message {}: {}", linkedMessageId, de.getMessage());
+          }
+        }
+      }
+
       // Keep typing indicator alive every 8s until response is ready
       final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
       Thread.startVirtualThread(() -> {
@@ -819,8 +853,15 @@ public final class MessageListener extends ListenerAdapter {
           historyImageFiles.addAll(collectImagesFromHistory(event));
         }
 
-        final String baseMessage = (xEmbedContext != null && !finalMessage.contains(xEmbedContext))
-            ? xEmbedContext + "\n" + finalMessage : finalMessage;
+        // Build prompt: append image path(s) so Claude CLI loads them as vision input
+        // Also prepend any X/Twitter embed context and Discord link context captured above
+        String baseMessage = finalMessage;
+        if (xEmbedContext != null && !finalMessage.contains(xEmbedContext)) {
+          baseMessage = xEmbedContext + "\n" + baseMessage;
+        }
+        if (discordLinkContext != null) {
+          baseMessage = discordLinkContext + "\n" + baseMessage;
+        }
         final String prompt;
         final boolean hasAnyImage = tempImageFile != null || !historyImageFiles.isEmpty();
         if (hasAnyImage) {

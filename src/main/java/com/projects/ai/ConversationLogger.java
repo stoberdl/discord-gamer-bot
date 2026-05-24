@@ -32,6 +32,46 @@ public final class ConversationLogger {
   }
 
   /**
+   * Log a user message received from Discord, including the Discord message ID for link lookups.
+   */
+  public static void logMessage(
+      final String username, final String userId, final String messageId, final String message) {
+    writeEntry(
+        "[" + formatTime() + " EST] **" + username + "** (`" + userId + "`) [msgid:" + messageId + "]",
+        message);
+  }
+
+  /**
+   * Search today's and yesterday's logs for a message with the given Discord message ID.
+   * Returns the message content if found, null otherwise.
+   */
+  public static String findMessageById(final String messageId) {
+    final java.time.LocalDate today = java.time.LocalDate.now(EST);
+    for (int i = 0; i <= 1; i++) {
+      final String date = today.minusDays(i).format(DATE_FMT);
+      final Path logFile = Paths.get(LOG_DIR).resolve(date + ".md");
+      if (!Files.exists(logFile)) continue;
+      try {
+        final String content = Files.readString(logFile, StandardCharsets.UTF_8);
+        // Find the entry containing [msgid:messageId]
+        final String marker = "[msgid:" + messageId + "]";
+        final int idx = content.indexOf(marker);
+        if (idx < 0) continue;
+        // Find the start of this entry (beginning of the line)
+        int lineStart = content.lastIndexOf('\n', idx);
+        lineStart = lineStart < 0 ? 0 : lineStart + 1;
+        // Find the end of this entry (next --- separator)
+        int entryEnd = content.indexOf("---", idx);
+        entryEnd = entryEnd < 0 ? content.length() : entryEnd;
+        return content.substring(lineStart, entryEnd).trim();
+      } catch (final IOException e) {
+        logger.warn("Failed to search log file {}: {}", date, e.getMessage());
+      }
+    }
+    return null;
+  }
+
+  /**
    * Log a response sent by R (the bot).
    */
   public static void logResponse(final String message) {
