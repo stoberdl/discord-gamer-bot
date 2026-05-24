@@ -68,6 +68,9 @@ public final class AlsApiClient {
     return fetch("uid=" + enc(uid) + "&platform=" + enc(platform), platform);
   }
 
+  private static final int MAX_RETRIES = 3;
+  private static final long RETRY_BASE_MS = 2_000L;
+
   private static Optional<RankSnapshot> fetch(final String query, final String platform) {
     if (API_KEY.isBlank()) {
       logger.error("APEX_API_KEY not set — cannot query ALS API");
@@ -75,25 +78,41 @@ public final class AlsApiClient {
     }
     final Request request =
         new Request.Builder().url(BASE + "?auth=" + API_KEY + "&" + query).get().build();
-    try (Response response = HTTP.newCall(request).execute()) {
-      final String raw = response.body() == null ? "" : response.body().string();
-      if (!response.isSuccessful()) {
-        logger.warn("ALS API HTTP {}: {}", response.code(), trim(raw));
+    for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      try (Response response = HTTP.newCall(request).execute()) {
+        final String raw = response.body() == null ? "" : response.body().string();
+        if (response.code() == 429) {
+          if (attempt < MAX_RETRIES) {
+            final long delay = RETRY_BASE_MS * (1L << attempt);
+            logger.warn("ALS rate limited — retry {}/{} in {}ms", attempt + 1, MAX_RETRIES, delay);
+            Thread.sleep(delay);
+            continue;
+          }
+          logger.warn("ALS rate limited — all retries exhausted");
+          return Optional.empty();
+        }
+        if (!response.isSuccessful()) {
+          logger.warn("ALS API HTTP {}: {}", response.code(), trim(raw));
+          return Optional.empty();
+        }
+        final JsonObject json = JsonParser.parseString(raw).getAsJsonObject();
+        if (json.has("Error")) {
+          logger.warn("ALS API error: {}", json.get("Error").getAsString());
+          return Optional.empty();
+        }
+        return Optional.of(parse(json, platform));
+      } catch (final InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return Optional.empty();
+      } catch (final IOException e) {
+        logger.error("ALS API request failed", e);
+        return Optional.empty();
+      } catch (final RuntimeException e) {
+        logger.error("ALS API response could not be parsed", e);
         return Optional.empty();
       }
-      final JsonObject json = JsonParser.parseString(raw).getAsJsonObject();
-      if (json.has("Error")) {
-        logger.warn("ALS API error: {}", json.get("Error").getAsString());
-        return Optional.empty();
-      }
-      return Optional.of(parse(json, platform));
-    } catch (final IOException e) {
-      logger.error("ALS API request failed", e);
-      return Optional.empty();
-    } catch (final RuntimeException e) {
-      logger.error("ALS API response could not be parsed", e);
-      return Optional.empty();
     }
+    return Optional.empty();
   }
 
   private static RankSnapshot parse(final JsonObject json, final String platform) {
