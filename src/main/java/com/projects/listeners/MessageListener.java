@@ -171,7 +171,8 @@ public final class MessageListener extends ListenerAdapter {
     final long now = System.currentTimeMillis();
     final long last = lastLurkerTime.get();
     final long msSinceLast = now - last;
-    if (msSinceLast >= LURKER_COOLDOWN_MS && lastLurkerTime.compareAndSet(last, now)) {
+    if (msSinceLast >= LURKER_COOLDOWN_MS && lastLurkerTime.compareAndSet(last, now)
+        && random.nextInt(100) < 1) {
       logger.info("[text kept private]", event.getChannel().getName());
       Thread.startVirtualThread(() -> handleLurkerResponse(event));
     }
