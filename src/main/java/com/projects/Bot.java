@@ -162,12 +162,7 @@ public final class Bot {
         .addCommands(
             Commands.slash("ready", "Start a ready check")
                 .addOption(
-                    OptionType.STRING, "targets", "Roles and/or users: @GameRole @Alice @Bob", false)
-                .addOption(
-                    OptionType.BOOLEAN,
-                    "people",
-                    "Whether to @mention people in messages (default: true)",
-                    false),
+                    OptionType.STRING, "targets", "Roles and/or users: @GameRole @Alice @Bob", false),
             Commands.slash("rg", "Get a random daily game to play"),
             Commands.slash("mixmixswirl", "Toggle continuous channel shuffle — runs every 15s until you run it again"),
             Commands.slash("addword", "Add a word to R's substitution list (replaces 'flair' in responses)")

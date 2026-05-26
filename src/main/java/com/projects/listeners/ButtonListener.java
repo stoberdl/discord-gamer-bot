@@ -1,16 +1,22 @@
 package com.projects.listeners;
 
+import com.projects.ReadyCheckEmbedBuilder;
 import com.projects.ReadyCheckManager;
 import com.projects.cluck.CluckCluckBoomEmbedBuilder;
 import com.projects.cluck.CluckCluckBoomGame;
 import com.projects.cluck.CluckCluckBoomManager;
+import com.projects.readycheck.SupabasePersistence;
+import java.util.List;
 import java.util.Random;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.dv8tion.jda.api.interactions.InteractionHook;
+import net.dv8tion.jda.api.interactions.components.ActionRow;
+import net.dv8tion.jda.api.interactions.components.buttons.Button;
 import net.dv8tion.jda.api.interactions.components.text.TextInput;
 import net.dv8tion.jda.api.interactions.components.text.TextInputStyle;
 import net.dv8tion.jda.api.interactions.modals.Modal;
@@ -92,19 +98,39 @@ public final class ButtonListener extends ListenerAdapter {
   }
 
   private void handleToggleReadyButton(final ButtonInteractionEvent event, final String readyCheckId) {
-    event.deferEdit().queue();
-
     final String userId = event.getUser().getId();
-
     ReadyCheckManager.ensureUserInReadyCheck(readyCheckId, userId);
     final boolean isNowReady = ReadyCheckManager.toggleUserReady(readyCheckId, userId);
-    ReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
 
-    final boolean allReady = ReadyCheckManager.checkIfAllReady(readyCheckId);
+    final ReadyCheckManager.ReadyCheck readyCheck = ReadyCheckManager.getActiveReadyCheck(readyCheckId);
+    if (readyCheck != null) {
+      final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(
+          readyCheck, event.getJDA(), readyCheck.getDescription());
+      event.editMessageEmbeds(embed.build())
+          .setComponents(
+              ActionRow.of(buildMainButtons(readyCheckId)),
+              ActionRow.of(buildSaveButton(readyCheckId)))
+          .queue();
+      Thread.startVirtualThread(() -> SupabasePersistence.saveActiveReadyCheck(readyCheck));
+    } else {
+      event.deferEdit().queue();
+    }
 
-    if (allReady && isNowReady) {
+    if (isNowReady && ReadyCheckManager.checkIfAllReady(readyCheckId)) {
       ReadyCheckManager.notifyAllReady(readyCheckId, event.getJDA());
     }
+  }
+
+  private List<Button> buildMainButtons(final String readyCheckId) {
+    return List.of(
+        Button.success("toggle_ready_" + readyCheckId, "Toggle Ready"),
+        Button.primary("ready_at_" + readyCheckId, "Ready At..."),
+        Button.secondary("maybe_" + readyCheckId, "Maybe"),
+        Button.danger("pass_" + readyCheckId, "Pass"));
+  }
+
+  private List<Button> buildSaveButton(final String readyCheckId) {
+    return List.of(Button.secondary("save_ready_" + readyCheckId, "💾"));
   }
 
   private void handleMaybeButton(final ButtonInteractionEvent event, final String readyCheckId) {
@@ -131,6 +157,10 @@ public final class ButtonListener extends ListenerAdapter {
     final String userId = event.getUser().getId();
     ReadyCheckManager.markUserPassed(readyCheckId, userId);
     ReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
+
+    if (ReadyCheckManager.checkIfAllReady(readyCheckId)) {
+      ReadyCheckManager.notifyAllReady(readyCheckId, event.getJDA());
+    }
 
     final String response = ReadyCheckManager.isSpecialMode()
         ? "👻 Y̶̰̅o̶̺͝ṵ̵̈ ̶̰̇ḧ̵̰ä̶̰̇v̵̰̈ḛ̶̈ ̶̰̈ḛ̵̈s̶̰̈c̵̰̈ä̶̰̇p̵̰̈ḛ̶̈d̵̰̈ ̶̰̈ṫ̵̰ḧ̶̰̈ḛ̶̈ ̵̰̇v̶̰̈ö̵̰ḭ̶̈d̵̰̈..."

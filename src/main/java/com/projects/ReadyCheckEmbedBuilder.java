@@ -19,6 +19,11 @@ public class ReadyCheckEmbedBuilder {
 
   public static EmbedBuilder buildReadyCheckEmbed(
       ReadyCheckManager.ReadyCheck readyCheck, JDA jda, String description) {
+    return buildReadyCheckEmbed(readyCheck, jda, description, null);
+  }
+
+  public static EmbedBuilder buildReadyCheckEmbed(
+      ReadyCheckManager.ReadyCheck readyCheck, JDA jda, String description, String headerLine) {
     String status;
     Color color;
 
@@ -33,7 +38,7 @@ public class ReadyCheckEmbedBuilder {
     } else {
       int readyCount = getReadyCount(readyCheck);
       int totalCount = getNonPassedCount(readyCheck);
-      
+
       if (ReadyCheckManager.isSpecialMode()) {
         status = String.format("⚰️ %d/%d R", readyCount, totalCount);
         color = Color.decode("#301934");
@@ -43,9 +48,13 @@ public class ReadyCheckEmbedBuilder {
       color = readyCheck.getStyle().color;
     }
 
+    final String fullDescription = (headerLine != null && !headerLine.isEmpty()
+        ? headerLine + "\n\n" : "")
+        + description + "\n\n" + buildMemberList(readyCheck, jda);
+
     EmbedBuilder embedBuilder = new EmbedBuilder()
         .setTitle(readyCheck.getStyle().title)
-        .setDescription(description + "\n\n" + buildMemberList(readyCheck, jda))
+        .setDescription(fullDescription)
         .setColor(color)
         .setTimestamp(Instant.now());
 
@@ -224,11 +233,7 @@ public class ReadyCheckEmbedBuilder {
 
   public static String createMentions(
       ReadyCheckManager.ReadyCheck readyCheck, JDA jda, String readyCheckId) {
-    boolean mentionPeople = ReadyCheckManager.getMentionPreference(readyCheckId);
-    if (!mentionPeople) {
-      return "";
-    }
-
+    // Always mention all non-ready, non-scheduled users
     Set<String> allUsers = getAllUsers(readyCheck);
     Guild guild = jda.getGuildById(readyCheck.getGuildId());
     if (guild == null) return "";

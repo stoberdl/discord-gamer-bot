@@ -294,13 +294,12 @@ public final class ReadyCheckManager {
         final String betterDescription = buildDescription(initiator, targetMembers, description);
         readyCheck.setDescription(betterDescription);
 
-        final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, globalJDA, betterDescription);
+        final String mentions = ReadyCheckEmbedBuilder.createMentions(readyCheck, globalJDA, readyCheckId);
+        final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, globalJDA, betterDescription, mentions);
         final List<Button> mainButtons = createMainButtons(readyCheckId);
         final List<Button> saveButton = createSaveButton(readyCheckId);
-        final String mentions = ReadyCheckEmbedBuilder.createMentions(readyCheck, globalJDA, readyCheckId);
 
-        channel.sendMessage(mentions)
-                .setEmbeds(embed.build())
+        channel.sendMessageEmbeds(embed.build())
                 .setComponents(ActionRow.of(mainButtons), ActionRow.of(saveButton))
                 .queue(message -> {
                     readyCheck.setMessageId(message.getId());
@@ -324,12 +323,12 @@ public final class ReadyCheckManager {
         final String betterDescription = buildDescription(initiator, targetMembers, description);
         readyCheck.setDescription(betterDescription);
 
-        final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, jda, betterDescription);
+        final String mentions = ReadyCheckEmbedBuilder.createMentions(readyCheck, jda, readyCheckId);
+        final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, jda, betterDescription, mentions);
         final List<Button> mainButtons = createMainButtons(readyCheckId);
         final List<Button> saveButton = createSaveButton(readyCheckId);
-        final String mentions = ReadyCheckEmbedBuilder.createMentions(readyCheck, jda, readyCheckId);
 
-        handleEventResponse(event, embed, mainButtons, saveButton, mentions, readyCheckId);
+        handleEventResponse(event, embed, mainButtons, saveButton, readyCheckId);
     }
 
     public static void updateReadyCheckEmbed(final String readyCheckId, final JDA jda) {
@@ -375,13 +374,12 @@ public final class ReadyCheckManager {
         final TextChannel channel = getChannelFromGuild(guild, readyCheck.getChannelId());
         if (channel == null) return;
 
-        final var embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, jda, readyCheck.getDescription());
+        final String mentions = ReadyCheckEmbedBuilder.createMentions(readyCheck, jda, readyCheckId);
+        final var embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, jda, readyCheck.getDescription(), mentions);
         final var mainButtons = createMainButtons(readyCheckId);
         final var saveButton = createSaveButton(readyCheckId);
-        final String mentions = ReadyCheckEmbedBuilder.createMentions(readyCheck, jda, readyCheckId);
 
-        channel.sendMessage(mentions)
-                .setEmbeds(embed.build())
+        channel.sendMessageEmbeds(embed.build())
                 .setComponents(ActionRow.of(mainButtons), ActionRow.of(saveButton))
                 .queue(message -> readyCheck.setMessageId(message.getId()));
     }
@@ -480,7 +478,7 @@ public final class ReadyCheckManager {
         ReadyCheckScheduler.getScheduler().schedule(() -> {
             logger.info("Deactivating special mode at 4am");
             setSpecialMode(false);
-        }, deactivationDelayMinutes, TimeUnit.MINUTES);
+            scheduleSpecialModeActivation();        }, deactivationDelayMinutes, TimeUnit.MINUTES);
     }
 
     private static LocalDateTime calculateNextOccurrence(LocalDateTime now, LocalTime targetTime) {
@@ -597,22 +595,21 @@ public final class ReadyCheckManager {
     }
 
     private static void handleEventResponse(final Object event, final EmbedBuilder embed, final List<Button> mainButtons,
-                                            final List<Button> saveButton, final String mentions, final String readyCheckId) {
+                                            final List<Button> saveButton, final String readyCheckId) {
         switch (event) {
             case SlashCommandInteractionEvent slashEvent ->
-                    handleSlashCommandResponse(slashEvent, embed, mainButtons, saveButton, mentions, readyCheckId);
+                    handleSlashCommandResponse(slashEvent, embed, mainButtons, saveButton, readyCheckId);
             case StringSelectInteractionEvent selectEvent ->
-                    handleSelectMenuResponse(selectEvent, embed, mainButtons, saveButton, mentions, readyCheckId);
+                    handleSelectMenuResponse(selectEvent, embed, mainButtons, saveButton, readyCheckId);
             default -> logger.warn("Unknown event type for ready check response");
         }
     }
 
     private static void handleSlashCommandResponse(final SlashCommandInteractionEvent event, final EmbedBuilder embed,
                                                    final List<Button> mainButtons, final List<Button> saveButton,
-                                                   final String mentions, final String readyCheckId) {
-        event.reply(mentions)
-                .setEmbeds(embed.build())
-                .setComponents(ActionRow.of(mainButtons), ActionRow.of(saveButton))
+                                                   final String readyCheckId) {
+        event.replyEmbeds(embed.build())
+                .addComponents(ActionRow.of(mainButtons), ActionRow.of(saveButton))
                 .queue(response -> response.retrieveOriginal().queue(message -> {
                     setReadyCheckMessageId(readyCheckId, message.getId());
                     ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);
@@ -624,10 +621,9 @@ public final class ReadyCheckManager {
 
     private static void handleSelectMenuResponse(final StringSelectInteractionEvent event, final EmbedBuilder embed,
                                                  final List<Button> mainButtons, final List<Button> saveButton,
-                                                 final String mentions, final String readyCheckId) {
-        event.reply(mentions)
-                .setEmbeds(embed.build())
-                .setComponents(ActionRow.of(mainButtons), ActionRow.of(saveButton))
+                                                 final String readyCheckId) {
+        event.replyEmbeds(embed.build())
+                .addComponents(ActionRow.of(mainButtons), ActionRow.of(saveButton))
                 .queue(response -> response.retrieveOriginal().queue(message -> {
                     setReadyCheckMessageId(readyCheckId, message.getId());
                     ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);

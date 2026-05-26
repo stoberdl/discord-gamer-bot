@@ -335,16 +335,16 @@ public final class ReadyCheckScheduler {
     final TextChannel channel = getChannelFromGuild(guild, readyCheck.getChannelId());
     if (channel == null) return;
 
-    final var embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, jda, readyCheck.getDescription());
-    final var mainButtons = createMainButtons(readyCheckId);
-    final var saveButton = createSaveButton(readyCheckId);
-    
-    final String reminderText = ReadyCheckManager.isSpecialMode() 
-        ? "⚰️ " + member.getAsMention() + " y̴̰̅o̶̺͝ṵ̵̈r̶̰̈ ̶̰̇ṫ̵̰ḭ̸̈m̶̰̈ḛ̵̈ ̶̰̈ḧ̵̰ä̶̰̇s̵̱̊ ̸̰̈c̶̰̈ö̵̰m̶̰̈ḛ̵̈"
+    final String reminderHeader = ReadyCheckManager.isSpecialMode()
+        ? "⛰️ " + member.getAsMention() + " ÿ̰́̅ö̶́͝r̶̈́̈ ̶̈́̇ẗ̵́̈i̸͆̈m̶̈́̈ë̵́̈ ̶̈́̈ḧ̵́̈ä̶́̇s̵̈́̊ ͈̰̈c̵̈́̈ö̶́̈m̵̈́̈ë̵́̈"
         : "⏰ " + member.getAsMention() + " it's time to be ready!";
 
-    channel.sendMessage(reminderText)
-        .setEmbeds(embed.build())
+    final var embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(
+        readyCheck, jda, readyCheck.getDescription(), reminderHeader);
+    final var mainButtons = createMainButtons(readyCheckId);
+    final var saveButton = createSaveButton(readyCheckId);
+
+    channel.sendMessageEmbeds(embed.build())
         .setComponents(ActionRow.of(mainButtons), ActionRow.of(saveButton))
         .queue(newMessage -> readyCheck.setMessageId(newMessage.getId()));
   }
