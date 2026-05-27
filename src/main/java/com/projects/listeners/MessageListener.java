@@ -1128,20 +1128,27 @@ public final class MessageListener extends ListenerAdapter {
         final Message msg = chronological.get(i);
         final String content = msg.getContentRaw().trim();
 
-        if (content.isEmpty()) {
-          continue;
-        }
-
-        if (!msg.getAuthor().isBot() && msg.getMentions().isMentioned(event.getJDA().getSelfUser())) {
+        // Capture all non-bot user messages (text + attachments)
+        if (!msg.getAuthor().isBot()) {
           final String cleaned = content.replaceAll("<@!?" + selfIdStr + ">", "").trim();
+          final StringBuilder entry = new StringBuilder();
           if (!cleaned.isEmpty()) {
             final String truncated = cleaned.length() > 500 ? cleaned.substring(0, 500) + "..." : cleaned;
-            turns.add("User (" + msg.getAuthor().getName() + "): " + truncated);
+            entry.append(truncated);
+          }
+          // Include attachment info (filename + URL) so R knows images/files were shared
+          for (final Message.Attachment att : msg.getAttachments()) {
+            if (entry.length() > 0) entry.append(" ");
+            entry.append("[Attachment: ").append(att.getFileName())
+                .append(" — ").append(att.getUrl()).append("]");
+          }
+          if (entry.length() > 0) {
+            turns.add("User (" + msg.getAuthor().getName() + "): " + entry.toString());
           }
           continue;
         }
 
-        if (msg.getAuthor().getIdLong() == selfId && msg.getEmbeds().isEmpty()) {
+        if (msg.getAuthor().getIdLong() == selfId && msg.getEmbeds().isEmpty() && !content.isEmpty()) {
           if (!turns.isEmpty() && turns.get(turns.size() - 1).startsWith("User")) {
             final String truncated = content.length() > 500 ? content.substring(0, 500) + "..." : content;
             turns.add("Assistant: " + truncated);
@@ -1338,18 +1345,27 @@ public final class MessageListener extends ListenerAdapter {
       final List<String> turns = new ArrayList<>();
       for (final Message msg : chronological) {
         final String content = msg.getContentRaw().trim();
-        if (content.isEmpty()) continue;
 
-        if (!msg.getAuthor().isBot() && msg.getMentions().isMentioned(jda.getSelfUser())) {
+        // Capture all non-bot user messages (text + attachments)
+        if (!msg.getAuthor().isBot()) {
           final String cleaned = content.replaceAll("<@!?" + selfIdStr + ">", "").trim();
+          final StringBuilder entry = new StringBuilder();
           if (!cleaned.isEmpty()) {
             final String truncated = cleaned.length() > 500 ? cleaned.substring(0, 500) + "..." : cleaned;
-            turns.add("User (" + msg.getAuthor().getName() + "): " + truncated);
+            entry.append(truncated);
+          }
+          for (final Message.Attachment att : msg.getAttachments()) {
+            if (entry.length() > 0) entry.append(" ");
+            entry.append("[Attachment: ").append(att.getFileName())
+                .append(" — ").append(att.getUrl()).append("]");
+          }
+          if (entry.length() > 0) {
+            turns.add("User (" + msg.getAuthor().getName() + "): " + entry.toString());
           }
           continue;
         }
 
-        if (msg.getAuthor().getIdLong() == selfIdLong && msg.getEmbeds().isEmpty()) {
+        if (msg.getAuthor().getIdLong() == selfIdLong && msg.getEmbeds().isEmpty() && !content.isEmpty()) {
           if (!turns.isEmpty() && turns.get(turns.size() - 1).startsWith("User")) {
             final String truncated = content.length() > 500 ? content.substring(0, 500) + "..." : content;
             turns.add("Assistant: " + truncated);
