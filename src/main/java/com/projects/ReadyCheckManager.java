@@ -766,7 +766,9 @@ public final class ReadyCheckManager {
     }
 
     private static List<Button> createSaveButton(final String readyCheckId) {
-        return List.of(Button.secondary("save_ready_" + readyCheckId, "💾"));
+        return List.of(
+                Button.secondary("save_ready_" + readyCheckId, "💾"),
+                Button.secondary("random_game_" + readyCheckId, "🎲"));
     }
 
     private static boolean userCanEngageWithReadyCheck(final ReadyCheck readyCheck, final String userId) {

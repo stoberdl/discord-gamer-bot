@@ -314,7 +314,10 @@ public final class ReadyCheckScheduler {
       final TextChannel channel,
       final JDA jda) {
     if (readyCheck.getMessageId() != null) {
-      channel.retrieveMessageById(readyCheck.getMessageId()).queue(
+      final String oldMessageId = readyCheck.getMessageId();
+      // Clear the message ID first so MessageDeleteListener doesn't wipe the ready check
+      readyCheck.setMessageId(null);
+      channel.retrieveMessageById(oldMessageId).queue(
           oldMessage -> {
             oldMessage.delete().queue(null, error -> {});
             sendUpdatedReadyCheckWithReminder(readyCheckId, member, jda);

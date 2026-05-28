@@ -29,7 +29,18 @@ public final class ButtonListener extends ListenerAdapter {
   private static final String MAYBE_PREFIX = "maybe_";
   private static final String PASS_PREFIX = "pass_";
   private static final String SAVE_READY_PREFIX = "save_ready_";
+  private static final String RANDOM_GAME_PREFIX = "random_game_";
   private static final String CLUCK_PREFIX = "cluck_";
+
+  private static final String[] RANDOM_GAMES = {
+    "🏆 Apex Legends",
+    "🎮 League of Legends",
+    "⚔️ Marvel Rivals",
+    "💀 Deadlock",
+    "🛡️ Overwatch 2",
+    "🌌 Destiny 2",
+    "🍔 Member9's Choice"
+  };
 
   @Override
   public void onButtonInteraction(final ButtonInteractionEvent event) {
@@ -47,6 +58,8 @@ public final class ButtonListener extends ListenerAdapter {
       handleReadyAtButton(event, extractReadyCheckId(buttonId, READY_AT_PREFIX));
     } else if (buttonId.startsWith(SAVE_READY_PREFIX)) {
       handleSaveReadyButton(event, extractReadyCheckId(buttonId, SAVE_READY_PREFIX));
+    } else if (buttonId.startsWith(RANDOM_GAME_PREFIX)) {
+      handleRandomGameButton(event);
     }
   }
 
@@ -130,7 +143,9 @@ public final class ButtonListener extends ListenerAdapter {
   }
 
   private List<Button> buildSaveButton(final String readyCheckId) {
-    return List.of(Button.secondary("save_ready_" + readyCheckId, "💾"));
+    return List.of(
+        Button.secondary("save_ready_" + readyCheckId, "💾"),
+        Button.secondary("random_game_" + readyCheckId, "🎲"));
   }
 
   private void handleMaybeButton(final ButtonInteractionEvent event, final String readyCheckId) {
@@ -184,6 +199,11 @@ public final class ButtonListener extends ListenerAdapter {
     final TextInput timeInput = createTimeInput("When will you be ready?", placeholder);
     final Modal modal = createModal(READY_AT_PREFIX + readyCheckId + "_" + userId, title, timeInput);
     event.replyModal(modal).queue();
+  }
+
+  private void handleRandomGameButton(final ButtonInteractionEvent event) {
+    final String game = RANDOM_GAMES[random.nextInt(RANDOM_GAMES.length)];
+    event.reply("🎲 Tonight we're playing: **" + game + "**").queue();
   }
 
   private void handleSaveReadyButton(final ButtonInteractionEvent event, final String readyCheckId) {

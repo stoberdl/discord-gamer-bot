@@ -294,6 +294,7 @@ public final class MessageListener extends ListenerAdapter {
     final String userId = event.getAuthor().getId();
 
     if (!AiConfig.canUseOpus(userId)) {
+      event.getChannel().sendMessage("nope").queue();
       return;
     }
 
