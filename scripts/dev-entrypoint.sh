@@ -1,4 +1,12 @@
 #!/bin/bash
+
+LOCKFILE=/app/project/.bot.lock
+exec 200>"$LOCKFILE"
+if ! flock -n 200; then
+  echo "=== Another bot instance is already running (lockfile held). Exiting. ==="
+  exit 1
+fi
+
 cd /app/project
 
 export MAVEN_OPTS="-Xmx384m -XX:MaxMetaspaceSize=96m"
@@ -52,6 +60,7 @@ cp target/gamer-bot-*-jar-with-dependencies.jar /app/app.jar
 LAST_GOOD_JAR="/app/app.jar"
 
 while true; do
+  pkill -f "app.jar" 2>/dev/null && sleep 1 || true
   echo "=== Starting bot ==="
   java $JAVA_RUN_OPTS -jar "$LAST_GOOD_JAR"
   EXIT_CODE=$?

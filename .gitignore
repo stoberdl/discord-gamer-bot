@@ -38,6 +38,7 @@ build/
 .vscode/
 
 ### gamer-bot runtime state (not source) ###
+.bot.lock
 logs/apex_roster.json
 logs/apex_config.json
 logs/apex_sessions.json
