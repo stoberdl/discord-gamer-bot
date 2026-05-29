@@ -49,7 +49,7 @@ public final class Bot {
       jda =
           JDABuilder.createDefault(botToken)
               .enableIntents(EnumSet.allOf(GatewayIntent.class))
-              .enableCache(CacheFlag.MEMBER_OVERRIDES, CacheFlag.ACTIVITY, CacheFlag.ONLINE_STATUS)
+              .enableCache(CacheFlag.MEMBER_OVERRIDES, CacheFlag.ACTIVITY, CacheFlag.ONLINE_STATUS, CacheFlag.EMOJI)
               .setMemberCachePolicy(MemberCachePolicy.ALL)
               .addEventListeners(new CommandListener())
               .addEventListeners(new MessageListener())

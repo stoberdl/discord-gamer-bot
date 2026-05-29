@@ -127,6 +127,14 @@ public final class ApexSessionManager {
     }
     logger.info("Apex tracker initializing — roster: {} player(s), output channel: {}",
         ApexRoster.all().size(), ApexConfig.getChannelId());
+    for (final Guild guild : jda.getGuilds()) {
+      try {
+        final var emojis = guild.retrieveEmojis().complete();
+        logger.info("Apex tracker: loaded {} guild emoji(s) for '{}'", emojis.size(), guild.getName());
+      } catch (final Exception e) {
+        logger.warn("Apex tracker: failed to pre-load guild emojis for '{}'", guild.getName(), e);
+      }
+    }
     SCHED.schedule(ApexSessionManager::startupScan, STARTUP_SCAN_DELAY_SEC, TimeUnit.SECONDS);
     SCHED.scheduleAtFixedRate(
         ApexSessionManager::logDailyRanks, 1, DAILY_LOG_MINUTES, TimeUnit.MINUTES);
