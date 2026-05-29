@@ -127,14 +127,6 @@ public final class ApexSessionManager {
     }
     logger.info("Apex tracker initializing — roster: {} player(s), output channel: {}",
         ApexRoster.all().size(), ApexConfig.getChannelId());
-    for (final Guild guild : jda.getGuilds()) {
-      try {
-        final var emojis = guild.retrieveEmojis().complete();
-        logger.info("Apex tracker: loaded {} guild emoji(s) for '{}'", emojis.size(), guild.getName());
-      } catch (final Exception e) {
-        logger.warn("Apex tracker: failed to pre-load guild emojis for '{}'", guild.getName(), e);
-      }
-    }
     SCHED.schedule(ApexSessionManager::startupScan, STARTUP_SCAN_DELAY_SEC, TimeUnit.SECONDS);
     SCHED.scheduleAtFixedRate(
         ApexSessionManager::logDailyRanks, 1, DAILY_LOG_MINUTES, TimeUnit.MINUTES);
@@ -317,15 +309,15 @@ public final class ApexSessionManager {
       }
       final StringBuilder v = new StringBuilder();
       v.append("Start — ").append(tp.startKnown
-          ? emojiFor(tp.startRank, guild) + tp.startRank + " · " + rp(tp.startRp) + " RP"
+          ? emojiFor(tp.startRank) + tp.startRank + " · " + rp(tp.startRp) + " RP"
           : "_unavailable_").append('\n');
       v.append(currentLabel).append(" — ");
       if (tp.startKnown && tp.endKnown) {
-        v.append(emojiFor(tp.endRank, guild)).append(tp.endRank)
+        v.append(emojiFor(tp.endRank)).append(tp.endRank)
             .append(" · ").append(rp(tp.endRp)).append(" RP")
             .append("  **(").append(signed(tp.endRp - tp.startRp)).append(" RP)**");
       } else if (tp.endKnown) {
-        v.append(emojiFor(tp.endRank, guild)).append(tp.endRank)
+        v.append(emojiFor(tp.endRank)).append(tp.endRank)
             .append(" · ").append(rp(tp.endRp)).append(" RP");
       } else {
         v.append("_unavailable_");
