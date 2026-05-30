@@ -25,7 +25,7 @@ public final class ApexCommandListener extends ListenerAdapter {
     try {
       switch (event.getName()) {
         case "apextrack" -> handleApexTrack(event);
-        case "apexsession" -> event.reply(ApexSessionManager.statusText()).queue();
+        case "apexsession" -> handleApexSession(event);
         case "apexrank" -> handleRankLookup(event);
         default -> {  }
       }
@@ -36,6 +36,19 @@ public final class ApexCommandListener extends ListenerAdapter {
       } else {
         event.reply("❌ Something went wrong running that command.").setEphemeral(true).queue();
       }
+    }
+  }
+
+  private void handleApexSession(final SlashCommandInteractionEvent event) {
+    final String sub = event.getSubcommandName();
+    if ("start".equals(sub)) {
+      final String who = event.getUser().getEffectiveName();
+      final boolean started = ApexSessionManager.forceStart(who);
+      event.reply(started
+          ? "[text kept private]"
+          : "⚠️ Session already active. Use `/apexsession status` to check it.").queue();
+    } else {
+      event.reply(ApexSessionManager.statusText()).queue();
     }
   }
 

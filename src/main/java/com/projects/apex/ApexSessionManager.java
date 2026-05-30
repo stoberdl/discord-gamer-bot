@@ -366,6 +366,18 @@ public final class ApexSessionManager {
         });
   }
 
+  /**
+   * Manually force-starts a session. Returns {@code false} if one is already active.
+   * Called by {@code /apexsession start}.
+   */
+  public static synchronized boolean forceStart(final String triggeredBy) {
+    if (active != null) {
+      return false;
+    }
+    beginSession(triggeredBy);
+    return true;
+  }
+
   /** Status line for the {@code /apexsession} command. */
   public static synchronized String statusText() {
     if (active == null) {
