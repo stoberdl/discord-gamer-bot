@@ -44,11 +44,10 @@ public class SupabasePersistence {
   }
 
   public static void saveReadyCheck(
-      ReadyCheckManager.ReadyCheck readyCheck, boolean mentionPeople) throws DatabasePersistenceException {
+      ReadyCheckManager.ReadyCheck readyCheck) throws DatabasePersistenceException {
     try {
       Map<String, Object> config = new HashMap<>();
       config.put(GUILD_ID, readyCheck.getGuildId());
-      config.put("mention_people", mentionPeople);
 
       if (readyCheck.getRoleId() != null) {
         config.put(ROLE_ID, readyCheck.getRoleId());
@@ -269,14 +268,13 @@ public class SupabasePersistence {
   private static ReadyCheckManager.SavedReadyCheck mapToSavedReadyCheck(
       Map<String, Object> config) {
     boolean userBased = (Boolean) config.get(USER_BASED);
-    boolean mentionPeople = (Boolean) config.getOrDefault("mention_people", true);
 
     if (userBased) {
       List<String> userIds = (List<String>) config.get("user_ids");
-      return new ReadyCheckManager.SavedReadyCheck(userIds, true, mentionPeople);
+      return new ReadyCheckManager.SavedReadyCheck(userIds, true);
     } else {
       String roleId = (String) config.get(ROLE_ID);
-      return new ReadyCheckManager.SavedReadyCheck(roleId, false, mentionPeople);
+      return new ReadyCheckManager.SavedReadyCheck(roleId, false);
     }
   }
 

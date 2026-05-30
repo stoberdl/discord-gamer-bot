@@ -68,13 +68,12 @@ class ReadyCheckOverrideTest {
     }
 
     @Test
-    @DisplayName("Override is user-based with mentions enabled")
-    void overrideIsUserBasedWithMentions() {
+    @DisplayName("Override is user-based")
+    void overrideIsUserBased() {
         ReadyCheckManager.SavedReadyCheck result =
                 ReadyCheckOverride.getOverride(OVERRIDE_CHANNEL, MEMBER3_ID);
         assertNotNull(result);
         assertTrue(result.isUserBased());
-        assertTrue(result.getMentionPeople());
     }
 
     @Test
@@ -89,8 +88,8 @@ class ReadyCheckOverrideTest {
 
         assertEquals(r1.getUserIds(), r2.getUserIds());
         assertEquals(r2.getUserIds(), r3.getUserIds());
-        assertEquals(r1.getMentionPeople(), r2.getMentionPeople());
-        assertEquals(r2.getMentionPeople(), r3.getMentionPeople());
+        assertTrue(r1.isUserBased());
+        assertTrue(r2.isUserBased());
     }
 
     @Test

@@ -27,15 +27,10 @@ public final class SelectionMenuListener extends ListenerAdapter {
     final TextChannel channel = event.getChannel().asTextChannel();
     final String guildId = Objects.requireNonNull(event.getGuild()).getId();
 
-    final String componentId = event.getComponentId();
-    final boolean mentionPeople = !componentId.endsWith("_false");
-
     if (selectedValue.startsWith("users_")) {
-      handleUserBasedSelection(
-          event, selectedValue, initiator, channel, guildId, mentionPeople, componentId);
+      handleUserBasedSelection(event, selectedValue, initiator, channel, guildId);
     } else {
-      handleRoleBasedSelection(
-          event, selectedValue, initiator, channel, guildId, mentionPeople, componentId);
+      handleRoleBasedSelection(event, selectedValue, initiator, channel, guildId);
     }
   }
 
@@ -44,9 +39,7 @@ public final class SelectionMenuListener extends ListenerAdapter {
       final String selectedValue,
       final Member initiator,
       final TextChannel channel,
-      final String guildId,
-      final boolean mentionPeople,
-      final String componentId) {
+      final String guildId) {
     final String[] parts = selectedValue.split("_");
     if (parts.length < 2) {
       event.reply("The selected saved configuration is invalid!").setEphemeral(true).queue();
@@ -89,10 +82,6 @@ public final class SelectionMenuListener extends ListenerAdapter {
         ReadyCheckManager.createUserReadyCheck(
             guildId, channel.getId(), initiator.getId(), targetMembers);
 
-    final boolean useMentions =
-        componentId.equals(SELECT_SAVED_READY) ? savedCheck.getMentionPeople() : mentionPeople;
-    ReadyCheckManager.setMentionPreference(readyCheckId, useMentions);
-
     final String description = ReadyCheckManager.isSpecialMode()
         ? "**" + initiator.getEffectiveName() + "** s̶̰̈ṵ̵̇m̶̰̈m̵̰̈ö̶̰ṉ̵̊ḛ̸̈d̶̰̈ ̶̰̈ä̵̰ ̶̰̇d̵̰̈ä̶̰̇ṟ̵̊k̸̰̈ ̶̰̈r̵̰̈ḭ̸̈ṫ̶̰ṵ̵̇ä̶̰l̵̰̇ for specific souls"
         : "**" + initiator.getEffectiveName() + "[text kept private]";
@@ -110,20 +99,12 @@ public final class SelectionMenuListener extends ListenerAdapter {
       final String selectedRoleId,
       final Member initiator,
       final TextChannel channel,
-      final String guildId,
-      final boolean mentionPeople,
-      final String componentId) {
+      final String guildId) {
     final Role targetRole = event.getGuild().getRoleById(selectedRoleId);
     if (targetRole == null) {
       event.reply("The selected role no longer exists!").setEphemeral(true).queue();
       return;
     }
-
-    final ReadyCheckManager.SavedReadyCheck savedCheck =
-        ReadyCheckManager.getSavedReadyChecks(guildId).stream()
-            .filter(check -> !check.isUserBased() && selectedRoleId.equals(check.getRoleId()))
-            .findFirst()
-            .orElse(null);
 
     final List<Member> targetMembers =
         event.getGuild().getMembersWithRoles(targetRole).stream()
@@ -141,12 +122,6 @@ public final class SelectionMenuListener extends ListenerAdapter {
     final String readyCheckId =
         ReadyCheckManager.createReadyCheck(
             guildId, channel.getId(), initiator.getId(), targetRole.getId(), targetMembers);
-
-    final boolean useMentions =
-        componentId.equals(SELECT_SAVED_READY) && savedCheck != null
-            ? savedCheck.getMentionPeople()
-            : mentionPeople;
-    ReadyCheckManager.setMentionPreference(readyCheckId, useMentions);
 
     final String description = ReadyCheckManager.isSpecialMode()
         ? "**" + initiator.getEffectiveName() + "** s̶̰̈ṵ̵̇m̶̰̈m̵̰̈ö̶̰ṉ̵̊ḛ̸̈d̶̰̈ ̶̰̈ä̵̰ ̶̰̇d̵̰̈ä̶̰̇ṟ̵̊k̸̰̈ ̶̰̈r̵̰̈ḭ̸̈ṫ̶̰ṵ̵̇ä̶̰l̵̰̇ for " + targetRole.getAsMention()

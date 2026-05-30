@@ -44,13 +44,16 @@ public class ReadyCheckEmbedBuilder {
         color = Color.decode("#301934");
       } else {
         status = String.format("⏳ %d/%d ready", readyCount, totalCount);
+        color = readyCheck.getStyle().color;
       }
-      color = readyCheck.getStyle().color;
     }
+
+    final String mentions = createMentions(readyCheck, jda, readyCheck.getId());
+    final String mentionLine = (mentions != null && !mentions.isEmpty()) ? mentions + "\n\n" : "";
 
     final String fullDescription = (headerLine != null && !headerLine.isEmpty()
         ? headerLine + "\n\n" : "")
-        + description + "\n\n" + buildMemberList(readyCheck, jda);
+        + mentionLine + description + "\n\n" + buildMemberList(readyCheck, jda);
 
     EmbedBuilder embedBuilder = new EmbedBuilder()
         .setTitle(readyCheck.getStyle().title)

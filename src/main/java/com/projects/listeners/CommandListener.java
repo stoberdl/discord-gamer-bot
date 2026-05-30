@@ -205,15 +205,14 @@ public class CommandListener extends ListenerAdapter {
     final TextChannel channel = event.getChannel().asTextChannel();
 
     final OptionMapping targetsOption = event.getOption("targets");
-    final boolean mentionPeople = event.getOption("people", true, OptionMapping::getAsBoolean);
 
     if (targetsOption == null) {
-      handleSavedReadyCheck(event, guildId, initiator, channel, mentionPeople);
+      handleSavedReadyCheck(event, guildId, initiator, channel);
       return;
     }
 
     final String targetsInput = targetsOption.getAsString();
-    handleMixedTargetsReadyCheck(event, targetsInput, initiator, channel, guildId, mentionPeople);
+    handleMixedTargetsReadyCheck(event, targetsInput, initiator, channel, guildId);
   }
 
   private void handleMixedTargetsReadyCheck(
@@ -221,8 +220,7 @@ public class CommandListener extends ListenerAdapter {
       final String targetsInput,
       final Member initiator,
       final TextChannel channel,
-      final String guildId,
-      final boolean mentionPeople) {
+      final String guildId) {
 
     final ParsedTargets parsed = parseTargetsInput(event, targetsInput);
 
@@ -243,7 +241,7 @@ public class CommandListener extends ListenerAdapter {
       return;
     }
 
-    createNewReadyCheck(event, targetMembers, initiator, guildId, channel, mentionPeople, parsed);
+    createNewReadyCheck(event, targetMembers, initiator, guildId, channel, parsed);
   }
 
   private void sendNoValidTargetsReply(final SlashCommandInteractionEvent event) {
@@ -291,14 +289,11 @@ public class CommandListener extends ListenerAdapter {
       final Member initiator,
       final String guildId,
       final TextChannel channel,
-      final boolean mentionPeople,
       final ParsedTargets parsed) {
 
     final String readyCheckId =
         ReadyCheckManager.createUserReadyCheck(
             guildId, channel.getId(), initiator.getId(), targetMembers);
-
-    ReadyCheckManager.setMentionPreference(readyCheckId, mentionPeople);
 
     final String description = buildDescription(initiator, parsed);
 
@@ -453,8 +448,7 @@ public class CommandListener extends ListenerAdapter {
       final SlashCommandInteractionEvent event,
       final String guildId,
       final Member initiator,
-      final TextChannel channel,
-      final boolean mentionPeople) {
+      final TextChannel channel) {
 
     final List<ReadyCheckManager.SavedReadyCheck> savedChecks =
         ReadyCheckManager.getSavedReadyChecks(guildId);
@@ -465,9 +459,9 @@ public class CommandListener extends ListenerAdapter {
     }
 
     if (savedChecks.size() == 1) {
-      startReadyCheckFromSaved(event, savedChecks.getFirst(), initiator, channel, mentionPeople);
+      startReadyCheckFromSaved(event, savedChecks.getFirst(), initiator, channel);
     } else {
-      showSavedConfigMenu(event, savedChecks, mentionPeople);
+      showSavedConfigMenu(event, savedChecks);
     }
   }
 
@@ -487,11 +481,10 @@ public class CommandListener extends ListenerAdapter {
 
   private void showSavedConfigMenu(
       final SlashCommandInteractionEvent event,
-      final List<ReadyCheckManager.SavedReadyCheck> savedChecks,
-      final boolean mentionPeople) {
+      final List<ReadyCheckManager.SavedReadyCheck> savedChecks) {
 
     final StringSelectMenu.Builder menuBuilder =
-        StringSelectMenu.create("select_saved_ready_" + mentionPeople)
+        StringSelectMenu.create("select_saved_ready")
             .setPlaceholder("Choose a saved ready check configuration...");
 
     for (final ReadyCheckManager.SavedReadyCheck savedCheck : savedChecks) {
@@ -526,13 +519,12 @@ public class CommandListener extends ListenerAdapter {
       final SlashCommandInteractionEvent event,
       final ReadyCheckManager.SavedReadyCheck savedCheck,
       final Member initiator,
-      final TextChannel channel,
-      final boolean mentionPeople) {
+      final TextChannel channel) {
 
     if (savedCheck.isUserBased()) {
-      handleUserBasedSavedCheck(event, savedCheck, initiator, channel, mentionPeople);
+      handleUserBasedSavedCheck(event, savedCheck, initiator, channel);
     } else {
-      handleRoleBasedSavedCheck(event, savedCheck, initiator, channel, mentionPeople);
+      handleRoleBasedSavedCheck(event, savedCheck, initiator, channel);
     }
   }
 
@@ -540,8 +532,7 @@ public class CommandListener extends ListenerAdapter {
       final SlashCommandInteractionEvent event,
       final ReadyCheckManager.SavedReadyCheck savedCheck,
       final Member initiator,
-      final TextChannel channel,
-      final boolean mentionPeople) {
+      final TextChannel channel) {
 
     final List<Member> targetMembers = getValidMembersFromSaved(event, savedCheck, initiator);
     if (targetMembers.isEmpty()) {
@@ -549,15 +540,14 @@ public class CommandListener extends ListenerAdapter {
       return;
     }
 
-    createUserBasedReadyCheck(event, targetMembers, initiator, channel, mentionPeople);
+    createUserBasedReadyCheck(event, targetMembers, initiator, channel);
   }
 
   private void handleRoleBasedSavedCheck(
       final SlashCommandInteractionEvent event,
       final ReadyCheckManager.SavedReadyCheck savedCheck,
       final Member initiator,
-      final TextChannel channel,
-      final boolean mentionPeople) {
+      final TextChannel channel) {
 
     final Role targetRole = event.getGuild().getRoleById(savedCheck.getRoleId());
     if (targetRole == null) {
@@ -571,7 +561,7 @@ public class CommandListener extends ListenerAdapter {
       return;
     }
 
-    createRoleBasedReadyCheck(event, targetRole, targetMembers, initiator, channel, mentionPeople);
+    createRoleBasedReadyCheck(event, targetRole, targetMembers, initiator, channel);
   }
 
   private List<Member> getValidMembersFromSaved(
@@ -621,14 +611,12 @@ public class CommandListener extends ListenerAdapter {
       final SlashCommandInteractionEvent event,
       final List<Member> targetMembers,
       final Member initiator,
-      final TextChannel channel,
-      final boolean mentionPeople) {
+      final TextChannel channel) {
 
     final String readyCheckId =
         ReadyCheckManager.createUserReadyCheck(
             event.getGuild().getId(), channel.getId(), initiator.getId(), targetMembers);
 
-    ReadyCheckManager.setMentionPreference(readyCheckId, mentionPeople);
     startUserBasedReadyCheck(event, readyCheckId, targetMembers, initiator);
   }
 
@@ -637,8 +625,7 @@ public class CommandListener extends ListenerAdapter {
       final Role targetRole,
       final List<Member> targetMembers,
       final Member initiator,
-      final TextChannel channel,
-      final boolean mentionPeople) {
+      final TextChannel channel) {
 
     final String readyCheckId =
         ReadyCheckManager.createReadyCheck(
@@ -648,7 +635,6 @@ public class CommandListener extends ListenerAdapter {
             targetRole.getId(),
             targetMembers);
 
-    ReadyCheckManager.setMentionPreference(readyCheckId, mentionPeople);
     startRoleBasedReadyCheck(event, readyCheckId, targetRole, targetMembers, initiator);
   }
 

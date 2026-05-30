@@ -20,7 +20,7 @@ public final class ReadyCheckOverride {
             final String channelId, final String userId) {
         if (MEMBER3_OVERRIDE_CHANNEL_ID.equals(channelId)
                 && MEMBER3_OVERRIDE_USERS.contains(userId)) {
-            return new ReadyCheckManager.SavedReadyCheck(MEMBER3_OVERRIDE_USERS, true, true);
+            return new ReadyCheckManager.SavedReadyCheck(MEMBER3_OVERRIDE_USERS, true);
         }
         return null;
     }

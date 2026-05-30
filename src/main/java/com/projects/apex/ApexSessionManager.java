@@ -7,7 +7,6 @@ import com.google.gson.JsonParser;
 import com.projects.apex.AlsApiClient.RankSnapshot;
 import com.projects.botconfig.AiConfig;
 import com.projects.botconfig.AppPaths;
-import java.awt.Color;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -28,12 +27,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Activity;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
-import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import static com.projects.apex.ApexRankEmoji.emojiFor;
 import org.slf4j.Logger;
@@ -59,9 +56,6 @@ public final class ApexSessionManager {
   private static final long UPDATE_MINUTES = 15;
   private static final long DAILY_LOG_MINUTES = 24 * 60;
   private static final long API_SPACING_MS = 2200;  private static final long STARTUP_SCAN_DELAY_SEC = 15;
-  private static final Color COLOR_LIVE = new Color(0x57F287);
-  private static final Color COLOR_ENDED = new Color(0x5865F2);
-
   private static final Path LOG_FILE = Paths.get(AppPaths.PROJECT_DIR, "logs/apex_sessions.log");
   private static final Path HISTORY = Paths.get(AppPaths.PROJECT_DIR, "logs/apex_sessions.json");
   private static final Path ACTIVE_FILE =
@@ -233,7 +227,7 @@ public final class ApexSessionManager {
     active = s;
     saveActive(s);
     logLine("SESSION START — trigger=" + triggeredBy + ", players=" + s.players.size());
-    sendEmbed(buildEmbed(s, false), s);
+    sendText(buildText(s, false), s);
     updateTask = SCHED.scheduleAtFixedRate(ApexSessionManager::sessionUpdate,
         UPDATE_MINUTES, UPDATE_MINUTES, TimeUnit.MINUTES);
   }
@@ -244,7 +238,7 @@ public final class ApexSessionManager {
       return;
     }
     refreshCurrent(active);
-    editEmbed(buildEmbed(active, false, true), active);
+    editText(buildText(active, false, true), active);
     logLine("SESSION UPDATE");
   }
 
@@ -255,7 +249,7 @@ public final class ApexSessionManager {
     }
     s.endMs = System.currentTimeMillis();
     refreshCurrent(s);
-    editEmbed(buildEmbed(s, true, true), s);
+    editText(buildText(s, true, true), s);
     logLine("SESSION END");
     if (updateTask != null) {
       updateTask.cancel(false);
@@ -280,86 +274,92 @@ public final class ApexSessionManager {
     }
   }
 
+  // ── text message ─────────────────────────────────────────────────────────
 
-  private static MessageEmbed buildEmbed(final Session s, final boolean ended) {
-    return buildEmbed(s, ended, false);
+  private static String buildText(final Session s, final boolean ended) {
+    return buildText(s, ended, false);
   }
 
-  private static MessageEmbed buildEmbed(final Session s, final boolean ended,
+  private static String buildText(final Session s, final boolean ended,
       final boolean filterZeroDelta) {
-    final EmbedBuilder eb = new EmbedBuilder();
-    eb.setTitle(ended ? "🏁 Apex Session — Complete" : "🎮 Apex Session — Live");
-    eb.setColor(ended ? COLOR_ENDED : COLOR_LIVE);
-
     final long endRef = ended ? s.endMs : System.currentTimeMillis();
     final Duration dur = Duration.ofMillis(Math.max(0, endRef - s.startMs));
-    eb.setDescription((ended ? "Session ended." : "Tracking ranked RP.")
-        + "  Started by **" + s.triggeredBy + "** · duration " + humanDuration(dur));
+    final StringBuilder sb = new StringBuilder();
+
+    sb.append(ended ? "🏁 **APEX SESSION — COMPLETE**" : "🎮 **APEX SESSION — LIVE**");
+    sb.append("  |  ").append(humanDuration(dur));
+    if (!ended) {
+      sb.append("  ·  started by **").append(s.triggeredBy).append("**");
+    }
+    sb.append('\n');
 
     if (s.players.isEmpty()) {
-      eb.addField("No players tracked", "Add players with `/apextrack add`.", false);
+      sb.append("\n_No players tracked. Add players with `/apextrack add`._\n");
     }
-    final String currentLabel = ended ? "End" : "Now";
-    final Guild guild = getGuild();
+
+    final String currentLabel = ended ? "End  " : "Now  ";
     int shown = 0;
     for (final TrackedPlayer tp : s.players) {
       if (filterZeroDelta && tp.startKnown && tp.endKnown
           && tp.endRp - tp.startRp == 0) {
         continue;
       }
-      final StringBuilder v = new StringBuilder();
-      v.append("Start — ").append(tp.startKnown
+      sb.append('\n');
+      sb.append("**").append(displayName(tp)).append("**\n");
+      sb.append("> Start · ").append(tp.startKnown
           ? emojiFor(tp.startRank) + tp.startRank + " · " + rp(tp.startRp) + " RP"
           : "_unavailable_").append('\n');
-      v.append(currentLabel).append(" — ");
+      sb.append("> ").append(currentLabel).append("· ");
       if (tp.startKnown && tp.endKnown) {
-        v.append(emojiFor(tp.endRank)).append(tp.endRank)
+        sb.append(emojiFor(tp.endRank)).append(tp.endRank)
             .append(" · ").append(rp(tp.endRp)).append(" RP")
             .append("  **(").append(signed(tp.endRp - tp.startRp)).append(" RP)**");
       } else if (tp.endKnown) {
-        v.append(emojiFor(tp.endRank)).append(tp.endRank)
+        sb.append(emojiFor(tp.endRank)).append(tp.endRank)
             .append(" · ").append(rp(tp.endRp)).append(" RP");
       } else {
-        v.append("_unavailable_");
+        sb.append("_unavailable_");
       }
-      eb.addField(displayName(tp), v.toString(), false);
+      sb.append('\n');
       shown++;
     }
     if (shown == 0 && !s.players.isEmpty()) {
-      eb.addField("No RP changes", "All tracked players unchanged.", false);
+      sb.append("\n_No RP changes — all tracked players unchanged._\n");
     }
-    eb.setFooter("Last updated");
-    eb.setTimestamp(Instant.now());
-    return eb.build();
+
+    final DateTimeFormatter timeFmt =
+        DateTimeFormatter.ofPattern("h:mm a z").withZone(ZoneId.of("America/New_York"));
+    sb.append("\n-# last updated · ").append(timeFmt.format(Instant.now()));
+    return sb.toString();
   }
 
-  
-  private static void sendEmbed(final MessageEmbed embed, final Session s) {
+  /** Sends the session as a plain text message and stores its ID for later edits. */
+  private static void sendText(final String text, final Session s) {
     final TextChannel channel = getOutputChannel();
     if (channel == null) {
       return;
     }
-    channel.sendMessageEmbeds(embed).queue(msg -> {
+    channel.sendMessage(text).queue(msg -> {
       s.updateMessageId = msg.getId();
       saveActive(s);
     });
   }
 
-  
-  private static void editEmbed(final MessageEmbed embed, final Session s) {
+  /** Edits the stored session message in place; falls back to a new message if it's gone. */
+  private static void editText(final String text, final Session s) {
     final TextChannel channel = getOutputChannel();
     if (channel == null) {
       return;
     }
     if (s.updateMessageId == null) {
-      sendEmbed(embed, s);
+      sendText(text, s);
       return;
     }
-    channel.editMessageEmbedsById(s.updateMessageId, embed).queue(
+    channel.editMessageById(s.updateMessageId, text).queue(
         null,
         err -> {
           logger.warn("Apex tracker: failed to edit message {} — sending new", s.updateMessageId);
-          channel.sendMessageEmbeds(embed).queue(msg -> {
+          channel.sendMessage(text).queue(msg -> {
             s.updateMessageId = msg.getId();
             saveActive(s);
           });
