@@ -47,6 +47,11 @@ public final class ApexCommandListener extends ListenerAdapter {
       event.reply(started
           ? "[text kept private]"
           : "⚠️ Session already active. Use `/apexsession status` to check it.").queue();
+    } else if ("stop".equals(sub)) {
+      final boolean stopped = ApexSessionManager.forceStop();
+      event.reply(stopped
+          ? "🏁 Apex session stopped — recap posted."
+          : "⚠️ No active session to stop.").queue();
     } else {
       event.reply(ApexSessionManager.statusText()).queue();
     }

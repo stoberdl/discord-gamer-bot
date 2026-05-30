@@ -192,7 +192,8 @@ public final class Bot {
             Commands.slash("apexsession", "Apex session controls")
                 .addSubcommands(
                     new SubcommandData("status", "Show the current Apex tracking session status"),
-                    new SubcommandData("start", "Manually force-start an Apex session")),
+                    new SubcommandData("start", "Manually force-start an Apex session"),
+                    new SubcommandData("stop", "Manually stop the active Apex session")),
             Commands.slash("apexrank", "Quick rank lookup for all players on the Apex roster"))
         .queue(
             success -> logger.info("Slash commands registered successfully!"),

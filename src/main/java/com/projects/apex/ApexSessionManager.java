@@ -378,6 +378,18 @@ public final class ApexSessionManager {
     return true;
   }
 
+  /**
+   * Manually force-stops the active session. Returns {@code false} if nothing is active.
+   * Called by {@code /apexsession stop}.
+   */
+  public static synchronized boolean forceStop() {
+    if (active == null) {
+      return false;
+    }
+    endSession();
+    return true;
+  }
+
   /** Status line for the {@code /apexsession} command. */
   public static synchronized String statusText() {
     if (active == null) {
