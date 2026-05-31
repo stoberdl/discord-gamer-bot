@@ -32,7 +32,7 @@ public final class DailyMessageScheduler {
         return t;
       });
 
-  private static final String[] CONTENT_TYPES = {"food", "quote", "food", "daily roast", "trivia", "quote", "food", "trivia"};
+  private static final String[] CONTENT_TYPES = {"food", "quote", "food", "daily roast", "anime review", "quote", "food", "game trivia"};
 
   private static final String[] FOOD_SPOTLIGHTS = {
     "Taco Bell Crunchwrap Supreme",
@@ -43,6 +43,58 @@ public final class DailyMessageScheduler {
     "[text kept private]",
     "[text kept private]",
     "[text kept private]"
+  };
+
+  private static final String[] ANIME_TITLES = {
+    "The Tatami Galaxy (2010)",
+    "Kaiba (2008)",
+    "Shigurui: Death Frenzy (2007)",
+    "Rainbow: Nisha Rokubou no Shichinin (2010)",
+    "Haibane Renmei (2002)",
+    "Texhnolyze (2003)",
+    "Kino's Journey (2003)",
+    "Planetes (2003)",
+    "[text kept private]",
+    "The Twelve Kingdoms (2002)",
+    "Shouwa Genroku Rakugo Shinjuu (2016)",
+    "Baccano! (2007)",
+    "Kids on the Slope (2012)",
+    "Mononoke (2007)",
+    "Paranoia Agent (2004)",
+    "Kaiji: Ultimate Survivor (2007)",
+    "Akagi (2005)",
+    "Detroit Metal City (2008)",
+    "Genshiken (2004)",
+    "Beck: Mongolian Chop Squad (2004)",
+    "House of Five Leaves (2010)",
+    "Michiko & Hatchin (2008)",
+    "91 Days (2016)",
+    "Casshern Sins (2008)",
+    "Bartender (2006)",
+    "Humanity Has Declined (2012)",
+    "Dennou Coil (2007)",
+    "Space Brothers (2012)",
+    "Natsume's Book of Friends (2008)",
+    "Boogiepop Phantom (2000)",
+    "Flag (2006)",
+    "ef: A Tale of Memories (2007)",
+    "Welcome to Irabu's Office (2009)",
+    "[text kept private]",
+    "Aria the Animation (2005)",
+    "Patlabor: The Mobile Police (1989)",
+    "Rose of Versailles (1979)",
+    "Astuffa no Joe (1970)",
+    "Major (2004)",
+    "Toward the Terra (2007)",
+    "Banner of the Stars (2000)",
+    "Cross Game (2009)",
+    "Hikaru no Go (2001)",
+    "Nodame Cantabile (2007)",
+    "Laughing Salesman New (2017)",
+    "Space Adventure Cobra (1982)",
+    "Mushishi (2005)",
+    "Manabi Straight (2007)",
+    "Jormungand (2012)",
   };
 
   private static final String[][] CS_QUOTES = {
@@ -348,7 +400,15 @@ public final class DailyMessageScheduler {
           + "[text kept private]"
           + "[text kept private]"
           + "Never apologetic. Under 3 sentences." + voiceNote;
-      case "trivia" -> "[text kept private]"
+      case "anime review" -> {
+        final String anime = ANIME_TITLES[LocalDate.now(EST).getDayOfYear() % ANIME_TITLES.length];
+        yield "[text kept private]" + anime + "**. "
+            + "[text kept private]"
+            + "[text kept private]"
+            + "[text kept private]" + voiceNote;
+      }
+      case "game trivia" -> "[text kept private]"
+          + "[text kept private]"
           + "[text kept private]"
           + "[text kept private]" + voiceNote;
       default -> "[text kept private]" + voiceNote;

@@ -11,8 +11,8 @@ public final class ApexRankEmoji {
   private static final Map<String, String> CACHE = Map.of(
       "Apex Predator", "<:ApexPredatorRank:1472381897932800011> ",
       "Master",        "<:MasterRank:1472381897932800012> ",
-      "Diamond",       "<:DiamondRank:1472381897932800070> ",
-      "Platinum",      "<:PlatinumRank:1472381897932800071> ",
+      "Diamond",       "<:DiamondRank:1507895908761600013> ",
+      "Platinum",      "<:platinum:1507895908761600014> ",
       "Gold",          "<:GoldRank:1472381897932800015> ",
       "Silver",        "<:SilverRank:1472381897932800016> ",
       "Bronze",        "<:BronzeRank:1472381897932800017> "
