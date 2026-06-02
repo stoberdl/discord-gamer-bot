@@ -72,7 +72,7 @@ public class MixMixSwirlManager {
             TimeUnit.SECONDS
         );
         sessions.put(guildId, future);
-        logger.info("[mixmixswirl] Started for guild {} — shuffling every {}s", guildId, SHUFFLE_INTERVAL_SECONDS);
+        logger.info("[mixmixswirl] Started for guild {} - shuffling every {}s", guildId, SHUFFLE_INTERVAL_SECONDS);
     }
 
     private static void stop(long guildId) {

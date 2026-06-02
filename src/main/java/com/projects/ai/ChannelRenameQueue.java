@@ -23,6 +23,7 @@ public final class ChannelRenameQueue {
 
   private record RenameTask(String channelId, String newName) {}
 
+  // Dedup by channelId - later enqueues replace earlier ones for same channel
   private final Map<String, String> pendingRenames = new LinkedHashMap<>();
   private final Map<String, Long> lastRenameTime = new ConcurrentHashMap<>();
   // Tracks expected names for the current batch verification
@@ -78,7 +79,7 @@ public final class ChannelRenameQueue {
       batchExpected.clear();
     }
     if (snapshot.isEmpty()) {
-      logger.info("[text kept private]");
+      logger.info("Verification scheduled but batch is empty - skipping");
       return;
     }
     logger.info("Verification scheduled for {} channels in {} minutes", snapshot.size(), delayMinutes);
@@ -99,13 +100,13 @@ public final class ChannelRenameQueue {
           ch = jda.getVoiceChannelById(channelId);
         }
         if (ch == null) {
-          failures.append("❌ `").append(channelId).append("` — channel not found\n");
+          failures.append("❌ `").append(channelId).append("` - channel not found\n");
           continue;
         }
         if (ch.getName().equals(expectedName)) {
           succeeded++;
         } else {
-          failures.append("❌ `").append(ch.getName()).append("` — expected `").append(expectedName).append("`\n");
+          failures.append("❌ `").append(ch.getName()).append("` - expected `").append(expectedName).append("`\n");
         }
       }
 
@@ -143,7 +144,7 @@ public final class ChannelRenameQueue {
       final String newName = entry.getValue();
       final long last = lastRenameTime.getOrDefault(channelId, 0L);
       if (now - last < RATE_LIMIT_MS) {
-        logger.debug("[text kept private]",
+        logger.debug("Rate-limited rename for channel {} - {} ms remaining",
             channelId, RATE_LIMIT_MS - (now - last));
         continue;
       }
@@ -172,7 +173,11 @@ public final class ChannelRenameQueue {
     }
   }
 
-  
+  /**
+   * Sanitizes channel name: lowercase, spaces → hyphens, strip ASCII junk (keep a-z, 0-9, -),
+   * preserve ALL non-ASCII chars (emoji, Unicode) by checking char value > 127 directly.
+   * Java regex character class ranges are unreliable for surrogate pairs - we iterate manually.
+   */
   public static String sanitize(final String name) {
     final String lowered = name.toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "-");
     final StringBuilder sb = new StringBuilder();

@@ -143,7 +143,7 @@ public final class BotSlashExecutor {
           final var e = sorted.get(i);
           final net.dv8tion.jda.api.entities.User u = jda.getUserById(e.getKey());
           final String name = u != null ? u.getName() : e.getKey();
-          perUser.append(String.format("%d. **%s** — %,d tokens | $%.4f | %d reqs\n",
+          perUser.append(String.format("%d. **%s** - %,d tokens | $%.4f | %d reqs\n",
               i + 1, name, e.getValue().tokens(), e.getValue().cost(), e.getValue().requests()));
         }
       }

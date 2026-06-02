@@ -38,7 +38,7 @@ public final class NightlyCompactionScheduler {
   private static final Pattern LAST_COMPACTED_PATTERN =
       Pattern.compile("Last compacted: (\\d{4}-\\d{2}-\\d{2})");
   private static final String TOOLS = "Read,Write,Edit,Glob,Grep";
-  
+  /** Java-owned tracker file - written after each successful compaction, never depends on Claude. */
   private static final String LAST_COMPACTED_FILE =
       com.projects.botconfig.AppPaths.PROJECT_DIR + "/logs/last_compacted.txt";
   
@@ -50,7 +50,7 @@ public final class NightlyCompactionScheduler {
   
   private static final String COMPACTION_SYSTEM_PROMPT =
       "You are a file processing assistant. You have access to Read, Write, Edit, Glob, and Grep tools. "
-      + "[text kept private]"
+      + "When given instructions to read files and update them, do exactly that - use your tools, "
       + "make the changes, and confirm when done. Do not roleplay or chat. Just execute the task.";
 
   private static void debugLog(final String msg) {
@@ -69,8 +69,8 @@ public final class NightlyCompactionScheduler {
     logger.info("Nightly compaction scheduled in {} seconds (~{} hours)",
         delaySeconds, delaySeconds / 3600);
     final String eta = (delaySeconds / 3600) + "h " + ((delaySeconds % 3600) / 60) + "m";
-    debugLog("Scheduler started — next run in " + eta);
-    sendStatus("[text kept private]" + eta + "`");
+    debugLog("Scheduler started - next run in " + eta);
+    sendStatus(":clock1130: Nightly compaction scheduled - next run in `" + eta + "`");
 
     scheduler.scheduleAtFixedRate(
         () -> Thread.startVirtualThread(NightlyCompactionScheduler::runCompactionForToday),
@@ -96,8 +96,8 @@ public final class NightlyCompactionScheduler {
     final LocalDate yesterday = today.minusDays(1);
 
     if (lastCompacted == null) {
-      logger.info("[text kept private]");
-      sendStatus("[text kept private]");
+      logger.info("Could not read last compacted date - skipping catch-up");
+      sendStatus(":warning: Catch-up skipped - could not read last compacted date from master log");
       return;
     }
 
@@ -117,7 +117,7 @@ public final class NightlyCompactionScheduler {
     if (missed.isEmpty()) {
       logger.info("Compaction catch-up: nothing missed (last compacted: {})", lastCompacted);
       debugLog("Catch-up: nothing missed. Last compacted=" + lastCompacted + " yesterday=" + yesterday);
-      sendStatus("[text kept private]" + lastCompacted + "`, nothing missed");
+      sendStatus(":white_check_mark: Catch-up check complete - last compacted: `" + lastCompacted + "`, nothing missed");
     } else {
       logger.info("Catch-up: compacting {} missed day(s): {}", missed.size(), missed);
       debugLog("Catch-up: found " + missed.size() + " missed day(s): " + missed);
@@ -129,6 +129,7 @@ public final class NightlyCompactionScheduler {
   }
 
   private static LocalDate readLastCompactedDate() {
+    // Primary: Java-owned tracker file - always authoritative if it exists
     final File tracker = new File(LAST_COMPACTED_FILE);
     if (tracker.exists()) {
       try {
@@ -194,9 +195,9 @@ public final class NightlyCompactionScheduler {
     // Check if log file exists before running
     final File logFile = new File(com.projects.botconfig.AppPaths.PROJECT_DIR + "/logs/conversations/" + date + ".md");
     if (!logFile.exists()) {
-      logger.warn("[text kept private]", date);
-      debugLog("No conversation log found for " + date + " — skipping");
-      sendStatus("[text kept private]" + date + "` — skipping");
+      logger.warn("No conversation log found for {} - skipping", date);
+      debugLog("No conversation log found for " + date + " - skipping");
+      sendStatus(":warning: No conversation log found for `" + date + "` - skipping");
       return;
     }
 
@@ -214,7 +215,7 @@ public final class NightlyCompactionScheduler {
         debugLog("Compaction FAILED for " + date + ": " + result.substring(0, Math.min(result.length(), 200)));
         sendStatus(":x: Compaction FAILED for `" + date + "`: `" + result.substring(0, Math.min(result.length(), 200)) + "`");
       } else {
-        debugLog("Compaction complete for " + date + " — result length=" + result.length());
+        debugLog("Compaction complete for " + date + " - result length=" + result.length());
         logger.info("Compaction complete for {}", date);
         writeLastCompactedDate(LocalDate.parse(date));
         sendStatus(":white_check_mark: Compaction complete for `" + date + "`");

@@ -45,12 +45,12 @@ public final class ApexCommandListener extends ListenerAdapter {
       final String who = event.getUser().getEffectiveName();
       final boolean started = ApexSessionManager.forceStart(who);
       event.reply(started
-          ? "[text kept private]"
+          ? "🎮 Apex session started - tracking roster, message incoming."
           : "⚠️ Session already active. Use `/apexsession status` to check it.").queue();
     } else if ("stop".equals(sub)) {
       final boolean stopped = ApexSessionManager.forceStop();
       event.reply(stopped
-          ? "🏁 Apex session stopped — recap posted."
+          ? "🏁 Apex session stopped - recap posted."
           : "⚠️ No active session to stop.").queue();
     } else {
       event.reply(ApexSessionManager.statusText()).queue();
@@ -105,11 +105,11 @@ public final class ApexCommandListener extends ListenerAdapter {
     ApexRoster.put(new ApexRoster.Entry(eaName, platform, rs.uid(), discordId));
 
     final String rpPart = "Unranked".equals(rs.rankLabel())
-        ? "[text kept private]"
+        ? "currently **Unranked** - placements or new season; RP will start tracking once they're ranked"
         : emojiFor(rs.rankLabel()) + "**" + rs.rankLabel() + "**, **" + rs.rp() + " RP**";
-    final String assoc = discordId != null ? " — linked to <@" + discordId + ">" : "";
+    final String assoc = discordId != null ? " - linked to <@" + discordId + ">" : "";
     event.getHook().sendMessage(
-        "✅ Now tracking **" + eaName + "** (" + platform + ") — " + rpPart + assoc + ".").queue();
+        "✅ Now tracking **" + eaName + "** (" + platform + ") - " + rpPart + assoc + ".").queue();
   }
 
   private void handleRemove(final SlashCommandInteractionEvent event) {
@@ -133,13 +133,13 @@ public final class ApexCommandListener extends ListenerAdapter {
       final Optional<RankSnapshot> snap = e.uid != null && !e.uid.isBlank()
           ? AlsApiClient.fetchByUid(e.uid, platform)
           : AlsApiClient.fetchByName(e.eaName, platform);
-      sb.append("• **").append(e.eaName).append("** (").append(platform).append(") — ");
+      sb.append("• **").append(e.eaName).append("** (").append(platform).append(") - ");
       sb.append(snap.isPresent()
           ? emojiFor(snap.get().rankLabel()) + snap.get().rankLabel()
               + ", " + snap.get().rp() + " RP"
           : "RP unavailable");
       if (e.discordUserId != null && !e.discordUserId.isBlank()) {
-        sb.append(" — <@").append(e.discordUserId).append('>');
+        sb.append(" - <@").append(e.discordUserId).append('>');
       }
       sb.append('\n');
       sleep();
@@ -160,7 +160,7 @@ public final class ApexCommandListener extends ListenerAdapter {
       final Optional<RankSnapshot> snap = e.uid != null && !e.uid.isBlank()
           ? AlsApiClient.fetchByUid(e.uid, platform)
           : AlsApiClient.fetchByName(e.eaName, platform);
-      sb.append("• **").append(e.eaName).append("** — ");
+      sb.append("• **").append(e.eaName).append("** - ");
       if (snap.isPresent()) {
         final RankSnapshot rs = snap.get();
         sb.append(emojiFor(rs.rankLabel()))
@@ -171,7 +171,7 @@ public final class ApexCommandListener extends ListenerAdapter {
         sb.append("unavailable");
       }
       if (e.discordUserId != null && !e.discordUserId.isBlank()) {
-        sb.append(" — <@").append(e.discordUserId).append('>');
+        sb.append(" - <@").append(e.discordUserId).append('>');
       }
       sb.append('\n');
       sleep();

@@ -48,9 +48,9 @@ public final class CluckCluckBoomEmbedBuilder {
     } else if (game.isGameOver()) {
       return "💥 **" + playerName + "** stepped on a bomb!! BOOM!! Game over 💣☠️";
     } else {
-      return "🐔 **Cluck Cluck Boom** — "
+      return "🐔 **Cluck Cluck Boom** - "
           + game.getChickensFound() + "/" + CluckCluckBoomGame.NUM_CHICKENS
-          + " chickens found. " + playerName + " keep clickin — bomb deh everywhere! 💣";
+          + " chickens found. " + playerName + " keep clickin - bomb deh everywhere! 💣";
     }
   }
 }

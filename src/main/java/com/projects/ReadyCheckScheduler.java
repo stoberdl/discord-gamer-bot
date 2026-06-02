@@ -116,7 +116,7 @@ public final class ReadyCheckScheduler {
         jda.getTextChannelById(KARRIGAN_CHANNEL_ID);
     if (channel == null) return;
     channel.sendMessage(
-        "🎂 big up **Finn 'karrigan' Andersen** — di man turn 39 today (April 25)! "
+        "🎂 big up **Finn 'karrigan' Andersen** - di man turn 39 today (April 25)! "
         + "one of di greatest IGL CS has ever seen. 39 and still fragging, nuff respect. 🫡"
     ).queue();
   }
@@ -127,11 +127,11 @@ public final class ReadyCheckScheduler {
     if (channel == null) return;
     channel.sendMessage(
         "🧠 **karrigan trivia fi di birthday man:**\n"
-        + "— born April 25, 1987 in Randers, Denmark\n"
-        + "[text kept private]"
-        + "[text kept private]"
-        + "[text kept private]"
-        + "[text kept private]"
+        + "- born April 25, 1987 in Randers, Denmark\n"
+        + "- IGL for Astralis, FaZe, mousesports, Falcons - basically di whole CS history book\n"
+        + "- won ESL One Cologne 2016 wid FaZe as one of di most iconic runs in CS:GO\n"
+        + "- known fi di most creative utility and strat calling di game ever see\n"
+        + "- recently moved to Falcons wid NiKo. di reunion people didn't know dem wanted 👀"
     ).queue();
   }
 

@@ -65,6 +65,7 @@ public final class ReadyCheckManager {
         ReadyCheckScheduler.getScheduler().schedule(() -> {
             scheduleSpecialModeActivation();
         }, 30, TimeUnit.SECONDS);
+        // Karrigan birthday - April 25 10am (shoutout) + 12:17pm (trivia)
         ReadyCheckScheduler.getScheduler().schedule(() -> {
             final JDA jda = getJDA();
             if (jda != null) ReadyCheckScheduler.scheduleKarriganBirthday(jda);
@@ -425,7 +426,7 @@ public final class ReadyCheckManager {
                     logger.warn("Failed to delete ready check {} from Supabase on message delete: {}",
                         check.getId(), e.getMessage());
                 }
-                logger.info("Cleaned up ready check {} — trigger: message {} deleted",
+                logger.info("Cleaned up ready check {} - trigger: message {} deleted",
                     check.getId(), messageId);
                 return true;
             }

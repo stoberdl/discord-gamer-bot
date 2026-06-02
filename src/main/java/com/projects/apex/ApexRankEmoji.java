@@ -24,7 +24,7 @@ public final class ApexRankEmoji {
 
   private ApexRankEmoji() {}
 
-  
+  /** No-op - kept for call-site compatibility. Emojis are now hardcoded. */
   public static void initialize(final net.dv8tion.jda.api.entities.Guild guild) {}
 
   /**

@@ -102,7 +102,7 @@ public final class ApexRoster {
       save();
       logger.info("Seeded apex_roster.json with Player4");
     } catch (final IOException | RuntimeException e) {
-      logger.error("Failed to load apex_roster.json — starting with empty roster", e);
+      logger.error("Failed to load apex_roster.json - starting with empty roster", e);
       roster = new ArrayList<>();
     }
   }

@@ -99,7 +99,7 @@ public final class ConversationLogger {
       // Write header if this is a new file
       if (!Files.exists(logFile)) {
         Files.writeString(logFile,
-            "# Discord Conversation Log — " + date + "\n\n",
+            "# Discord Conversation Log - " + date + "\n\n",
             StandardCharsets.UTF_8);
       }
 

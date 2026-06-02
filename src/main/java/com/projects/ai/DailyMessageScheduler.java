@@ -235,7 +235,7 @@ public final class DailyMessageScheduler {
         }
       }, 15, TimeUnit.SECONDS);
     } else {
-      debugLog("Skipping startup fire — hour=" + currentHour + ", flagExists=" + todayFlagExists());
+      debugLog("Skipping startup fire - hour=" + currentHour + ", flagExists=" + todayFlagExists());
     }
 
     scheduler.scheduleAtFixedRate((Runnable) () -> {

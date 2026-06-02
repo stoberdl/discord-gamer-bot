@@ -62,7 +62,7 @@ public final class ServerContextBuilder {
       }
       final List<Member> connected = vc.getMembers();
       if (!connected.isEmpty()) {
-        sb.append(" — connected: ");
+        sb.append(" - connected: ");
         sb.append(connected.stream().map(Member::getEffectiveName).collect(Collectors.joining(", ")));
       }
       sb.append("\n");
@@ -80,7 +80,7 @@ public final class ServerContextBuilder {
       }
       final List<String> keyPerms = getKeyPermissions(role.getPermissions());
       if (!keyPerms.isEmpty()) {
-        sb.append(" — ").append(String.join(", ", keyPerms));
+        sb.append(" - ").append(String.join(", ", keyPerms));
       }
       sb.append("\n");
     }
@@ -116,7 +116,7 @@ public final class ServerContextBuilder {
           .map(Role::getName)
           .collect(Collectors.toList());
       if (!roleNames.isEmpty()) {
-        sb.append(" — roles: ").append(String.join(", ", roleNames));
+        sb.append(" - roles: ").append(String.join(", ", roleNames));
       }
       sb.append("\n");
       count++;
@@ -130,7 +130,7 @@ public final class ServerContextBuilder {
   private static void appendRequestingUser(final StringBuilder sb, final Member user) {
     if (user == null) return;
     sb.append("Requesting User: ").append(user.getEffectiveName());
-    sb.append(" (id: ").append(user.getId()).append(") — ");
+    sb.append(" (id: ").append(user.getId()).append(") - ");
     if (user.hasPermission(Permission.ADMINISTRATOR)) {
       sb.append("ADMINISTRATOR");
     } else {

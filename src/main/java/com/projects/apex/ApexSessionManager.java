@@ -116,10 +116,10 @@ public final class ApexSessionManager {
   public static synchronized void start(final JDA jdaInstance) {
     jda = jdaInstance;
     if (!AlsApiClient.isConfigured()) {
-      logger.warn("Apex tracker: APEX_API_KEY not set — tracking disabled");
+      logger.warn("Apex tracker: APEX_API_KEY not set - tracking disabled");
       return;
     }
-    logger.info("Apex tracker initializing — roster: {} player(s), output channel: {}",
+    logger.info("Apex tracker initializing - roster: {} player(s), output channel: {}",
         ApexRoster.all().size(), ApexConfig.getChannelId());
     SCHED.schedule(ApexSessionManager::startupScan, STARTUP_SCAN_DELAY_SEC, TimeUnit.SECONDS);
     SCHED.scheduleAtFixedRate(
@@ -142,7 +142,7 @@ public final class ApexSessionManager {
       if (stored != null) {
         active = stored;
         if (playersOnApex.isEmpty()) {
-          logger.info("Apex tracker: stored session found but nobody on Apex — finalizing it");
+          logger.info("Apex tracker: stored session found but nobody on Apex - finalizing it");
           endSession();
         } else {
           logger.info("Apex tracker: resuming stored session ({} player(s))",
@@ -226,7 +226,7 @@ public final class ApexSessionManager {
     }
     active = s;
     saveActive(s);
-    logLine("SESSION START — trigger=" + triggeredBy + ", players=" + s.players.size());
+    logLine("SESSION START - trigger=" + triggeredBy + ", players=" + s.players.size());
     sendText(buildText(s, false), s);
     updateTask = SCHED.scheduleAtFixedRate(ApexSessionManager::sessionUpdate,
         UPDATE_MINUTES, UPDATE_MINUTES, TimeUnit.MINUTES);
@@ -286,7 +286,7 @@ public final class ApexSessionManager {
     final Duration dur = Duration.ofMillis(Math.max(0, endRef - s.startMs));
     final StringBuilder sb = new StringBuilder();
 
-    sb.append(ended ? "🏁 **APEX SESSION — COMPLETE**" : "🎮 **APEX SESSION — LIVE**");
+    sb.append(ended ? "🏁 **APEX SESSION - COMPLETE**" : "🎮 **APEX SESSION - LIVE**");
     sb.append("  |  ").append(humanDuration(dur));
     if (!ended) {
       sb.append("  ·  started by **").append(s.triggeredBy).append("**");
@@ -324,7 +324,7 @@ public final class ApexSessionManager {
       shown++;
     }
     if (shown == 0 && !s.players.isEmpty()) {
-      sb.append("\n_No RP changes — all tracked players unchanged._\n");
+      sb.append("\n_No RP changes - all tracked players unchanged._\n");
     }
 
     final DateTimeFormatter timeFmt =
@@ -358,7 +358,7 @@ public final class ApexSessionManager {
     channel.editMessageById(s.updateMessageId, text).queue(
         null,
         err -> {
-          logger.warn("Apex tracker: failed to edit message {} — sending new", s.updateMessageId);
+          logger.warn("Apex tracker: failed to edit message {} - sending new", s.updateMessageId);
           channel.sendMessage(text).queue(msg -> {
             s.updateMessageId = msg.getId();
             saveActive(s);
@@ -396,7 +396,7 @@ public final class ApexSessionManager {
       return "No Apex session active. Roster has " + ApexRoster.all().size() + " player(s).";
     }
     final Duration d = Duration.between(Instant.ofEpochMilli(active.startMs), Instant.now());
-    return "Apex session active — running " + humanDuration(d) + ", tracking "
+    return "Apex session active - running " + humanDuration(d) + ", tracking "
         + active.players.size() + " player(s); " + playersOnApex.size()
         + " member(s) currently on Apex.";
   }
@@ -514,7 +514,7 @@ public final class ApexSessionManager {
   private static TextChannel getOutputChannel() {
     final String channelId = ApexConfig.getChannelId();
     if (jda == null || channelId == null || channelId.isBlank()) {
-      logger.warn("Apex tracker: no output channel set — set one with /apextrack channel");
+      logger.warn("Apex tracker: no output channel set - set one with /apextrack channel");
       return null;
     }
     final TextChannel channel = jda.getTextChannelById(channelId);

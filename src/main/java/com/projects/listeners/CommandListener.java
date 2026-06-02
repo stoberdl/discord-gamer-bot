@@ -141,6 +141,7 @@ public class CommandListener extends ListenerAdapter {
               label, totalTokens, inputTokens, outputTokens, cacheRead, cost);
         }
 
+        // Build line 2 - random env joke
         final Random rng = new Random();
         final String template = ENV_JOKES[rng.nextInt(ENV_JOKES.length)];
         final int trees = rng.nextInt(40) + 10;
@@ -162,7 +163,7 @@ public class CommandListener extends ListenerAdapter {
             final net.dv8tion.jda.api.entities.User u =
                 event.getJDA().getUserById(e.getKey());
             final String name = u != null ? u.getName() : e.getKey();
-            perUser.append(String.format("%d. **%s** — %,d tokens | $%.4f | %d reqs\n",
+            perUser.append(String.format("%d. **%s** - %,d tokens | $%.4f | %d reqs\n",
                 i + 1, name, e.getValue().tokens(), e.getValue().cost(), e.getValue().requests()));
           }
         }
@@ -429,7 +430,7 @@ public class CommandListener extends ListenerAdapter {
   private void handleAddWord(final SlashCommandInteractionEvent event) {
     final String word = event.getOption("word").getAsString().trim();
     if (word.length() > 15) {
-      event.reply("Too long, flair — max 15 characters.").setEphemeral(true).queue();
+      event.reply("Too long, flair - max 15 characters.").setEphemeral(true).queue();
       return;
     }
     if (word.isEmpty()) {

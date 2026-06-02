@@ -63,7 +63,7 @@ public final class AlsApiClient {
     return fetch("player=" + enc(eaName) + "&platform=" + enc(platform), platform);
   }
 
-  
+  /** Looks a player up by stable ALS UID - survives in-game name changes. */
   public static Optional<RankSnapshot> fetchByUid(final String uid, final String platform) {
     return fetch("uid=" + enc(uid) + "&platform=" + enc(platform), platform);
   }
@@ -73,7 +73,7 @@ public final class AlsApiClient {
 
   private static Optional<RankSnapshot> fetch(final String query, final String platform) {
     if (API_KEY.isBlank()) {
-      logger.error("APEX_API_KEY not set — cannot query ALS API");
+      logger.error("APEX_API_KEY not set - cannot query ALS API");
       return Optional.empty();
     }
     final Request request =
@@ -84,11 +84,11 @@ public final class AlsApiClient {
         if (response.code() == 429) {
           if (attempt < MAX_RETRIES) {
             final long delay = RETRY_BASE_MS * (1L << attempt);
-            logger.warn("ALS rate limited — retry {}/{} in {}ms", attempt + 1, MAX_RETRIES, delay);
+            logger.warn("ALS rate limited - retry {}/{} in {}ms", attempt + 1, MAX_RETRIES, delay);
             Thread.sleep(delay);
             continue;
           }
-          logger.warn("ALS rate limited — all retries exhausted");
+          logger.warn("ALS rate limited - all retries exhausted");
           return Optional.empty();
         }
         if (!response.isSuccessful()) {

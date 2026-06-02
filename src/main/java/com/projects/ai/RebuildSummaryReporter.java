@@ -85,7 +85,7 @@ public final class RebuildSummaryReporter {
     if (status != null && !status.isBlank()) {
       final String kind = status.startsWith("FAILED_TESTS") ? "tests failed" : "build failed";
       final String detail = status.contains("\n") ? status.substring(status.indexOf('\n') + 1) : "";
-      channel.sendMessage("❌ **Rebuild — " + kind + "[text kept private]"
+      channel.sendMessage("❌ **Rebuild - " + kind + ".** Rolled back to the last good version.\n"
           + codeBlock(detail)).queue();
       cleanup();
       return;
@@ -99,7 +99,7 @@ public final class RebuildSummaryReporter {
     }
     final String last = trimOrNull(readFile(LAST_COMMIT_FILE));
     if (head.equals(last)) {
-      channel.sendMessage("[text kept private]").queue();
+      channel.sendMessage("✅ Rebuilt and back online - no committed code changes.").queue();
       cleanup();
       return;
     }
@@ -111,7 +111,7 @@ public final class RebuildSummaryReporter {
     final String commits = git("log", "--no-merges", "--format=- %s", range);
 
     if (diff == null || diff.isBlank()) {
-      channel.sendMessage("[text kept private]")
+      channel.sendMessage("✅ Rebuilt and back online - only routine/log changes were committed.")
           .queue();
       writeLastCommit(head);
       cleanup();
@@ -124,7 +124,7 @@ public final class RebuildSummaryReporter {
         ? summary
         : "_(Claude summary unavailable)_\nCommits:\n" + safe(commits);
     channel.sendMessage(
-        "🔧 **Rebuild summary** — commit `" + shortHash + "`\n" + truncate(body, MAX_DISCORD_CHARS))
+        "🔧 **Rebuild summary** - commit `" + shortHash + "`\n" + truncate(body, MAX_DISCORD_CHARS))
         .queue();
     writeLastCommit(head);
     cleanup();

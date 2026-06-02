@@ -208,7 +208,7 @@ public final class DiscordCommandExecutor {
     if (requester == null) return null;
     if (requester.hasPermission(perm)) return null;
     logger.warn("Permission denied: {} lacks {}", requester.getEffectiveName(), perm);
-    return "[Permission denied — requires " + perm.getName() + "]";
+    return "[Permission denied - requires " + perm.getName() + "]";
   }
 
   private static String requireGuild(final Guild guild) {
@@ -1241,7 +1241,7 @@ public final class DiscordCommandExecutor {
       }
       logger.info("Created scheduled event '{}'", name);
     } catch (final DateTimeParseException e) {
-      return "[Invalid time format — use ISO 8601, e.g. 2026-04-20T19:00:00-04:00]";
+      return "[Invalid time format - use ISO 8601, e.g. 2026-04-20T19:00:00-04:00]";
     } catch (final Exception e) {
       return "[Failed to create event: " + e.getMessage() + "]";
     }
@@ -1294,7 +1294,7 @@ public final class DiscordCommandExecutor {
           sb.append(" by ").append(entry.getUser().getName());
         }
         if (entry.getReason() != null) {
-          sb.append(" — reason: ").append(entry.getReason());
+          sb.append(" - reason: ").append(entry.getReason());
         }
         sb.append(" (").append(entry.getTimeCreated().toLocalDateTime()).append(")\n");
       }
@@ -1337,7 +1337,7 @@ public final class DiscordCommandExecutor {
       for (final Invite inv : invites) {
         sb.append("- ").append(inv.getUrl());
         if (inv.getInviter() != null) sb.append(" (by ").append(inv.getInviter().getName()).append(")");
-        sb.append(" — uses: ").append(inv.getUses());
+        sb.append(" - uses: ").append(inv.getUses());
         if (inv.getMaxUses() > 0) sb.append("/").append(inv.getMaxUses());
         sb.append("\n");
       }
@@ -1370,7 +1370,7 @@ public final class DiscordCommandExecutor {
     if (word.isEmpty()) return "[word cannot be empty]";
     final boolean added = FlairWordList.addWord(word);
     return added
-        ? "[flair word added: '" + word + "' — " + FlairWordList.size() + " total]"
+        ? "[flair word added: '" + word + "' - " + FlairWordList.size() + " total]"
         : "['" + word + "' already in list or list is full (" + FlairWordList.size() + "/100)]";
   }
 
@@ -1379,7 +1379,7 @@ public final class DiscordCommandExecutor {
     final String word = cmd.get("word").getAsString().trim();
     final boolean removed = FlairWordList.removeWord(word);
     return removed
-        ? "[flair word removed: '" + word + "' — " + FlairWordList.size() + " remaining]"
+        ? "[flair word removed: '" + word + "' - " + FlairWordList.size() + " remaining]"
         : "['" + word + "' not found in flair word list]";
   }
 
@@ -1576,7 +1576,7 @@ public final class DiscordCommandExecutor {
 
       final byte[] data = resp.body();
       if (data.length > 256_000) {
-        return "[Emoji image too large (" + (data.length / 1024) + "KB) — Discord max is 256KB]";
+        return "[Emoji image too large (" + (data.length / 1024) + "KB) - Discord max is 256KB]";
       }
 
       final Icon icon = Icon.from(data);
@@ -1624,6 +1624,7 @@ public final class DiscordCommandExecutor {
     if (!cmd.has("url")) return "[set_bot_avatar requires 'url']";
     String url = cmd.get("url").getAsString();
 
+    // Discord CDN serves WEBP but Java ImageIO can't read it - switch to PNG
     if (url.contains("cdn.discordapp.com") && url.contains(".webp")) {
       url = url.replace(".webp", ".png");
     }

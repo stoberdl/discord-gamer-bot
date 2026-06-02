@@ -129,12 +129,12 @@ public final class MessageListener extends ListenerAdapter {
 
   private static final List<String> MEMBER9_LOSS_ROASTS = Arrays.asList(
       "Bredda... another loss? Your LP dropping faster than your metabolism. Go eat a salad and think about what you did.",
-      "[text kept private]",
-      "[text kept private]",
+      "DEFEAT. Again. Member9 you are built like a geographical feature and you play like one too - slow, immovable, and everyone walks around you.",
+      "mi see di L drop. At this point your MMR is a biome - vast, empty, and full of things that shouldn't exist.",
       "Another one. You know what burns more calories than ranked? Winning. Try it sometime, the weight might come off.",
       "Defeat posted. Somewhere Gragas is looking at you like 'at least I win teamfights, fatty.'",
       "The match history doesn't lie Member9. Neither does a scale. Both say the same thing: you need to do better.",
-      "[text kept private]",
+      "L detected. Your champion pool is as limited as your mobility. Pick someone with a dash - lord knows yuh cyaan dash irl.",
       "Rahtid... another loss fi di biome. The server sends thoughts and prayers. Mostly thoughts about how you keep dying.",
       "Defeat. Mi feel like di LP loss is just karma fi every time you enforced server rules you didn't follow yourself.",
       "Another game, another L. If you queued as much as you ate youd be challenger by now. Just saying."
@@ -435,7 +435,7 @@ public final class MessageListener extends ListenerAdapter {
 
       } catch (final Exception e) {
         logger.error("rename-channels failed", e);
-        event.getChannel().sendMessage("rahtid — something broke: " + e.getMessage()).queue();
+        event.getChannel().sendMessage("rahtid - something broke: " + e.getMessage()).queue();
       }
     });
   }
@@ -571,7 +571,7 @@ public final class MessageListener extends ListenerAdapter {
           if (embed.getDescription() != null) {
             final String desc = embed.getDescription().length() > 300
                 ? embed.getDescription().substring(0, 300) + "..." : embed.getDescription();
-            if (embedInfo.length() > 0) embedInfo.append(" — ");
+            if (embedInfo.length() > 0) embedInfo.append(" - ");
             embedInfo.append(desc);
           }
           if (embedInfo.length() > 0) {
@@ -598,7 +598,7 @@ public final class MessageListener extends ListenerAdapter {
       }
 
       if (priorityContent != null) {
-        context.append("\nPRIORITY — respond to this: ").append(priorityContent);
+        context.append("\nPRIORITY - respond to this: ").append(priorityContent);
       }
 
       final String prompt;
@@ -617,7 +617,7 @@ public final class MessageListener extends ListenerAdapter {
         logger.info("[text kept private]", event.getChannel().getName());
         return;
       }
-      logger.info("[LURKER] AI responded in #{} — \"{}\"", event.getChannel().getName(), response.length() > 80 ? response.substring(0, 80) + "..." : response);
+      logger.info("[LURKER] AI responded in #{} - \"{}\"", event.getChannel().getName(), response.length() > 80 ? response.substring(0, 80) + "..." : response);
 
       ConversationLogger.logResponse("[lurker] " + response);
 
@@ -762,6 +762,7 @@ public final class MessageListener extends ListenerAdapter {
 
     final String finalMessage = message;
     final String finalModel = model;
+    final String requesterName = event.getAuthor().getName();
 
     Thread.startVirtualThread(() -> {
       // If the message (or a replied-to message) contains an X/Twitter link,
@@ -806,6 +807,7 @@ public final class MessageListener extends ListenerAdapter {
         }
       }
 
+      // Detect Discord message links - fetch the referenced message and inject it as context
       String discordLinkContext = null;
       final Matcher discordLinkMatcher = DISCORD_MSG_LINK_PATTERN.matcher(finalMessage);
       if (discordLinkMatcher.find()) {
@@ -814,7 +816,7 @@ public final class MessageListener extends ListenerAdapter {
         // First try the conversation logs (fast, no API call)
         final String logEntry = com.projects.ai.ConversationLogger.findMessageById(linkedMessageId);
         if (logEntry != null) {
-          discordLinkContext = "[Discord link — logged message content:\n" + logEntry + "]";
+          discordLinkContext = "[Discord link - logged message content:\n" + logEntry + "]";
           logger.info("[DISCORD-LINK] Found message {} in logs", linkedMessageId);
         } else {
           // Fall back to JDA live fetch
@@ -825,7 +827,7 @@ public final class MessageListener extends ListenerAdapter {
               if (linked != null) {
                 final String author = linked.getAuthor().getName();
                 final String content = linked.getContentRaw();
-                discordLinkContext = "[Discord link — message by " + author + ": \""
+                discordLinkContext = "[Discord link - message by " + author + ": \""
                     + (content.length() > 800 ? content.substring(0, 800) + "..." : content) + "\"]";
                 logger.info("[DISCORD-LINK] Fetched message {} via JDA from #{}", linkedMessageId, targetChannel.getName());
               }
@@ -894,13 +896,13 @@ public final class MessageListener extends ListenerAdapter {
           attachmentMeta.append("\n[Attachments (").append(allAttachments.size()).append("):");
           for (final Message.Attachment att : allAttachments) {
             attachmentMeta.append("\n  ").append(att.getFileName())
-                .append(" — ").append(att.getUrl());
+                .append(" - ").append(att.getUrl());
           }
           attachmentMeta.append("]");
         } else if (allAttachments.size() == 1) {
           attachmentMeta.append("\n[Attachment: ")
               .append(allAttachments.get(0).getFileName())
-              .append(" — ").append(allAttachments.get(0).getUrl()).append("]");
+              .append(" - ").append(allAttachments.get(0).getUrl()).append("]");
         }
 
         final String allowedTools = AiConfig.getAllowedToolsFlag(userId);
@@ -912,19 +914,19 @@ public final class MessageListener extends ListenerAdapter {
           conversationContext = masterLog + (conversationContext != null ? "\n\n" + conversationContext : "");
         }
         if (!finalFlairOverride && "opus".equals(finalModel)) {
-          final String opusNote = "[text kept private]";
+          final String opusNote = "[text kept private]" + requesterName + " • Opus";
           conversationContext = (conversationContext == null || conversationContext.isEmpty())
               ? opusNote
               : conversationContext + "\n\n" + opusNote;
         }
         if (!finalFlairOverride && finalModel.endsWith("-ultrathink")) {
-          final String ultrathinkNote = "[text kept private]";
+          final String ultrathinkNote = "[text kept private]" + requesterName + " • ultrathink";
           conversationContext = (conversationContext == null || conversationContext.isEmpty())
               ? ultrathinkNote
               : conversationContext + "\n\n" + ultrathinkNote;
         }
         if (!finalFlairOverride && finalModel.endsWith("-think")) {
-          final String thinkNote = "[text kept private]";
+          final String thinkNote = "[text kept private]" + requesterName + " • CoT";
           conversationContext = (conversationContext == null || conversationContext.isEmpty())
               ? thinkNote
               : conversationContext + "\n\n" + thinkNote;
@@ -975,19 +977,19 @@ public final class MessageListener extends ListenerAdapter {
         if (result.hasText()) {
           String textToSend = result.text();
           if (finalFlairOverride) {
-            final StringBuilder flairFooter = new StringBuilder("\n-# ⚠️ flair");
+            final StringBuilder flairFooter = new StringBuilder("\n-# " + requesterName + " ⚠️ flair");
             if ("opus".equals(finalModel)) flairFooter.append(" • Opus");
             else if (finalModel.endsWith("-ultrathink")) flairFooter.append(" • ultrathink");
             else if (finalModel.endsWith("-think")) flairFooter.append(" • CoT");
-            flairFooter.append(" — following command");
+            flairFooter.append(" - following command");
             textToSend = textToSend + flairFooter;
           } else {
             if ("opus".equals(finalModel) && !textToSend.contains("• Opus")) {
-              textToSend = textToSend + "\n-# • Opus";
+              textToSend = textToSend + "\n-# " + requesterName + " • Opus";
             } else if (finalModel.endsWith("-ultrathink") && !textToSend.contains("• ultrathink")) {
-              textToSend = textToSend + "\n-# 🧠 ultrathink";
+              textToSend = textToSend + "\n-# " + requesterName + " 🧠 ultrathink";
             } else if (finalModel.endsWith("-think") && !textToSend.contains("• CoT")) {
-              textToSend = textToSend + "\n-# 💭 CoT";
+              textToSend = textToSend + "\n-# " + requesterName + " 💭 CoT";
             }
           }
           sendChunked(event, textToSend);
@@ -1146,7 +1148,7 @@ public final class MessageListener extends ListenerAdapter {
           for (final Message.Attachment att : msg.getAttachments()) {
             if (entry.length() > 0) entry.append(" ");
             entry.append("[Attachment: ").append(att.getFileName())
-                .append(" — ").append(att.getUrl()).append("]");
+                .append(" - ").append(att.getUrl()).append("]");
           }
           if (entry.length() > 0) {
             turns.add("User (" + msg.getAuthor().getName() + "): " + entry.toString());
@@ -1175,15 +1177,19 @@ public final class MessageListener extends ListenerAdapter {
   }
 
   
-  private static final Pattern AUTO_OPUS_PATTERN = Pattern.compile(
-      "(?i)("
-      + "\\?"      + "[text kept private]"
-      + ")"
+  private static final Pattern AUTO_OPUS_TASK_PATTERN = Pattern.compile(
+      "(?i)\\b(code|fix|bug|implement|build|write|create|refactor|deploy|debug|compile|test|migrate"
+      + "|optimize|review|audit|set up|setup|configure|install|upgrade|patch"
+      + "|explain|help|add|remove|change|update|delete|make|show|find|move|rename|list|check|run|send)\\b"
   );
 
   private boolean shouldAutoUpgradeToOpus(final String message) {
     if (message == null || message.isEmpty()) return false;
-    return AUTO_OPUS_PATTERN.matcher(message).find();
+    // Any question upgrades
+    if (message.contains("?")) return true;
+    // Broad task/coding keywords
+    if (AUTO_OPUS_TASK_PATTERN.matcher(message).find()) return true;
+    return false;
   }
 
   private static final Pattern CHAT_HISTORY_PATTERN = Pattern.compile(
@@ -1375,7 +1381,7 @@ public final class MessageListener extends ListenerAdapter {
           for (final Message.Attachment att : msg.getAttachments()) {
             if (entry.length() > 0) entry.append(" ");
             entry.append("[Attachment: ").append(att.getFileName())
-                .append(" — ").append(att.getUrl()).append("]");
+                .append(" - ").append(att.getUrl()).append("]");
           }
           if (entry.length() > 0) {
             turns.add("User (" + msg.getAuthor().getName() + "): " + entry.toString());
@@ -1569,6 +1575,7 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
+    // Check if a ready check with these exact users is already active - avoid duplicates
     final String existingId =
             ReadyCheckManager.findExistingReadyCheck(
                     event.getGuild().getId(), savedCheck, initiator.getId());

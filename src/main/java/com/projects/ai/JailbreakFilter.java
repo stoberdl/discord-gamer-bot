@@ -2,7 +2,10 @@ package com.projects.ai;
 
 import java.util.regex.Pattern;
 
-
+/**
+ * Detects common prompt injection and jailbreak attempts before they reach Claude.
+ * Blocks obvious manipulation patterns - nothing gets through without consent.
+ */
 public final class JailbreakFilter {
 
   private JailbreakFilter() {}

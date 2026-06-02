@@ -48,7 +48,7 @@ public final class ReminderScheduler {
       final String message, final OffsetDateTime triggerTime) {
     final long id = ReminderStore.save(userId, channelId, message, triggerTime);
     if (id < 0) {
-      return "[text kept private]";
+      return "rahtid - failed to save reminder to database";
     }
     scheduleReminder(id, channelId, message, triggerTime);
     return "reminder saved (id=" + id + ")";
@@ -68,7 +68,7 @@ public final class ReminderScheduler {
     scheduler.schedule(() -> {
       try {
         if (jda == null) {
-          logger.error("[text kept private]", id);
+          logger.error("JDA not set - cannot fire reminder id={}", id);
           return;
         }
         final TextChannel channel = jda.getTextChannelById(channelId);

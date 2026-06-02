@@ -53,7 +53,7 @@ public final class ApexConfig {
         }
       }
     } catch (final IOException | RuntimeException e) {
-      logger.warn("Could not read apex_config.json — falling back to env", e);
+      logger.warn("Could not read apex_config.json - falling back to env", e);
     }
     final String env = System.getenv("APEX_TRACKER_CHANNEL_ID");
     if (env != null && !env.isBlank()) {

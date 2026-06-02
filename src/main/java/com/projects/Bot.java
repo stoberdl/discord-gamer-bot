@@ -115,7 +115,7 @@ public final class Bot {
         if (channel != null) {
           final String msg = error.length() > 1800
               ? error.substring(0, 1800) + "..." : error;
-          channel.sendMessage("**Build failed — rolled back to last good version.**\n" + msg + " (￣﹏￣；)").queue();
+          channel.sendMessage("**Build failed - rolled back to last good version.**\n" + msg + " (￣﹏￣；)").queue();
         } else {
           logger.warn("Build failure channel {} not found", buildFailChannelId);
         }
@@ -140,7 +140,7 @@ public final class Bot {
         if (channel != null) {
           final String msg = error.length() > 1800
               ? error.substring(0, 1800) + "..." : error;
-          channel.sendMessage("**Tests failed on rebuild — rolled back to last good version.**\n" + msg).queue();
+          channel.sendMessage("**Tests failed on rebuild - rolled back to last good version.**\n" + msg).queue();
         } else {
           logger.warn("Build failure channel {} not found", buildFailChannelId);
         }
@@ -164,7 +164,7 @@ public final class Bot {
                 .addOption(
                     OptionType.STRING, "targets", "Roles and/or users: @GameRole @Alice @Bob", false),
             Commands.slash("rg", "Get a random daily game to play"),
-            Commands.slash("mixmixswirl", "Toggle continuous channel shuffle — runs every 15s until you run it again"),
+            Commands.slash("mixmixswirl", "Toggle continuous channel shuffle - runs every 15s until you run it again"),
             Commands.slash("addword", "Add a word to R's substitution list (replaces 'flair' in responses)")
                 .addOption(OptionType.STRING, "word", "Word to add (max 15 chars)", true),
             Commands.slash("usage", "Show Claude AI usage stats")
