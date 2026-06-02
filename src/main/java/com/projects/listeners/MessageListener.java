@@ -45,7 +45,6 @@ public final class MessageListener extends ListenerAdapter {
   private static final int MAX_CHUNKS = 5;
   private static final long LURKER_COOLDOWN_MS = 20 * 60 * 1000L;  private static final int LURKER_CONTEXT_MESSAGES = 5;
   private final AtomicLong lastLurkerTime = new AtomicLong(0);
-  private final Map<String, Long> aiCooldowns = new ConcurrentHashMap<>();
   private final Map<String, Boolean> processedMessages = new ConcurrentHashMap<>();
 
   private static final List<String> NORMAL_RESPONSES = Arrays.asList(
@@ -188,7 +187,8 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    if (messageContent.startsWith("!rebuild")) {
+    // Handle ree command
+    if (messageContent.startsWith("ree")) {
       handleRebuild(event, messageContent);
       return;
     }
@@ -298,8 +298,8 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    final String instruction = messageContent.length() > 8
-        ? messageContent.substring(8).trim() : "";
+    final String instruction = messageContent.length() > 3
+        ? messageContent.substring(3).trim() : "";
 
     if (instruction.isEmpty()) {
       RebuildSummaryReporter.recordRebuildRequest(event.getChannel().getId(), userId, "");
@@ -745,15 +745,6 @@ public final class MessageListener extends ListenerAdapter {
     }
 
     final boolean finalFlairOverride = flairOverride;
-
-    final long now = System.currentTimeMillis();
-    final Long lastUsed = aiCooldowns.get(userId);
-    if (lastUsed != null && (now - lastUsed) < AiConfig.getRateLimitMs()) {
-      final long remaining = (AiConfig.getRateLimitMs() - (now - lastUsed)) / 1000;
-      event.getChannel().sendMessage("Cooldown. Wait " + remaining + "s.").queue();
-      return;
-    }
-    aiCooldowns.put(userId, now);
 
     // Truncate user text to 2000 chars (before appending image path)
     if (message.length() > MAX_DISCORD_LENGTH) {
