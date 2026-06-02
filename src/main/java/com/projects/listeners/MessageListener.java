@@ -727,6 +727,11 @@ public final class MessageListener extends ListenerAdapter {
       message = workingText.substring(1).trim();
     }
 
+    if ("sonnet".equals(model) && AiConfig.canUseOpus(userId) && shouldAutoUpgradeToOpus(message)) {
+      model = "opus";
+      logger.info("[text kept private]", userId);
+    }
+
     // Require either text or an image
     if (message.isEmpty() && imageAttachment == null) {
       event.getChannel().sendMessage("Say something.").queue();
@@ -1167,6 +1172,18 @@ public final class MessageListener extends ListenerAdapter {
       logger.debug("Failed to build conversation context: {}", e.getMessage());
       return null;
     }
+  }
+
+  
+  private static final Pattern AUTO_OPUS_PATTERN = Pattern.compile(
+      "(?i)("
+      + "\\?"      + "[text kept private]"
+      + ")"
+  );
+
+  private boolean shouldAutoUpgradeToOpus(final String message) {
+    if (message == null || message.isEmpty()) return false;
+    return AUTO_OPUS_PATTERN.matcher(message).find();
   }
 
   private static final Pattern CHAT_HISTORY_PATTERN = Pattern.compile(
