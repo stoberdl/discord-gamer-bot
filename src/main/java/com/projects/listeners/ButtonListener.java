@@ -45,21 +45,26 @@ public final class ButtonListener extends ListenerAdapter {
   @Override
   public void onButtonInteraction(final ButtonInteractionEvent event) {
     final String buttonId = event.getComponentId();
-
-    if (buttonId.startsWith(CLUCK_PREFIX)) {
-      handleCluckTile(event, buttonId);
-    } else if (buttonId.startsWith(TOGGLE_READY_PREFIX)) {
-      handleToggleReadyButton(event, extractReadyCheckId(buttonId, TOGGLE_READY_PREFIX));
-    } else if (buttonId.startsWith(MAYBE_PREFIX)) {
-      handleMaybeButton(event, extractReadyCheckId(buttonId, MAYBE_PREFIX));
-    } else if (buttonId.startsWith(PASS_PREFIX)) {
-      handlePassButton(event, extractReadyCheckId(buttonId, PASS_PREFIX));
-    } else if (buttonId.startsWith(READY_AT_PREFIX)) {
-      handleReadyAtButton(event, extractReadyCheckId(buttonId, READY_AT_PREFIX));
-    } else if (buttonId.startsWith(SAVE_READY_PREFIX)) {
-      handleSaveReadyButton(event, extractReadyCheckId(buttonId, SAVE_READY_PREFIX));
-    } else if (buttonId.startsWith(RANDOM_GAME_PREFIX)) {
-      handleRandomGameButton(event);
+    try {
+      if (buttonId.startsWith(CLUCK_PREFIX)) {
+        handleCluckTile(event, buttonId);
+      } else if (buttonId.startsWith(TOGGLE_READY_PREFIX)) {
+        handleToggleReadyButton(event, extractReadyCheckId(buttonId, TOGGLE_READY_PREFIX));
+      } else if (buttonId.startsWith(MAYBE_PREFIX)) {
+        handleMaybeButton(event, extractReadyCheckId(buttonId, MAYBE_PREFIX));
+      } else if (buttonId.startsWith(PASS_PREFIX)) {
+        handlePassButton(event, extractReadyCheckId(buttonId, PASS_PREFIX));
+      } else if (buttonId.startsWith(READY_AT_PREFIX)) {
+        handleReadyAtButton(event, extractReadyCheckId(buttonId, READY_AT_PREFIX));
+      } else if (buttonId.startsWith(SAVE_READY_PREFIX)) {
+        handleSaveReadyButton(event, extractReadyCheckId(buttonId, SAVE_READY_PREFIX));
+      } else if (buttonId.startsWith(RANDOM_GAME_PREFIX)) {
+        handleRandomGameButton(event);
+      }
+    } catch (final Exception e) {
+      if (!event.isAcknowledged()) {
+        event.reply("something broke - try again").setEphemeral(true).queue();
+      }
     }
   }
 
@@ -116,22 +121,25 @@ public final class ButtonListener extends ListenerAdapter {
     final boolean isNowReady = ReadyCheckManager.toggleUserReady(readyCheckId, userId);
 
     final ReadyCheckManager.ReadyCheck readyCheck = ReadyCheckManager.getActiveReadyCheck(readyCheckId);
-    if (readyCheck != null) {
-      final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(
-          readyCheck, event.getJDA(), readyCheck.getDescription());
-      event.editMessageEmbeds(embed.build())
-          .setComponents(
-              ActionRow.of(buildMainButtons(readyCheckId)),
-              ActionRow.of(buildSaveButton(readyCheckId)))
-          .queue();
-      Thread.startVirtualThread(() -> SupabasePersistence.saveActiveReadyCheck(readyCheck));
-    } else {
+    if (readyCheck == null) {
       event.deferEdit().queue();
+      return;
     }
 
     if (isNowReady && ReadyCheckManager.checkIfAllReady(readyCheckId)) {
+      event.deferEdit().queue();
       ReadyCheckManager.notifyAllReady(readyCheckId, event.getJDA());
+      return;
     }
+
+    final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(
+        readyCheck, event.getJDA(), readyCheck.getDescription());
+    event.editMessageEmbeds(embed.build())
+        .setComponents(
+            ActionRow.of(buildMainButtons(readyCheckId)),
+            ActionRow.of(buildSaveButton(readyCheckId)))
+        .queue();
+    Thread.startVirtualThread(() -> SupabasePersistence.saveActiveReadyCheck(readyCheck));
   }
 
   private List<Button> buildMainButtons(final String readyCheckId) {
