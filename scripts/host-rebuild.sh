@@ -14,6 +14,9 @@ BUILT_JAR="target/gamer-bot-1.0-SNAPSHOT-jar-with-dependencies.jar"
 STATUS_FILE="$REPO/logs/rebuild_status.txt"
 
 export MAVEN_OPTS="-Xmx512m -XX:MaxMetaspaceSize=128m"
+# Cap bot heap small - host runs Firefox, Claude CLI, GNOME, etc and is at
+# 100% swap. JVM default MaxRAMPercentage would claim ~2GB it never needs.
+JAVA_RUN_OPTS="-Xmx256m -Xms128m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"
 
 cd "$REPO" || { echo "repo $REPO missing"; exit 1; }
 mkdir -p "$RUN_DIR" "$REPO/logs"
@@ -32,7 +35,7 @@ fi
 
 while true; do
   echo "=== Starting bot ==="
-  java -jar "$GOOD_JAR"
+  java $JAVA_RUN_OPTS -jar "$GOOD_JAR"
   EXIT_CODE=$?
 
   if [ "$EXIT_CODE" -ne 42 ]; then

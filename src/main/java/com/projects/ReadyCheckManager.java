@@ -174,7 +174,8 @@ public final class ReadyCheckManager {
         readyCheck.getPassedUsers().add(userId);
         readyCheck.getReadyUsers().remove(userId);
         readyCheck.getMaybeUsers().remove(userId);
-        readyCheck.getScheduledUsers().remove(userId);
+        // Cancel reminder so it doesn't fire for a passed user.
+        ReadyCheckScheduler.cancelExistingScheduledUser(readyCheck, userId);
     }
 
     public static void unmarkUserPassed(final String readyCheckId, final String userId) {
@@ -192,7 +193,8 @@ public final class ReadyCheckManager {
         readyCheck.getMaybeUsers().add(userId);
         readyCheck.getReadyUsers().remove(userId);
         readyCheck.getPassedUsers().remove(userId);
-        readyCheck.getScheduledUsers().remove(userId);
+        // Cancel reminder so it doesn't fire after the user already chose maybe.
+        ReadyCheckScheduler.cancelExistingScheduledUser(readyCheck, userId);
     }
 
     public static void ensureUserInReadyCheck(final String readyCheckId, final String userId) {

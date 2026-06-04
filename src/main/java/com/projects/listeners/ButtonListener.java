@@ -20,8 +20,11 @@ import net.dv8tion.jda.api.interactions.components.buttons.Button;
 import net.dv8tion.jda.api.interactions.components.text.TextInput;
 import net.dv8tion.jda.api.interactions.components.text.TextInputStyle;
 import net.dv8tion.jda.api.interactions.modals.Modal;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class ButtonListener extends ListenerAdapter {
+  private static final Logger logger = LoggerFactory.getLogger(ButtonListener.class);
   private static final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
   private static final Random random = new Random();
   private static final String READY_AT_PREFIX = "ready_at_";
@@ -62,8 +65,13 @@ public final class ButtonListener extends ListenerAdapter {
         handleRandomGameButton(event);
       }
     } catch (final Exception e) {
-      if (!event.isAcknowledged()) {
-        event.reply("something broke - try again").setEphemeral(true).queue();
+      logger.error("Unhandled exception in button interaction for buttonId={}", buttonId, e);
+      if (event.isAcknowledged()) {
+        event.getHook().sendMessage("something broke - try again").setEphemeral(true)
+            .queue(null, err -> {});
+      } else {
+        event.reply("something broke - try again").setEphemeral(true)
+            .queue(null, err -> {});
       }
     }
   }
@@ -116,29 +124,30 @@ public final class ButtonListener extends ListenerAdapter {
   }
 
   private void handleToggleReadyButton(final ButtonInteractionEvent event, final String readyCheckId) {
+    // Ack within Discord's 3s window before doing any work - the host can be
+    // under heavy swap pressure and even small GC pauses blow the deadline.
+    event.deferEdit().queue();
     final String userId = event.getUser().getId();
     ReadyCheckManager.ensureUserInReadyCheck(readyCheckId, userId);
     final boolean isNowReady = ReadyCheckManager.toggleUserReady(readyCheckId, userId);
 
     final ReadyCheckManager.ReadyCheck readyCheck = ReadyCheckManager.getActiveReadyCheck(readyCheckId);
     if (readyCheck == null) {
-      event.deferEdit().queue();
       return;
     }
 
     if (isNowReady && ReadyCheckManager.checkIfAllReady(readyCheckId)) {
-      event.deferEdit().queue();
       ReadyCheckManager.notifyAllReady(readyCheckId, event.getJDA());
       return;
     }
 
     final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(
         readyCheck, event.getJDA(), readyCheck.getDescription());
-    event.editMessageEmbeds(embed.build())
+    event.getHook().editOriginalEmbeds(embed.build())
         .setComponents(
             ActionRow.of(buildMainButtons(readyCheckId)),
             ActionRow.of(buildSaveButton(readyCheckId)))
-        .queue();
+        .queue(null, err -> logger.warn("toggle ready: edit failed: {}", err.getMessage()));
     Thread.startVirtualThread(() -> SupabasePersistence.saveActiveReadyCheck(readyCheck));
   }
 
@@ -157,44 +166,54 @@ public final class ButtonListener extends ListenerAdapter {
   }
 
   private void handleMaybeButton(final ButtonInteractionEvent event, final String readyCheckId) {
+    event.deferReply(true).queue();
     final String userId = event.getUser().getId();
 
     ReadyCheckManager.ensureUserInReadyCheck(readyCheckId, userId);
     ReadyCheckManager.markUserMaybe(readyCheckId, userId);
-    ReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
 
-    final boolean allReady = ReadyCheckManager.checkIfAllReady(readyCheckId);
-
-    if (allReady) {
+    // If this push completes the check, notifyAllReady deletes the embed and
+    // posts the summary - skip the redundant edit to avoid the same race the
+    // toggle path was patched for.
+    if (ReadyCheckManager.checkIfAllReady(readyCheckId)) {
       ReadyCheckManager.notifyAllReady(readyCheckId, event.getJDA());
+    } else {
+      ReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
     }
 
     final String response = ReadyCheckManager.isSpecialMode()
         ? getRandomDirtyMaybeResponse()
         : "[text kept private]";
 
-    event.reply(response).setEphemeral(true).queue(hook -> scheduleEphemeralDeletion(hook, 15));
+    event.getHook().editOriginal(response)
+        .queue(msg -> scheduleEphemeralDeletion(event.getHook(), 15),
+               err -> logger.warn("maybe: hook edit failed: {}", err.getMessage()));
   }
 
   private void handlePassButton(final ButtonInteractionEvent event, final String readyCheckId) {
+    event.deferReply(true).queue();
     final String userId = event.getUser().getId();
     ReadyCheckManager.markUserPassed(readyCheckId, userId);
-    ReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
 
     if (ReadyCheckManager.checkIfAllReady(readyCheckId)) {
       ReadyCheckManager.notifyAllReady(readyCheckId, event.getJDA());
+    } else {
+      ReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
     }
 
     final String response = ReadyCheckManager.isSpecialMode()
         ? "👻 Y̶̰̅o̶̺͝ṵ̵̈ ̶̰̇ḧ̵̰ä̶̰̇v̵̰̈ḛ̶̈ ̶̰̈ḛ̵̈s̶̰̈c̵̰̈ä̶̰̇p̵̰̈ḛ̶̈d̵̰̈ ̶̰̈ṫ̵̰ḧ̶̰̈ḛ̶̈ ̵̰̇v̶̰̈ö̵̰ḭ̶̈d̵̰̈..."
         : "[text kept private]";
 
-    event.reply(response).setEphemeral(true).queue(hook -> scheduleEphemeralDeletion(hook, 15));
+    event.getHook().editOriginal(response)
+        .queue(msg -> scheduleEphemeralDeletion(event.getHook(), 15),
+               err -> logger.warn("pass: hook edit failed: {}", err.getMessage()));
   }
 
   private void handleReadyAtButton(final ButtonInteractionEvent event, final String readyCheckId) {
+    // unmarkUserPassed deferred to ModalListener so dismissing the modal
+    // doesn't silently clear the user's passed state.
     final String userId = event.getUser().getId();
-    ReadyCheckManager.unmarkUserPassed(readyCheckId, userId);
 
     final String placeholder = ReadyCheckManager.isSpecialMode()
         ? "ḛ̸̈ṅ̵̰ṫ̶̰ḛ̵̈r̶̰̈ ̵̰̇ÿ̶̰ö̵̰ṵ̶̈r̵̰̈ ̶̰̇f̵̰̈ä̶̰̇ṫ̶̰ḛ̵̈..."
@@ -210,18 +229,23 @@ public final class ButtonListener extends ListenerAdapter {
   }
 
   private void handleRandomGameButton(final ButtonInteractionEvent event) {
+    event.deferReply().queue();
     final String game = RANDOM_GAMES[random.nextInt(RANDOM_GAMES.length)];
-    event.reply("🎲 Tonight we're playing: **" + game + "**").queue();
+    event.getHook().editOriginal("🎲 Tonight we're playing: **" + game + "**")
+        .queue(null, err -> logger.warn("random_game: hook edit failed: {}", err.getMessage()));
   }
 
   private void handleSaveReadyButton(final ButtonInteractionEvent event, final String readyCheckId) {
+    event.deferReply(true).queue();
     ReadyCheckManager.saveReadyCheck(readyCheckId);
 
     final String response = ReadyCheckManager.isSpecialMode()
         ? "💀 R̶̰̈ḭ̸̈ṫ̶̰ṵ̵̇ä̶̰l̵̰̇ ̶̰̈ḭ̸̈ṁ̵̰p̶̰̈r̵̰̈ḭ̸̈ṅ̵̰ṫ̶̰ḛ̶̈d̵̰̈ ̶̰̈ḭ̸̈ṅ̵̰ ̶̰̇ḛ̵̈ṫ̶̰ḛ̶̈r̵̰̈ṅ̵̰ḭ̶̈ṫ̶̰ÿ̵̰! (saved)"
         : "[text kept private]";
 
-    event.reply(response).setEphemeral(true).queue(hook -> scheduleEphemeralDeletion(hook, 20));
+    event.getHook().editOriginal(response)
+        .queue(msg -> scheduleEphemeralDeletion(event.getHook(), 20),
+               err -> logger.warn("save_ready: hook edit failed: {}", err.getMessage()));
   }
 
   private TextInput createTimeInput(final String label, final String placeholder) {

@@ -38,6 +38,7 @@ public final class ModalListener extends ListenerAdapter {
     }
 
     try {
+      ReadyCheckManager.unmarkUserPassed(readyCheckId, userId);
       final String formattedTime = ReadyCheckManager.scheduleReadyAtSmart(readyCheckId, timeInput, userId, event.getJDA());
       ReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
       
