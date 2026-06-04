@@ -1,0 +1,748 @@
+package com.projects;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+import java.lang.reflect.Field;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import net.dv8tion.jda.api.entities.Member;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Tests for ReadyCheckManager core lifecycle: creation, state transitions,
+ * completion detection, and lookups. Runs without JDA/Discord - uses mocked Members.
+ *
+ * If any of these fail on rebuild, the ready check system is broken.
+ */
+class ReadyCheckManagerTest {
+
+    private static final String GUILD_ID = "110890686873600046";
+    private static final String CHANNEL_ID = "222143761612800047";
+    private static final String INITIATOR_ID = "333034448486400048";
+    private static final String USER_A = "444287523225600049";
+    private static final String USER_B = "555540597964800050";
+    private static final String USER_C = "666431284838400051";
+
+    @BeforeEach
+    @AfterEach
+    void clearActiveReadyChecks() throws Exception {
+        // Clear the static activeReadyChecks map between tests
+        Field field = ReadyCheckManager.class.getDeclaredField("activeReadyChecks");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<String, ReadyCheckManager.ReadyCheck> map =
+            (Map<String, ReadyCheckManager.ReadyCheck>) field.get(null);
+        map.clear();
+    }
+
+    private Member mockMember(String id) {
+        Member m = mock(Member.class);
+        when(m.getId()).thenReturn(id);
+        return m;
+    }
+
+    private String createTestReadyCheck(String... targetUserIds) {
+        List<Member> targets = java.util.Arrays.stream(targetUserIds)
+            .map(this::mockMember)
+            .toList();
+        return ReadyCheckManager.createUserReadyCheck(GUILD_ID, CHANNEL_ID, INITIATOR_ID, targets);
+    }
+
+    // ---- Creation ----
+
+    @Nested
+    @DisplayName("Ready Check Creation")
+    class Creation {
+
+        @Test
+        @DisplayName("createUserReadyCheck returns non-null ID")
+        void createsWithId() {
+            String id = createTestReadyCheck(USER_A, USER_B);
+            assertNotNull(id);
+            assertFalse(id.isBlank());
+        }
+
+        @Test
+        @DisplayName("Created check is stored in activeReadyChecks")
+        void storedInMap() {
+            String id = createTestReadyCheck(USER_A);
+            assertNotNull(ReadyCheckManager.getActiveReadyCheck(id));
+        }
+
+        @Test
+        @DisplayName("Initiator is auto-marked ready on creation")
+        void initiatorAutoReady() {
+            String id = createTestReadyCheck(USER_A, USER_B);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            assertTrue(rc.getReadyUsers().contains(INITIATOR_ID));
+        }
+
+        @Test
+        @DisplayName("Initiator is added to target users")
+        void initiatorInTargets() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            assertTrue(rc.getTargetUsers().contains(INITIATOR_ID));
+        }
+
+        @Test
+        @DisplayName("Target users are stored correctly")
+        void targetUsersStored() {
+            String id = createTestReadyCheck(USER_A, USER_B, USER_C);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            assertTrue(rc.getTargetUsers().contains(USER_A));
+            assertTrue(rc.getTargetUsers().contains(USER_B));
+            assertTrue(rc.getTargetUsers().contains(USER_C));
+        }
+
+        @Test
+        @DisplayName("New check has ACTIVE status")
+        void activeStatus() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            assertEquals(ReadyCheckManager.ReadyCheckStatus.ACTIVE, rc.getStatus());
+        }
+
+        @Test
+        @DisplayName("New check has correct guild and channel IDs")
+        void guildAndChannel() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            assertEquals(GUILD_ID, rc.getGuildId());
+            assertEquals(CHANNEL_ID, rc.getChannelId());
+            assertEquals(INITIATOR_ID, rc.getInitiatorId());
+        }
+
+        @Test
+        @DisplayName("Style is assigned on creation")
+        void hasStyle() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            assertNotNull(rc.getStyle());
+            assertNotNull(rc.getStyle().title);
+            assertNotNull(rc.getStyle().readyEmoji);
+        }
+
+        @Test
+        @DisplayName("Empty sets for passed, maybe, scheduled on creation")
+        void emptySetsOnCreation() {
+            String id = createTestReadyCheck(USER_A, USER_B);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            assertTrue(rc.getPassedUsers().isEmpty());
+            assertTrue(rc.getMaybeUsers().isEmpty());
+            assertTrue(rc.getScheduledUsers().isEmpty());
+        }
+    }
+
+    // ---- User State Transitions ----
+
+    @Nested
+    @DisplayName("markUserReady")
+    class MarkReady {
+
+        @Test
+        @DisplayName("Marks user as ready")
+        void marksReady() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserReady(id, USER_A);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            assertTrue(rc.getReadyUsers().contains(USER_A));
+        }
+
+        @Test
+        @DisplayName("Removes user from passed set when marked ready")
+        void removesFromPassed() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserPassed(id, USER_A);
+            assertTrue(ReadyCheckManager.getActiveReadyCheck(id).getPassedUsers().contains(USER_A));
+
+            ReadyCheckManager.markUserReady(id, USER_A);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            assertTrue(rc.getReadyUsers().contains(USER_A));
+            assertFalse(rc.getPassedUsers().contains(USER_A));
+        }
+
+        @Test
+        @DisplayName("No-op on non-existent ready check")
+        void noOpNonExistent() {
+            // Should not throw
+            ReadyCheckManager.markUserReady("fake-id-12345", USER_A);
+        }
+    }
+
+    @Nested
+    @DisplayName("toggleUserReady")
+    class ToggleReady {
+
+        @Test
+        @DisplayName("Toggle unready user to ready returns true")
+        void toggleToReady() {
+            String id = createTestReadyCheck(USER_A);
+            boolean result = ReadyCheckManager.toggleUserReady(id, USER_A);
+            assertTrue(result);
+            assertTrue(ReadyCheckManager.getActiveReadyCheck(id).getReadyUsers().contains(USER_A));
+        }
+
+        @Test
+        @DisplayName("Toggle ready user to unready returns false")
+        void toggleToUnready() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserReady(id, USER_A);
+
+            boolean result = ReadyCheckManager.toggleUserReady(id, USER_A);
+            assertFalse(result);
+            assertFalse(ReadyCheckManager.getActiveReadyCheck(id).getReadyUsers().contains(USER_A));
+        }
+
+        @Test
+        @DisplayName("Toggle adds user to target set if not already present")
+        void toggleAddsToTargets() {
+            String id = createTestReadyCheck(USER_A);
+            String newUser = "777684359577600052";
+            ReadyCheckManager.toggleUserReady(id, newUser);
+            assertTrue(ReadyCheckManager.getActiveReadyCheck(id).getTargetUsers().contains(newUser));
+        }
+
+        @Test
+        @DisplayName("Toggle removes maybe status and makes ready")
+        void toggleRemovesMaybe() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserMaybe(id, USER_A);
+            assertTrue(ReadyCheckManager.getActiveReadyCheck(id).getMaybeUsers().contains(USER_A));
+
+            boolean result = ReadyCheckManager.toggleUserReady(id, USER_A);
+            assertTrue(result);
+            assertFalse(ReadyCheckManager.getActiveReadyCheck(id).getMaybeUsers().contains(USER_A));
+            assertTrue(ReadyCheckManager.getActiveReadyCheck(id).getReadyUsers().contains(USER_A));
+        }
+
+        @Test
+        @DisplayName("Returns false for non-existent check")
+        void returnsFalseNonExistent() {
+            assertFalse(ReadyCheckManager.toggleUserReady("fake-id", USER_A));
+        }
+    }
+
+    @Nested
+    @DisplayName("markUserPassed")
+    class MarkPassed {
+
+        @Test
+        @DisplayName("Marks user as passed")
+        void marksPassed() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserPassed(id, USER_A);
+            assertTrue(ReadyCheckManager.getActiveReadyCheck(id).getPassedUsers().contains(USER_A));
+        }
+
+        @Test
+        @DisplayName("Removes from ready set")
+        void removesFromReady() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserReady(id, USER_A);
+            ReadyCheckManager.markUserPassed(id, USER_A);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            assertFalse(rc.getReadyUsers().contains(USER_A));
+            assertTrue(rc.getPassedUsers().contains(USER_A));
+        }
+
+        @Test
+        @DisplayName("Removes from maybe set")
+        void removesFromMaybe() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserMaybe(id, USER_A);
+            ReadyCheckManager.markUserPassed(id, USER_A);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            assertFalse(rc.getMaybeUsers().contains(USER_A));
+            assertTrue(rc.getPassedUsers().contains(USER_A));
+        }
+
+        @Test
+        @DisplayName("Adds user to target set")
+        void addsToTargets() {
+            String id = createTestReadyCheck(USER_A);
+            String newUser = "888575046451200053";
+            ReadyCheckManager.markUserPassed(id, newUser);
+            assertTrue(ReadyCheckManager.getActiveReadyCheck(id).getTargetUsers().contains(newUser));
+        }
+    }
+
+    @Nested
+    @DisplayName("unmarkUserPassed")
+    class UnmarkPassed {
+
+        @Test
+        @DisplayName("Removes user from passed set")
+        void removesPassed() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserPassed(id, USER_A);
+            assertTrue(ReadyCheckManager.getActiveReadyCheck(id).getPassedUsers().contains(USER_A));
+
+            ReadyCheckManager.unmarkUserPassed(id, USER_A);
+            assertFalse(ReadyCheckManager.getActiveReadyCheck(id).getPassedUsers().contains(USER_A));
+        }
+
+        @Test
+        @DisplayName("No-op on non-existent check")
+        void noOpNonExistent() {
+            ReadyCheckManager.unmarkUserPassed("fake-id", USER_A);
+            // Should not throw
+        }
+    }
+
+    @Nested
+    @DisplayName("markUserMaybe")
+    class MarkMaybe {
+
+        @Test
+        @DisplayName("Marks user as maybe")
+        void marksMaybe() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserMaybe(id, USER_A);
+            assertTrue(ReadyCheckManager.getActiveReadyCheck(id).getMaybeUsers().contains(USER_A));
+        }
+
+        @Test
+        @DisplayName("Removes from ready set")
+        void removesFromReady() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserReady(id, USER_A);
+            ReadyCheckManager.markUserMaybe(id, USER_A);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            assertFalse(rc.getReadyUsers().contains(USER_A));
+            assertTrue(rc.getMaybeUsers().contains(USER_A));
+        }
+
+        @Test
+        @DisplayName("Removes from passed set")
+        void removesFromPassed() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserPassed(id, USER_A);
+            ReadyCheckManager.markUserMaybe(id, USER_A);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            assertFalse(rc.getPassedUsers().contains(USER_A));
+            assertTrue(rc.getMaybeUsers().contains(USER_A));
+        }
+    }
+
+    // ---- Completion Detection ----
+
+    @Nested
+    @DisplayName("Completion Detection")
+    class Completion {
+
+        @Test
+        @DisplayName("Not all ready when target users haven't responded")
+        void notAllReady() {
+            String id = createTestReadyCheck(USER_A, USER_B);
+            // Only initiator is ready (auto-marked)
+            assertFalse(ReadyCheckManager.checkIfAllReady(id));
+        }
+
+        @Test
+        @DisplayName("All ready when every user is ready")
+        void allReady() {
+            String id = createTestReadyCheck(USER_A, USER_B);
+            ReadyCheckManager.markUserReady(id, USER_A);
+            ReadyCheckManager.markUserReady(id, USER_B);
+            assertTrue(ReadyCheckManager.checkIfAllReady(id));
+        }
+
+        @Test
+        @DisplayName("Maybe counts as ready for completion")
+        void maybeCountsAsReady() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserMaybe(id, USER_A);
+            // Initiator is ready, USER_A is maybe - should complete
+            assertTrue(ReadyCheckManager.checkIfAllReady(id));
+        }
+
+        @Test
+        @DisplayName("Passed users are excluded from completion check")
+        void passedExcluded() {
+            String id = createTestReadyCheck(USER_A, USER_B);
+            ReadyCheckManager.markUserPassed(id, USER_A);
+            ReadyCheckManager.markUserReady(id, USER_B);
+            assertTrue(ReadyCheckManager.checkIfAllReady(id));
+        }
+
+        @Test
+        @DisplayName("Single user check completes immediately (initiator auto-ready)")
+        void singleUserAutoComplete() {
+            // Initiator is the only person and auto-marked ready
+            // With no target members, just the initiator
+            List<Member> noTargets = List.of();
+            String id = ReadyCheckManager.createUserReadyCheck(
+                GUILD_ID, CHANNEL_ID, INITIATOR_ID, noTargets);
+            assertTrue(ReadyCheckManager.checkIfAllReady(id));
+        }
+
+        @Test
+        @DisplayName("All passed = complete (no non-passed users left unready)")
+        void allPassedIsComplete() {
+            String id = createTestReadyCheck(USER_A);
+            // Initiator is ready. USER_A passes.
+            ReadyCheckManager.markUserPassed(id, USER_A);
+            assertTrue(ReadyCheckManager.checkIfAllReady(id));
+        }
+
+        @Test
+        @DisplayName("Returns false for non-existent check ID")
+        void falseForNonExistent() {
+            assertFalse(ReadyCheckManager.checkIfAllReady("nonexistent-id"));
+        }
+    }
+
+    // ---- isReadyCheckOngoing ----
+
+    @Nested
+    @DisplayName("isReadyCheckOngoing")
+    class Ongoing {
+
+        @Test
+        @DisplayName("Returns true when check is not yet complete")
+        void trueWhenOngoing() {
+            String id = createTestReadyCheck(USER_A, USER_B);
+            assertTrue(ReadyCheckManager.isReadyCheckOngoing(id));
+        }
+
+        @Test
+        @DisplayName("Returns false when all are ready")
+        void falseWhenComplete() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserReady(id, USER_A);
+            assertFalse(ReadyCheckManager.isReadyCheckOngoing(id));
+        }
+
+        @Test
+        @DisplayName("Returns false for non-existent ID")
+        void falseForNonExistent() {
+            assertFalse(ReadyCheckManager.isReadyCheckOngoing("fake-id"));
+        }
+    }
+
+    // ---- Channel Lookup ----
+
+    @Nested
+    @DisplayName("findActiveReadyCheckInChannel")
+    class ChannelLookup {
+
+        @Test
+        @DisplayName("Finds active check in channel")
+        void findsInChannel() {
+            String id = createTestReadyCheck(USER_A, USER_B);
+            String found = ReadyCheckManager.findActiveReadyCheckInChannel(GUILD_ID, CHANNEL_ID);
+            assertEquals(id, found);
+        }
+
+        @Test
+        @DisplayName("Returns null for wrong channel")
+        void nullForWrongChannel() {
+            createTestReadyCheck(USER_A);
+            assertNull(ReadyCheckManager.findActiveReadyCheckInChannel(GUILD_ID, "999828121190400054"));
+        }
+
+        @Test
+        @DisplayName("Returns null for wrong guild")
+        void nullForWrongGuild() {
+            createTestReadyCheck(USER_A);
+            assertNull(ReadyCheckManager.findActiveReadyCheckInChannel("999828121190400054", CHANNEL_ID));
+        }
+
+        @Test
+        @DisplayName("Does not return completed checks")
+        void skipsCompleted() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserReady(id, USER_A);
+            // All ready now - check is "complete" from ongoing perspective
+            assertNull(ReadyCheckManager.findActiveReadyCheckInChannel(GUILD_ID, CHANNEL_ID));
+        }
+    }
+
+    // ---- ensureUserInReadyCheck ----
+
+    @Nested
+    @DisplayName("ensureUserInReadyCheck")
+    class EnsureUser {
+
+        @Test
+        @DisplayName("Adds user to target set")
+        void addsToTargets() {
+            String id = createTestReadyCheck(USER_A);
+            String newUser = "999828121190400054";
+            ReadyCheckManager.ensureUserInReadyCheck(id, newUser);
+            assertTrue(ReadyCheckManager.getActiveReadyCheck(id).getTargetUsers().contains(newUser));
+        }
+
+        @Test
+        @DisplayName("Idempotent - adding existing user is safe")
+        void idempotent() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.ensureUserInReadyCheck(id, USER_A);
+            // Should not throw or duplicate
+            assertTrue(ReadyCheckManager.getActiveReadyCheck(id).getTargetUsers().contains(USER_A));
+        }
+
+        @Test
+        @DisplayName("No-op on non-existent check")
+        void noOpNonExistent() {
+            ReadyCheckManager.ensureUserInReadyCheck("fake-id", USER_A);
+        }
+    }
+
+    // ---- ReadyCheck inner class ----
+
+    @Nested
+    @DisplayName("ReadyCheck Data Class")
+    class ReadyCheckData {
+
+        @Test
+        @DisplayName("Constructor sets all fields correctly")
+        void constructorFields() {
+            ReadyCheckManager.ReadyCheck rc = new ReadyCheckManager.ReadyCheck(
+                "test-id", GUILD_ID, CHANNEL_ID, INITIATOR_ID, null,
+                List.of(USER_A, USER_B));
+            assertEquals("test-id", rc.getId());
+            assertEquals(GUILD_ID, rc.getGuildId());
+            assertEquals(CHANNEL_ID, rc.getChannelId());
+            assertEquals(INITIATOR_ID, rc.getInitiatorId());
+            assertNull(rc.getRoleId());
+            assertTrue(rc.getTargetUsers().contains(USER_A));
+            assertTrue(rc.getTargetUsers().contains(USER_B));
+            assertEquals(ReadyCheckManager.ReadyCheckStatus.ACTIVE, rc.getStatus());
+            assertTrue(rc.getCreatedTime() > 0);
+        }
+
+        @Test
+        @DisplayName("Message ID getters/setters work")
+        void messageId() {
+            ReadyCheckManager.ReadyCheck rc = new ReadyCheckManager.ReadyCheck(
+                "test-id", GUILD_ID, CHANNEL_ID, INITIATOR_ID, null, List.of(USER_A));
+            assertNull(rc.getMessageId());
+            rc.setMessageId("msg-123");
+            assertEquals("msg-123", rc.getMessageId());
+        }
+
+        @Test
+        @DisplayName("Completion message ID getters/setters work")
+        void completionMessageId() {
+            ReadyCheckManager.ReadyCheck rc = new ReadyCheckManager.ReadyCheck(
+                "test-id", GUILD_ID, CHANNEL_ID, INITIATOR_ID, null, List.of(USER_A));
+            assertNull(rc.getCompletionMessageId());
+            rc.setCompletionMessageId("cmsg-456");
+            assertEquals("cmsg-456", rc.getCompletionMessageId());
+        }
+
+        @Test
+        @DisplayName("Status transitions work")
+        void statusTransition() {
+            ReadyCheckManager.ReadyCheck rc = new ReadyCheckManager.ReadyCheck(
+                "test-id", GUILD_ID, CHANNEL_ID, INITIATOR_ID, null, List.of(USER_A));
+            assertEquals(ReadyCheckManager.ReadyCheckStatus.ACTIVE, rc.getStatus());
+            rc.setStatus(ReadyCheckManager.ReadyCheckStatus.COMPLETED);
+            assertEquals(ReadyCheckManager.ReadyCheckStatus.COMPLETED, rc.getStatus());
+        }
+
+        @Test
+        @DisplayName("Recovered flag defaults false")
+        void recoveredDefault() {
+            ReadyCheckManager.ReadyCheck rc = new ReadyCheckManager.ReadyCheck(
+                "test-id", GUILD_ID, CHANNEL_ID, INITIATOR_ID, null, List.of(USER_A));
+            assertFalse(rc.isRecovered());
+            rc.setRecovered(true);
+            assertTrue(rc.isRecovered());
+        }
+    }
+
+    // ---- SavedReadyCheck ----
+
+    @Nested
+    @DisplayName("SavedReadyCheck")
+    class SavedCheck {
+
+        @Test
+        @DisplayName("User-based saved check stores user IDs")
+        void userBased() {
+            ReadyCheckManager.SavedReadyCheck saved =
+                new ReadyCheckManager.SavedReadyCheck(List.of(USER_A, USER_B), true);
+            assertTrue(saved.isUserBased());
+            assertEquals(List.of(USER_A, USER_B), saved.getUserIds());
+            assertNull(saved.getRoleId());
+        }
+
+        @Test
+        @DisplayName("Role-based saved check stores role ID")
+        void roleBased() {
+            ReadyCheckManager.SavedReadyCheck saved =
+                new ReadyCheckManager.SavedReadyCheck("role-123", false);
+            assertFalse(saved.isUserBased());
+            assertEquals("role-123", saved.getRoleId());
+            assertNull(saved.getUserIds());
+        }
+    }
+
+    // ---- ScheduledUser ----
+
+    @Nested
+    @DisplayName("ScheduledUser")
+    class ScheduledUserTests {
+
+        @Test
+        @DisplayName("Cancel with null future does not throw")
+        void cancelNullFuture() {
+            ReadyCheckManager.ScheduledUser su =
+                new ReadyCheckManager.ScheduledUser(System.currentTimeMillis(), null);
+            assertDoesNotThrow(su::cancel);
+        }
+
+        @Test
+        @DisplayName("Stores ready timestamp")
+        void storesTimestamp() {
+            long ts = System.currentTimeMillis() + 60000;
+            ReadyCheckManager.ScheduledUser su =
+                new ReadyCheckManager.ScheduledUser(ts, null);
+            assertEquals(ts, su.readyTimestamp());
+        }
+    }
+
+    // ---- Complex Scenarios ----
+
+    @Nested
+    @DisplayName("Complex Scenarios")
+    class ComplexScenarios {
+
+        @Test
+        @DisplayName("Full lifecycle: create -> mark ready -> complete")
+        void fullLifecycle() {
+            String id = createTestReadyCheck(USER_A, USER_B);
+
+            // Initially only initiator ready
+            assertFalse(ReadyCheckManager.checkIfAllReady(id));
+            assertTrue(ReadyCheckManager.isReadyCheckOngoing(id));
+
+            // USER_A marks ready
+            ReadyCheckManager.markUserReady(id, USER_A);
+            assertFalse(ReadyCheckManager.checkIfAllReady(id));
+
+            // USER_B marks ready - should complete
+            ReadyCheckManager.markUserReady(id, USER_B);
+            assertTrue(ReadyCheckManager.checkIfAllReady(id));
+            assertFalse(ReadyCheckManager.isReadyCheckOngoing(id));
+        }
+
+        @Test
+        @DisplayName("Mixed states: ready + maybe + passed = complete")
+        void mixedStates() {
+            String id = createTestReadyCheck(USER_A, USER_B, USER_C);
+
+            // Initiator ready (auto)
+            ReadyCheckManager.markUserMaybe(id, USER_A);            ReadyCheckManager.markUserPassed(id, USER_B);            ReadyCheckManager.markUserReady(id, USER_C);
+            assertTrue(ReadyCheckManager.checkIfAllReady(id));
+        }
+
+        @Test
+        @DisplayName("User toggles ready then passes - not counted as ready")
+        void readyThenPass() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserReady(id, USER_A);
+            ReadyCheckManager.markUserPassed(id, USER_A);
+
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            assertFalse(rc.getReadyUsers().contains(USER_A));
+            assertTrue(rc.getPassedUsers().contains(USER_A));
+            assertTrue(ReadyCheckManager.checkIfAllReady(id));
+        }
+
+        @Test
+        @DisplayName("Multiple ready checks can coexist")
+        void multipleChecks() {
+            String id1 = createTestReadyCheck(USER_A);
+            // Create second check in different channel
+            List<Member> targets2 = List.of(mockMember(USER_B));
+            String id2 = ReadyCheckManager.createUserReadyCheck(
+                GUILD_ID, "777684359577600052", INITIATOR_ID, targets2);
+
+            assertNotEquals(id1, id2);
+            assertNotNull(ReadyCheckManager.getActiveReadyCheck(id1));
+            assertNotNull(ReadyCheckManager.getActiveReadyCheck(id2));
+
+            // Marking user ready in one check doesn't affect the other
+            ReadyCheckManager.markUserReady(id1, USER_A);
+            assertTrue(ReadyCheckManager.checkIfAllReady(id1));
+            assertFalse(ReadyCheckManager.getActiveReadyCheck(id2).getReadyUsers().contains(USER_B));
+        }
+
+        @Test
+        @DisplayName("User joins late via ensureUserInReadyCheck and blocks completion")
+        void lateJoinBlocksCompletion() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserReady(id, USER_A);
+            assertTrue(ReadyCheckManager.checkIfAllReady(id));
+
+            // Late joiner added
+            ReadyCheckManager.ensureUserInReadyCheck(id, USER_B);
+            // USER_B is now a target but not ready - blocks completion
+            assertFalse(ReadyCheckManager.checkIfAllReady(id));
+
+            ReadyCheckManager.markUserReady(id, USER_B);
+            assertTrue(ReadyCheckManager.checkIfAllReady(id));
+        }
+
+        @Test
+        @DisplayName("removeReadyCheckByMessageId cleans up correctly")
+        void removeByMessageId() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            rc.setMessageId("msg-to-delete");
+
+            ReadyCheckManager.removeReadyCheckByMessageId("msg-to-delete");
+            assertNull(ReadyCheckManager.getActiveReadyCheck(id));
+        }
+
+        @Test
+        @DisplayName("removeReadyCheckByMessageId with wrong message ID does nothing")
+        void removeWrongMessageId() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.getActiveReadyCheck(id).setMessageId("real-msg");
+
+            ReadyCheckManager.removeReadyCheckByMessageId("wrong-msg");
+            assertNotNull(ReadyCheckManager.getActiveReadyCheck(id));
+        }
+
+        @Test
+        @DisplayName("handleMessageDeletion cleans up by embed message ID")
+        void handleMessageDeletion() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.getActiveReadyCheck(id).setMessageId("embed-msg-id");
+
+            ReadyCheckManager.handleMessageDeletion("embed-msg-id");
+            assertNull(ReadyCheckManager.getActiveReadyCheck(id));
+        }
+    }
+
+
+    @Nested
+    @DisplayName("Special Mode")
+    class SpecialModeTests {
+
+        @Test
+        @DisplayName("Special mode getter/setter works")
+        void getterSetter() {
+            boolean original = ReadyCheckManager.isSpecialMode();
+            try {
+                ReadyCheckManager.setSpecialMode(true);
+                assertTrue(ReadyCheckManager.isSpecialMode());
+                ReadyCheckManager.setSpecialMode(false);
+                assertFalse(ReadyCheckManager.isSpecialMode());
+            } finally {
+                ReadyCheckManager.setSpecialMode(original);
+            }
+        }
+    }
+}

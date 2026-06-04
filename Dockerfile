@@ -27,7 +27,7 @@ RUN mvn dependency:go-offline -q
 
 COPY src ./src
 
-RUN mvn clean package -DskipTests
+RUN mvn clean package
 RUN cp target/gamer-bot-1.0-SNAPSHOT-jar-with-dependencies.jar app.jar
 
 RUN chown -R botuser:botuser /app
