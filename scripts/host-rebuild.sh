@@ -34,6 +34,13 @@ if [ ! -f "$GOOD_JAR" ]; then
 fi
 
 while true; do
+  if [ -f "$REPO/.env" ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . "$REPO/.env"
+    set +a
+  fi
+
   echo "=== Starting bot ==="
   java $JAVA_RUN_OPTS -jar "$GOOD_JAR"
   EXIT_CODE=$?

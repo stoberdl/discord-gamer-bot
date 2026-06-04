@@ -1174,7 +1174,7 @@ public final class MessageListener extends ListenerAdapter {
       + "|explain|help|add|remove|change|update|delete|make|show|find|move|rename|list|check|run|send)\\b"
   );
 
-  private boolean shouldAutoUpgradeToOpus(final String message) {
+  private static boolean shouldAutoUpgradeToOpus(final String message) {
     if (message == null || message.isEmpty()) return false;
     // Any question upgrades
     if (message.contains("?")) return true;
@@ -1293,15 +1293,27 @@ public final class MessageListener extends ListenerAdapter {
         conversationContext = (conversationContext == null || conversationContext.isEmpty())
             ? queueNote : conversationContext + "\n\n" + queueNote;
 
+        final String model = AiConfig.canUseOpus(userId) && shouldAutoUpgradeToOpus(mentionText)
+            ? "opus" : "sonnet";
+        if ("opus".equals(model)) {
+          logger.info("[text kept private]", userId);
+          final String opusNote = "[text kept private]" + userName + " • Opus";
+          conversationContext = conversationContext.isEmpty()
+              ? opusNote : conversationContext + "\n\n" + opusNote;
+        }
+
         final String response = ClaudeCliRunner.runWithTracking(
-            mentionText, "sonnet", allowedTools, conversationContext, userId);
+            mentionText, model, allowedTools, conversationContext, userId);
 
         final var result = DiscordCommandExecutor.parseAndExecute(
             response, jda, channel.getId(), member, originalMessage.getId());
 
         if (result.hasText()) {
           ConversationLogger.logResponse(result.text());
-          final String textToSend = result.text();
+          String textToSend = result.text();
+          if ("opus".equals(model) && !textToSend.contains("• Opus")) {
+            textToSend = textToSend + "\n-# " + userName + " • Opus";
+          }
           // Send as reply to the original missed message
           if (textToSend.length() <= MAX_DISCORD_LENGTH) {
             channel.sendMessage(textToSend)
