@@ -34,6 +34,10 @@ if [ ! -f "$GOOD_JAR" ]; then
 fi
 
 while true; do
+  # Reload .env on every (re)start so an in-bot `ree` rebuild picks up env
+  # changes (e.g. AI_OPUS_GUILD). systemd's EnvironmentFile only reads .env
+  # when the service first starts, not on these inner JVM restarts, so without
+  # this an edited .env silently needs a full `systemctl restart gamer-bot`.
   if [ -f "$REPO/.env" ]; then
     set -a
     # shellcheck disable=SC1091

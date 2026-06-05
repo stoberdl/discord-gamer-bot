@@ -9,7 +9,7 @@ services:
       - .env
     environment:
       - TZ=America/Chicago
-      - AI_USERS_OPUS=${AI_USERS_OPUS}
+      - AI_OPUS_GUILD=${AI_OPUS_GUILD}
       - AI_TOOLS_NONE=${AI_TOOLS_NONE}
       - AI_TOOLS_READ=${AI_TOOLS_READ}
       - AI_TOOLS_FULL=${AI_TOOLS_FULL}

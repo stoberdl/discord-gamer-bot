@@ -9,7 +9,7 @@ import org.slf4j.LoggerFactory;
 public final class AiConfig {
   private static final Logger logger = LoggerFactory.getLogger(AiConfig.class);
 
-  private static final Set<String> OPUS_USERS = parseIds("AI_USERS_OPUS");
+  private static final String OPUS_GUILD = parseGuild("AI_OPUS_GUILD");
   private static final Set<String> TOOLS_NONE_USERS = parseIds("AI_TOOLS_NONE");
   private static final Set<String> TOOLS_READ_USERS = parseIds("AI_TOOLS_READ");
   private static final Set<String> TOOLS_FULL_USERS = parseIds("AI_TOOLS_FULL");
@@ -21,8 +21,19 @@ public final class AiConfig {
     return true;
   }
 
+  /**
+   * Returns true if the given guild is configured for opus model access.
+   * All users in an opus guild get opus - no per-user list needed.
+   */
+  public static boolean isOpusGuild(final String guildId) {
+    return OPUS_GUILD != null && OPUS_GUILD.equals(guildId);
+  }
+
+  /** @deprecated Use {@link #isOpusGuild(String)} instead. Kept for backward compat. */
+  @Deprecated
   public static boolean canUseOpus(final String userId) {
-    return OPUS_USERS.contains(userId);
+    // Legacy fallback - always false now since we moved to guild-based
+    return false;
   }
 
   public static boolean isFullToolsUser(final String userId) {
@@ -47,6 +58,17 @@ public final class AiConfig {
       return "WebSearch,WebFetch,Read,Glob,Grep";
     }
     return "WebSearch,WebFetch,Read,Glob,Grep";
+  }
+
+  private static String parseGuild(final String envVarName) {
+    final String value = System.getenv(envVarName);
+    if (value == null || value.trim().isEmpty()) {
+      logger.info("{}: not configured (no opus guild)", envVarName);
+      return null;
+    }
+    final String trimmed = value.trim();
+    logger.info("{}: opus guild set to {}", envVarName, trimmed);
+    return trimmed;
   }
 
   private static Set<String> parseIds(final String envVarName) {

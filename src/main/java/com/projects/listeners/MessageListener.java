@@ -293,7 +293,10 @@ public final class MessageListener extends ListenerAdapter {
   private void handleRebuild(final MessageReceivedEvent event, final String messageContent) {
     final String userId = event.getAuthor().getId();
 
-    if (!AiConfig.canUseOpus(userId)) {
+    // Only users in opus guild or with full tools can rebuild
+    final boolean canRebuild = (event.isFromGuild() && AiConfig.isOpusGuild(event.getGuild().getId()))
+        || AiConfig.isFullToolsUser(userId);
+    if (!canRebuild) {
       event.getChannel().sendMessage("nope").queue();
       return;
     }
@@ -714,7 +717,10 @@ public final class MessageListener extends ListenerAdapter {
       workingText = workingText.substring(5).trim();
     }
 
-    String model = "sonnet";
+    final boolean opusGuild = event.isFromGuild() && AiConfig.isOpusGuild(event.getGuild().getId());
+    final String defaultModel = opusGuild ? "opus" : "sonnet";
+
+    String model = defaultModel;
     String message = workingText;
     if (workingText.startsWith("o ") || workingText.equals("o")) {
       model = "opus";
@@ -725,11 +731,6 @@ public final class MessageListener extends ListenerAdapter {
     } else if (workingText.startsWith("t ") || workingText.equals("t")) {
       model = "sonnet-think";
       message = workingText.substring(1).trim();
-    }
-
-    if ("sonnet".equals(model) && AiConfig.canUseOpus(userId) && shouldAutoUpgradeToOpus(message)) {
-      model = "opus";
-      logger.info("[text kept private]", userId);
     }
 
     // Require either text or an image
@@ -1167,12 +1168,19 @@ public final class MessageListener extends ListenerAdapter {
     }
   }
 
-  
+  /**
+   * Auto-opus detection: returns true if the message is substantive.
+   * Permissive - any question mark, any broad task/coding keyword, or any
+   * message of 4+ words upgrades. Only short casual reactions ("lol", "nice",
+   * "^") with no question and no task words stay on sonnet.
+   */
   private static final Pattern AUTO_OPUS_TASK_PATTERN = Pattern.compile(
       "(?i)\\b(code|fix|bug|implement|build|write|create|refactor|deploy|debug|compile|test|migrate"
       + "|optimize|review|audit|set up|setup|configure|install|upgrade|patch"
       + "|explain|help|add|remove|change|update|delete|make|show|find|move|rename|list|check|run|send)\\b"
   );
+
+  private static final int AUTO_OPUS_MIN_WORDS = 4;
 
   private static boolean shouldAutoUpgradeToOpus(final String message) {
     if (message == null || message.isEmpty()) return false;
@@ -1180,6 +1188,8 @@ public final class MessageListener extends ListenerAdapter {
     if (message.contains("?")) return true;
     // Broad task/coding keywords
     if (AUTO_OPUS_TASK_PATTERN.matcher(message).find()) return true;
+    // Anything substantive upgrades; only short reactions stay on sonnet
+    if (message.trim().split("\\s+").length >= AUTO_OPUS_MIN_WORDS) return true;
     return false;
   }
 
@@ -1293,10 +1303,11 @@ public final class MessageListener extends ListenerAdapter {
         conversationContext = (conversationContext == null || conversationContext.isEmpty())
             ? queueNote : conversationContext + "\n\n" + queueNote;
 
-        final String model = AiConfig.canUseOpus(userId) && shouldAutoUpgradeToOpus(mentionText)
-            ? "opus" : "sonnet";
+        // Opus guild = default opus. Otherwise sonnet.
+        final boolean opusGuild = AiConfig.isOpusGuild(channel.getGuild().getId());
+        final String model = opusGuild ? "opus" : "sonnet";
         if ("opus".equals(model)) {
-          logger.info("[text kept private]", userId);
+          logger.info("[text kept private]", userId, channel.getGuild().getId());
           final String opusNote = "[text kept private]" + userName + " • Opus";
           conversationContext = conversationContext.isEmpty()
               ? opusNote : conversationContext + "\n\n" + opusNote;
