@@ -34,16 +34,6 @@ public final class DailyMessageScheduler {
 
   private static final String[] CONTENT_TYPES = {"food", "quote", "food", "daily roast", "anime review", "quote", "food", "game trivia"};
 
-  private static final String[] FOOD_SPOTLIGHTS = {
-    "Taco Bell Crunchwrap Supreme",
-    "[text kept private]",
-    "Domino's ExtravaganZZa pizza",
-    "[text kept private]",
-    "[text kept private]",
-    "[text kept private]",
-    "[text kept private]",
-    "[text kept private]"
-  };
 
   private static final String[] ANIME_TITLES = {
     "The Tatami Galaxy (2010)",
@@ -372,9 +362,16 @@ public final class DailyMessageScheduler {
         + "improvise within it.";
     return switch (contentType) {
       case "food" -> {
-        final String food = FOOD_SPOTLIGHTS[LocalDate.now(EST).getDayOfYear() % FOOD_SPOTLIGHTS.length];
+        final int daySeed = LocalDate.now(EST).getDayOfYear();
         yield "[text kept private]"
-            + "[text kept private]" + food + "**. "
+            + "Today is day " + daySeed + "[text kept private]"
+            + "[text kept private]"
+            + "[text kept private]"
+            + "[text kept private]"
+            + "[text kept private]"
+            + "[text kept private]"
+            + "[text kept private]"
+            + "[text kept private]"
             + "[text kept private]"
             + "[text kept private]"
             + "[text kept private]"

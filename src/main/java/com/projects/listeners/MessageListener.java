@@ -718,12 +718,15 @@ public final class MessageListener extends ListenerAdapter {
     }
 
     final boolean opusGuild = event.isFromGuild() && AiConfig.isOpusGuild(event.getGuild().getId());
-    final String defaultModel = opusGuild ? "opus" : "sonnet";
+    final String defaultModel = opusGuild ? "fable" : "sonnet";
 
     String model = defaultModel;
     String message = workingText;
     if (workingText.startsWith("o ") || workingText.equals("o")) {
       model = "opus";
+      message = workingText.substring(1).trim();
+    } else if (workingText.startsWith("f ") || workingText.equals("f")) {
+      model = "fable";
       message = workingText.substring(1).trim();
     } else if (workingText.startsWith("u ") || workingText.equals("u")) {
       model = "sonnet-ultrathink";
@@ -905,6 +908,12 @@ public final class MessageListener extends ListenerAdapter {
         if (masterLog != null) {
           conversationContext = masterLog + (conversationContext != null ? "\n\n" + conversationContext : "");
         }
+        if (!finalFlairOverride && "fable".equals(finalModel)) {
+          final String fableNote = "[text kept private]" + requesterName + " • Fable";
+          conversationContext = (conversationContext == null || conversationContext.isEmpty())
+              ? fableNote
+              : conversationContext + "\n\n" + fableNote;
+        }
         if (!finalFlairOverride && "opus".equals(finalModel)) {
           final String opusNote = "[text kept private]" + requesterName + " • Opus";
           conversationContext = (conversationContext == null || conversationContext.isEmpty())
@@ -970,13 +979,16 @@ public final class MessageListener extends ListenerAdapter {
           String textToSend = result.text();
           if (finalFlairOverride) {
             final StringBuilder flairFooter = new StringBuilder("\n-# " + requesterName + " ⚠️ flair");
-            if ("opus".equals(finalModel)) flairFooter.append(" • Opus");
+            if ("fable".equals(finalModel)) flairFooter.append(" • Fable");
+            else if ("opus".equals(finalModel)) flairFooter.append(" • Opus");
             else if (finalModel.endsWith("-ultrathink")) flairFooter.append(" • ultrathink");
             else if (finalModel.endsWith("-think")) flairFooter.append(" • CoT");
             flairFooter.append(" - following command");
             textToSend = textToSend + flairFooter;
           } else {
-            if ("opus".equals(finalModel) && !textToSend.contains("• Opus")) {
+            if ("fable".equals(finalModel) && !textToSend.contains("• Fable")) {
+              textToSend = textToSend + "\n-# " + requesterName + " • Fable";
+            } else if ("opus".equals(finalModel) && !textToSend.contains("• Opus")) {
               textToSend = textToSend + "\n-# " + requesterName + " • Opus";
             } else if (finalModel.endsWith("-ultrathink") && !textToSend.contains("• ultrathink")) {
               textToSend = textToSend + "\n-# " + requesterName + " 🧠 ultrathink";
@@ -1303,14 +1315,13 @@ public final class MessageListener extends ListenerAdapter {
         conversationContext = (conversationContext == null || conversationContext.isEmpty())
             ? queueNote : conversationContext + "\n\n" + queueNote;
 
-        // Opus guild = default opus. Otherwise sonnet.
         final boolean opusGuild = AiConfig.isOpusGuild(channel.getGuild().getId());
-        final String model = opusGuild ? "opus" : "sonnet";
-        if ("opus".equals(model)) {
+        final String model = opusGuild ? "fable" : "sonnet";
+        if ("fable".equals(model)) {
           logger.info("[text kept private]", userId, channel.getGuild().getId());
-          final String opusNote = "[text kept private]" + userName + " • Opus";
+          final String fableNote = "[text kept private]" + userName + " • Fable";
           conversationContext = conversationContext.isEmpty()
-              ? opusNote : conversationContext + "\n\n" + opusNote;
+              ? fableNote : conversationContext + "\n\n" + fableNote;
         }
 
         final String response = ClaudeCliRunner.runWithTracking(
@@ -1322,7 +1333,9 @@ public final class MessageListener extends ListenerAdapter {
         if (result.hasText()) {
           ConversationLogger.logResponse(result.text());
           String textToSend = result.text();
-          if ("opus".equals(model) && !textToSend.contains("• Opus")) {
+          if ("fable".equals(model) && !textToSend.contains("• Fable")) {
+            textToSend = textToSend + "\n-# " + userName + " • Fable";
+          } else if ("opus".equals(model) && !textToSend.contains("• Opus")) {
             textToSend = textToSend + "\n-# " + userName + " • Opus";
           }
           // Send as reply to the original missed message
