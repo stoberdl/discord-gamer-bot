@@ -19,6 +19,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
@@ -47,6 +48,8 @@ public class CommandListener extends ListenerAdapter {
   public void onSlashCommandInteraction(@NotNull SlashCommandInteractionEvent event) {
     switch (event.getName()) {
       case "ready" -> handleReadyCommand(event);
+      case "rdungeon" -> handlePresetReadyCheck(event, DUNGEON_ROSTER);
+      case "rraid" -> handlePresetReadyCheck(event, RAID_ROSTER);
       case "usage" -> handleUsage(event);
       case "rg" -> handleRandomGame(event);
       case "mixmixswirl" -> handleMixMixSwirl(event);
@@ -214,6 +217,50 @@ public class CommandListener extends ListenerAdapter {
 
     final String targetsInput = targetsOption.getAsString();
     handleMixedTargetsReadyCheck(event, targetsInput, initiator, channel, guildId);
+  }
+
+  private static final List<String> RAID_ROSTER = List.of(
+      "100000000000000001",      "100000000000000021",      "100000000000000023",      "100000000000000022",      "100000000000000043",      "100000000000000018");
+  private static final List<String> DUNGEON_ROSTER = List.of(
+      "100000000000000001",      "100000000000000023",      "100000000000000018");
+  private void handlePresetReadyCheck(
+      final SlashCommandInteractionEvent event, final List<String> roster) {
+    if (event.getGuild() == null) {
+      event.reply("❌ This command only works in a server.").setEphemeral(true).queue();
+      return;
+    }
+    final Guild guild = event.getGuild();
+    final String guildId = guild.getId();
+    final Member initiator = event.getMember();
+    final TextChannel channel = event.getChannel().asTextChannel();
+
+    // Resolve roster IDs to members from the guild cache; skip any not present.
+    final ParsedTargets parsed = new ParsedTargets();
+    for (final String id : roster) {
+      final Member member = guild.getMemberById(id);
+      if (member != null) {
+        parsed.addMember(member);
+      }
+    }
+
+    if (parsed.getAllMembers().isEmpty()) {
+      event.reply("❌ None of the roster members are in this server.").setEphemeral(true).queue();
+      return;
+    }
+
+    final List<Member> targetMembers = getFilteredTargetMembers(parsed, initiator);
+    if (targetMembers.isEmpty()) {
+      sendSelfOnlyReply(event);
+      return;
+    }
+
+    final String existingCheckId = findExistingReadyCheck(guildId, targetMembers, initiator);
+    if (existingCheckId != null) {
+      handleExistingCheck(event, existingCheckId);
+      return;
+    }
+
+    createNewReadyCheck(event, targetMembers, initiator, guildId, channel, parsed);
   }
 
   private void handleMixedTargetsReadyCheck(

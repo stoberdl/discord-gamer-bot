@@ -177,6 +177,16 @@ public final class MessageListener extends ListenerAdapter {
     }
 
 
+    if (event.getChannel() instanceof net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel) {
+      final com.projects.coding.CodingSession cs =
+          com.projects.coding.CodingSessionManager.get(event.getChannel().getId());
+      if (cs != null && cs.requesterId.equals(event.getAuthor().getId())
+          && cs.status == com.projects.coding.CodingSession.Status.AWAITING_ANSWER) {
+        com.projects.coding.CodingFlow.continueFromMessage(cs, messageContent, event.getJDA());
+        return;
+      }
+    }
+
     if (messageContent.startsWith("!steg")) {
       handleSteg(event, messageContent);
       return;
@@ -676,6 +686,21 @@ public final class MessageListener extends ListenerAdapter {
     }
 
     if (handleAvatarOverrideCommand(event, mentionText, imageAttachment)) {
+      return;
+    }
+
+    final String requesterId = event.getAuthor().getId();
+    if (!fullMessage.isEmpty() && AiConfig.isFullToolsUser(requesterId)) {
+      final Message.Attachment imgFinal = imageAttachment;
+      final String mentionTextFinal = mentionText;
+      final String fullMessageFinal = fullMessage;
+      Thread.startVirtualThread(() -> {
+        if (com.projects.coding.CodingClassifier.isCodingRequest(mentionTextFinal)) {
+          com.projects.coding.CodingFlow.start(event, mentionTextFinal, requesterId);
+        } else {
+          handleAiChat(event, fullMessageFinal, imgFinal, referencedMessage);
+        }
+      });
       return;
     }
 

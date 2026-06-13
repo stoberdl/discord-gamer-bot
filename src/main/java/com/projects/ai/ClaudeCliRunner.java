@@ -32,6 +32,178 @@ public final class ClaudeCliRunner {
 
   private ClaudeCliRunner() {}
 
+  // ── In-depth coding flow ─────────────────────────────────────────────
+  // A multi-turn coding agent driven from Discord. Uses claude's own session
+  // persistence (--resume) so the plan, steps, and files read are remembered
+  // across Discord messages — we only persist the session_id.
+
+  private static final String CODING_SYSTEM_PROMPT =
+      "You are the coding subsystem for the Gamer-Bot Discord bot, operating directly on its"
+      + " Java 21 / Maven repository (working directory is the repo root). You have full tools"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "Make the requested code change directly in the working tree. You MAY run"
+      + " `mvn -q clean compile` to sanity-check, but DO NOT run the bot, and DO NOT git commit,"
+      + " push, or trigger a rebuild — a separate pipeline handles building, committing to dev/bot,"
+      + " and restarting once you finish.\n\n"
+      + "[text kept private]"
+      + "[text kept private]"
+      + " concise question with 2-4 lettered options.\n\n"
+      + "OUTPUT CONTRACT — every single reply MUST end with exactly one line of the form"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]";
+
+  private static final String CODING_TOOLS =
+      "[text kept private]";
+
+  /** Result of one coding turn: the (possibly new) claude session id and the raw model output. */
+  public record CodingTurn(String sessionId, String resultText) {}
+
+  /**
+   * Runs one turn of the coding agent. If {@code resumeSessionId} is non-null the existing
+   * claude session is resumed (full memory of the plan/steps). Returns the new session id
+   * (captured from the JSON envelope) and the model's text output, or null on failure.
+   */
+  public static CodingTurn runCodingTurn(final String message, final String resumeSessionId,
+      final String userId) {
+    try {
+      if (!GLOBAL_CLI_LOCK.tryAcquire(60, TimeUnit.SECONDS)) {
+        logger.warn("[CODING] CLI busy, could not start coding turn");
+        return null;
+      }
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return null;
+    }
+    try {
+      final List<String> cmd = new ArrayList<>();
+      cmd.add("claude");
+      cmd.add("--print");
+      cmd.add("--output-format");
+      cmd.add("json");
+      cmd.add("--dangerously-skip-permissions");
+      cmd.add("--model");
+      cmd.add("claude-opus-4-6");
+      if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
+        cmd.add("--resume");
+        cmd.add(resumeSessionId);
+      }
+      cmd.add("--system-prompt");
+      cmd.add(CODING_SYSTEM_PROMPT);
+      final String claudeMd = loadClaudeMd();
+      if (!claudeMd.isEmpty()) {
+        cmd.add("--append-system-prompt");
+        cmd.add(claudeMd);
+      }
+      cmd.add("--allowedTools");
+      cmd.add(CODING_TOOLS);
+      cmd.add(message);
+
+      logger.info("[CODING] Running coding turn (resume={})", resumeSessionId != null);
+      final String raw = runProcessCapture(cmd, TIMEOUT_SECONDS);
+      if (raw == null || raw.isEmpty()) {
+        return null;
+      }
+      final int jsonStart = raw.indexOf('{');
+      if (jsonStart < 0) {
+        logger.warn("[CODING] No JSON in CLI output: {}", raw.length() > 300 ? raw.substring(0, 300) : raw);
+        return null;
+      }
+      final com.google.gson.JsonObject env =
+          com.google.gson.JsonParser.parseString(raw.substring(jsonStart)).getAsJsonObject();
+      final String sessionId = env.has("session_id") && !env.get("session_id").isJsonNull()
+          ? env.get("session_id").getAsString() : resumeSessionId;
+      final String result = env.has("result") && !env.get("result").isJsonNull()
+          ? env.get("result").getAsString() : "";
+      if (userId != null) {
+        trackCodingUsage(env, userId);
+      }
+      return new CodingTurn(sessionId, result);
+    } catch (final Exception e) {
+      logger.error("[CODING] Coding turn failed", e);
+      return null;
+    } finally {
+      GLOBAL_CLI_LOCK.release();
+    }
+  }
+
+  private static void trackCodingUsage(final com.google.gson.JsonObject env, final String userId) {
+    try {
+      if (env.has("total_cost_usd") && !env.get("total_cost_usd").isJsonNull()) {
+        final double cost = env.get("total_cost_usd").getAsDouble();
+        long tokens = 0;
+        if (env.has("usage") && env.get("usage").isJsonObject()) {
+          final com.google.gson.JsonObject u = env.getAsJsonObject("usage");
+          if (u.has("input_tokens")) tokens += u.get("input_tokens").getAsLong();
+          if (u.has("output_tokens")) tokens += u.get("output_tokens").getAsLong();
+        }
+        UserTokenStore.addUsage(userId, tokens, cost);
+      }
+    } catch (final Exception ignored) {}
+  }
+
+  
+  public static boolean classifyCoding(final String message) {
+    final String prompt =
+        "[text kept private]"
+        + "[text kept private]"
+        + "[text kept private]"
+        + "[text kept private]"
+        + "[text kept private]" + message;
+    final List<String> cmd = new ArrayList<>();
+    cmd.add("claude");
+    cmd.add("--print");
+    cmd.add("--model");
+    cmd.add("claude-haiku-4-5-20251001");
+    cmd.add(prompt);
+    try {
+      final String out = runProcessCapture(cmd, 30);
+      if (out == null) {
+        return true;      }
+      return out.toUpperCase().contains("YES");
+    } catch (final Exception e) {
+      logger.debug("[CODING] classifier failed: {}", e.getMessage());
+      return true;
+    }
+  }
+
+  /** Runs a process, returns trimmed stdout, or null on timeout/failure. */
+  private static String runProcessCapture(final List<String> cmd, final int timeoutSeconds) {
+    try {
+      final ProcessBuilder pb = new ProcessBuilder(cmd);
+      pb.directory(new File(PROJECT_DIR));
+      pb.redirectInput(new File(getDevNull()));
+      final Process process = pb.start();
+      final StringBuilder stdout = new StringBuilder();
+      final Thread reader = Thread.startVirtualThread(() -> {
+        try (BufferedReader br = new BufferedReader(
+            new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+          String line;
+          while ((line = br.readLine()) != null) {
+            if (!stdout.isEmpty()) stdout.append("\n");
+            stdout.append(line);
+          }
+        } catch (final Exception ignored) {}
+      });
+      final boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+      if (!finished) {
+        process.destroyForcibly();
+        reader.join(3000);
+        logger.warn("[CODING] CLI timed out after {}s", timeoutSeconds);
+        return null;
+      }
+      reader.join(5000);
+      return stdout.toString().trim();
+    } catch (final Exception e) {
+      logger.error("[CODING] process capture failed", e);
+      return null;
+    }
+  }
+
   /**
    * Runs claude CLI and returns the response.
    *

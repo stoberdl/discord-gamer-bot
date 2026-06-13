@@ -1,0 +1,112 @@
+package com.projects.coding;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.util.ArrayList;
+import java.util.List;
+
+
+public final class CodingTurnResult {
+
+  
+  public final String status;
+  public final String prose;
+  public final String question;
+  public final List<CodingSession.Option> options;
+  public final String plan;
+  public final String summary;
+  public final List<String> files;
+
+  private CodingTurnResult(final String status, final String prose, final String question,
+      final List<CodingSession.Option> options, final String plan, final String summary,
+      final List<String> files) {
+    this.status = status;
+    this.prose = prose;
+    this.question = question;
+    this.options = options;
+    this.plan = plan;
+    this.summary = summary;
+    this.files = files;
+  }
+
+  public static CodingTurnResult parse(final String resultText) {
+    final String text = resultText == null ? "" : resultText;
+    final int marker = text.indexOf("%%CODE");
+    if (marker < 0) {
+      return new CodingTurnResult("info", text.trim(), null, List.of(), null, null, List.of());
+    }
+    final String prose = text.substring(0, marker).trim();
+    final String json = extractJson(text, marker);
+    if (json == null) {
+      return new CodingTurnResult("info", prose.isEmpty() ? text.trim() : prose,
+          null, List.of(), null, null, List.of());
+    }
+    try {
+      final JsonObject obj = JsonParser.parseString(json).getAsJsonObject();
+      final String status = getString(obj, "status", "info");
+      final String question = getString(obj, "question", null);
+      final String plan = getString(obj, "plan", null);
+      final String summary = getString(obj, "summary", null);
+
+      final List<CodingSession.Option> options = new ArrayList<>();
+      if (obj.has("options") && obj.get("options").isJsonArray()) {
+        final JsonArray arr = obj.getAsJsonArray("options");
+        for (int i = 0; i < arr.size(); i++) {
+          final JsonObject o = arr.get(i).getAsJsonObject();
+          final String key = getString(o, "key", String.valueOf((char) ('a' + i)));
+          final String label = getString(o, "label", "");
+          options.add(new CodingSession.Option(key, label));
+        }
+      }
+
+      final List<String> files = new ArrayList<>();
+      if (obj.has("files") && obj.get("files").isJsonArray()) {
+        for (var el : obj.getAsJsonArray("files")) {
+          if (!el.isJsonNull()) files.add(el.getAsString());
+        }
+      }
+      return new CodingTurnResult(status, prose, question, options, plan, summary, files);
+    } catch (final Exception e) {
+      return new CodingTurnResult("info", prose.isEmpty() ? text.trim() : prose,
+          null, List.of(), null, null, List.of());
+    }
+  }
+
+  
+  private static String extractJson(final String text, final int markerIndex) {
+    final int start = text.indexOf('{', markerIndex);
+    if (start < 0) return null;
+    int depth = 0;
+    boolean inString = false;
+    boolean escaped = false;
+    for (int i = start; i < text.length(); i++) {
+      final char c = text.charAt(i);
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (c == '\\') {
+          escaped = true;
+        } else if (c == '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (c == '"') {
+        inString = true;
+      } else if (c == '{') {
+        depth++;
+      } else if (c == '}') {
+        depth--;
+        if (depth == 0) {
+          return text.substring(start, i + 1);
+        }
+      }
+    }
+    return null;
+  }
+
+  private static String getString(final JsonObject obj, final String key, final String def) {
+    return obj.has(key) && !obj.get(key).isJsonNull() ? obj.get(key).getAsString() : def;
+  }
+}

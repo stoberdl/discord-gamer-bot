@@ -1,7 +1,11 @@
 package com.projects.listeners;
 
 import com.projects.ReadyCheckManager;
+import com.projects.coding.CodingFlow;
+import com.projects.coding.CodingSession;
+import com.projects.coding.CodingSessionManager;
 import java.util.Objects;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.dv8tion.jda.api.interactions.components.buttons.Button;
@@ -11,6 +15,7 @@ import org.slf4j.LoggerFactory;
 public final class ModalListener extends ListenerAdapter {
   private static final Logger logger = LoggerFactory.getLogger(ModalListener.class);
   private static final String READY_AT_PREFIX = "ready_at_";
+  private static final String CODING_PREFIX = "code:";
 
   @Override
   public void onModalInteraction(final ModalInteractionEvent event) {
@@ -18,7 +23,36 @@ public final class ModalListener extends ListenerAdapter {
 
     if (modalId.startsWith(READY_AT_PREFIX)) {
       handleReadyAtModal(event, modalId);
+    } else if (modalId.startsWith(CODING_PREFIX)) {
+      handleCodingModal(event, modalId);
     }
+  }
+
+  
+  private void handleCodingModal(final ModalInteractionEvent event, final String modalId) {
+    final String threadId = modalId.substring(CODING_PREFIX.length());
+    final CodingSession session = CodingSessionManager.get(threadId);
+    if (session == null) {
+      event.reply("this coding session expired.").setEphemeral(true).queue();
+      return;
+    }
+    final String answer = event.getValue("answer") != null
+        ? event.getValue("answer").getAsString().trim() : "";
+    if (answer.isEmpty()) {
+      event.reply("empty answer - try again.").setEphemeral(true).queue();
+      return;
+    }
+
+    final MessageEmbed locked =
+        CodingFlow.buildQuestionEmbed(session, "✏️ " + CodingFlow.truncate(answer, 200));
+    if (event.getMessage() != null) {
+      event.editMessageEmbeds(locked).setComponents().queue();
+    } else {
+      event.deferEdit().queue();
+      CodingFlow.lockQuestionMessage(session, event.getJDA(), "✏️ " + answer);
+    }
+    CodingFlow.continueWithAnswer(session,
+        "The user typed a custom answer: \"" + answer + "\". Proceed.", event.getJDA());
   }
 
   private void handleReadyAtModal(final ModalInteractionEvent event, final String modalId) {
