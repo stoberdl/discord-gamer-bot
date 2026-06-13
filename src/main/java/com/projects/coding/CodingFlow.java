@@ -20,6 +20,8 @@ public final class CodingFlow {
 
   private static final Logger logger = LoggerFactory.getLogger(CodingFlow.class);
   private static final int MAX_OPTIONS = 4;
+  
+  private static final String CMD_CHANNEL_ID = "444649911091200038";
 
   private CodingFlow() {}
 
@@ -138,17 +140,16 @@ public final class CodingFlow {
     final String requester = session.requesterId;
     final String reportSummary = r.summary != null ? r.summary : "code change";
     thread.sendMessageEmbeds(eb.build()).queue(
-        msg -> requestRebuild(session.threadId, requester, reportSummary),
+        msg -> requestRebuild(requester, reportSummary),
         err -> {
           logger.warn("[CODING] completion post failed, rebuilding anyway: {}", err.getMessage());
-          requestRebuild(session.parentChannelId, requester, reportSummary);
+          requestRebuild(requester, reportSummary);
         });
   }
 
-  private static void requestRebuild(final String channelId, final String requester,
-      final String summary) {
-    RebuildSummaryReporter.recordRebuildRequest(channelId, requester, "coding: " + summary);
-    logger.info("[CODING] task complete, requesting rebuild (exit 42)");
+  private static void requestRebuild(final String requester, final String summary) {
+    RebuildSummaryReporter.recordRebuildRequest(CMD_CHANNEL_ID, requester, "coding: " + summary);
+    logger.info("[CODING] task complete, requesting rebuild (exit 42), summary -> #cmd");
     System.exit(42);
   }
 
