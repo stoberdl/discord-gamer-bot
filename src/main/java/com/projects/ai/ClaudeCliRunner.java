@@ -92,6 +92,12 @@ public final class ClaudeCliRunner {
         cmd.add("--resume");
         cmd.add(resumeSessionId);
       }
+      // IMPORTANT: --allowedTools is variadic (<tools...>) so it greedily consumes the args that
+      // follow it. It must NOT be the flag right before the positional prompt, or it swallows the
+      // prompt and claude errors "Input must be provided...". Keep a single-value flag
+      // (--system-prompt / --append-system-prompt) between --allowedTools and the message.
+      cmd.add("--allowedTools");
+      cmd.add(CODING_TOOLS);
       cmd.add("--system-prompt");
       cmd.add(CODING_SYSTEM_PROMPT);
       final String claudeMd = loadClaudeMd();
@@ -99,13 +105,12 @@ public final class ClaudeCliRunner {
         cmd.add("--append-system-prompt");
         cmd.add(claudeMd);
       }
-      cmd.add("--allowedTools");
-      cmd.add(CODING_TOOLS);
       cmd.add(message);
 
       logger.info("[CODING] Running coding turn (resume={})", resumeSessionId != null);
       final String raw = runProcessCapture(cmd, TIMEOUT_SECONDS);
       if (raw == null || raw.isEmpty()) {
+        logger.warn("[CODING] empty CLI output — returning null (see stderr above)");
         return null;
       }
       final int jsonStart = raw.indexOf('{');
@@ -179,6 +184,7 @@ public final class ClaudeCliRunner {
       pb.redirectInput(new File(getDevNull()));
       final Process process = pb.start();
       final StringBuilder stdout = new StringBuilder();
+      final StringBuilder stderr = new StringBuilder();
       final Thread reader = Thread.startVirtualThread(() -> {
         try (BufferedReader br = new BufferedReader(
             new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
@@ -189,15 +195,31 @@ public final class ClaudeCliRunner {
           }
         } catch (final Exception ignored) {}
       });
+      final Thread errReader = Thread.startVirtualThread(() -> {
+        try (BufferedReader br = new BufferedReader(
+            new InputStreamReader(process.getErrorStream(), StandardCharsets.UTF_8))) {
+          String line;
+          while ((line = br.readLine()) != null) {
+            if (!stderr.isEmpty()) stderr.append("\n");
+            stderr.append(line);
+          }
+        } catch (final Exception ignored) {}
+      });
       final boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
       if (!finished) {
         process.destroyForcibly();
         reader.join(3000);
+        errReader.join(3000);
         logger.warn("[CODING] CLI timed out after {}s", timeoutSeconds);
         return null;
       }
       reader.join(5000);
-      return stdout.toString().trim();
+      errReader.join(5000);
+      final String out = stdout.toString().trim();
+      if (out.isEmpty() && stderr.length() > 0) {
+        logger.warn("[CODING] CLI produced no stdout. stderr: {}", stderr.toString().trim());
+      }
+      return out;
     } catch (final Exception e) {
       logger.error("[CODING] process capture failed", e);
       return null;
