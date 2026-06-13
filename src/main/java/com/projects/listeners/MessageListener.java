@@ -718,7 +718,7 @@ public final class MessageListener extends ListenerAdapter {
     }
 
     final boolean opusGuild = event.isFromGuild() && AiConfig.isOpusGuild(event.getGuild().getId());
-    final String defaultModel = opusGuild ? "fable" : "sonnet";
+    final String defaultModel = opusGuild ? "opus" : "sonnet";
 
     String model = defaultModel;
     String message = workingText;
@@ -1315,8 +1315,9 @@ public final class MessageListener extends ListenerAdapter {
         conversationContext = (conversationContext == null || conversationContext.isEmpty())
             ? queueNote : conversationContext + "\n\n" + queueNote;
 
+        // Opus guild = default opus. Otherwise sonnet.
         final boolean opusGuild = AiConfig.isOpusGuild(channel.getGuild().getId());
-        final String model = opusGuild ? "fable" : "sonnet";
+        final String model = opusGuild ? "opus" : "sonnet";
         if ("fable".equals(model)) {
           logger.info("[text kept private]", userId, channel.getGuild().getId());
           final String fableNote = "[text kept private]" + userName + " • Fable";
