@@ -71,16 +71,27 @@ public final class CodingFlow {
       final String message, final String userId, final JDA jda) {
     session.status = CodingSession.Status.ACTIVE;
     thread.sendTyping().queue();
-    final ClaudeCliRunner.CodingTurn turn =
-        ClaudeCliRunner.runCodingTurn(message, session.sessionId, userId);
-    if (turn == null) {
-      thread.sendMessage("⚠️ The coding engine was busy or errored. Reply here to retry.").queue();
-      session.status = CodingSession.Status.AWAITING_ANSWER;
-      return;
+    final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
+    Thread.startVirtualThread(() -> {
+      while (!typingStop.get()) {
+        thread.sendTyping().queue();
+        try { Thread.sleep(8000); } catch (InterruptedException e) { break; }
+      }
+    });
+    try {
+      final ClaudeCliRunner.CodingTurn turn =
+          ClaudeCliRunner.runCodingTurn(message, session.sessionId, userId);
+      if (turn == null) {
+        thread.sendMessage("⚠️ The coding engine was busy or errored. Reply here to retry.").queue();
+        session.status = CodingSession.Status.AWAITING_ANSWER;
+        return;
+      }
+      session.sessionId = turn.sessionId();
+      final CodingTurnResult r = CodingTurnResult.parse(turn.resultText());
+      render(thread, session, r);
+    } finally {
+      typingStop.set(true);
     }
-    session.sessionId = turn.sessionId();
-    final CodingTurnResult r = CodingTurnResult.parse(turn.resultText());
-    render(thread, session, r);
   }
 
   private static void render(final MessageChannel thread, final CodingSession session,

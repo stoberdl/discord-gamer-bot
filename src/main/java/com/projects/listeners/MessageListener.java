@@ -325,6 +325,13 @@ public final class MessageListener extends ListenerAdapter {
     event.getChannel().sendTyping().queue();
 
     Thread.startVirtualThread(() -> {
+      final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
+      Thread.startVirtualThread(() -> {
+        while (!typingStop.get()) {
+          event.getChannel().sendTyping().queue();
+          try { Thread.sleep(8000); } catch (InterruptedException e) { break; }
+        }
+      });
       try {
         final String tools = AiConfig.getAllowedToolsFlag(userId);
         final String response = ClaudeCliRunner.run(instruction, "opus", tools, null, userId);
@@ -338,6 +345,8 @@ public final class MessageListener extends ListenerAdapter {
       } catch (final Exception e) {
         logger.error("Rebuild instruction failed", e);
         event.getChannel().sendMessage("Failed: " + e.getMessage()).queue();
+      } finally {
+        typingStop.set(true);
       }
     });
   }
@@ -410,6 +419,13 @@ public final class MessageListener extends ListenerAdapter {
     com.projects.ai.ChannelRenameQueue.getInstance().clearBatch();
 
     Thread.startVirtualThread(() -> {
+      final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
+      Thread.startVirtualThread(() -> {
+        while (!typingStop.get()) {
+          event.getChannel().sendTyping().queue();
+          try { Thread.sleep(8000); } catch (InterruptedException e) { break; }
+        }
+      });
       try {
         final StringBuilder channelDesc = new StringBuilder();
         for (final var ch : targetText) {
@@ -449,6 +465,8 @@ public final class MessageListener extends ListenerAdapter {
       } catch (final Exception e) {
         logger.error("rename-channels failed", e);
         event.getChannel().sendMessage("rahtid - something broke: " + e.getMessage()).queue();
+      } finally {
+        typingStop.set(true);
       }
     });
   }
@@ -625,25 +643,36 @@ public final class MessageListener extends ListenerAdapter {
       final String fullContext = masterLog != null ? masterLog + "\n\n" + context : null;
 
       logger.info("[LURKER] AI invoked in #{}", event.getChannel().getName());
-      final String response = ClaudeCliRunner.runLurker(prompt, fullContext);
-      if (response == null || response.isEmpty() || response.startsWith("Yuh already")) {
-        logger.info("[text kept private]", event.getChannel().getName());
-        return;
-      }
-      logger.info("[LURKER] AI responded in #{} - \"{}\"", event.getChannel().getName(), response.length() > 80 ? response.substring(0, 80) + "..." : response);
-
-      ConversationLogger.logResponse("[lurker] " + response);
-
-      final var result = DiscordCommandExecutor.parseAndExecute(
-          response, event.getJDA(), event.getChannel().getId());
-
-      if (result.hasGifs()) {
-        for (final String gifUrl : result.gifUrls()) {
-          event.getChannel().sendMessage(gifUrl).queue();
+      final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
+      Thread.startVirtualThread(() -> {
+        while (!typingStop.get()) {
+          event.getChannel().sendTyping().queue();
+          try { Thread.sleep(8000); } catch (InterruptedException e) { break; }
         }
-      }
-      if (result.hasText() && !result.text().isBlank()) {
-        event.getChannel().sendMessage(result.text()).queue();
+      });
+      try {
+        final String response = ClaudeCliRunner.runLurker(prompt, fullContext);
+        if (response == null || response.isEmpty() || response.startsWith("Yuh already")) {
+          logger.info("[text kept private]", event.getChannel().getName());
+          return;
+        }
+        logger.info("[LURKER] AI responded in #{} - \"{}\"", event.getChannel().getName(), response.length() > 80 ? response.substring(0, 80) + "..." : response);
+
+        ConversationLogger.logResponse("[lurker] " + response);
+
+        final var result = DiscordCommandExecutor.parseAndExecute(
+            response, event.getJDA(), event.getChannel().getId());
+
+        if (result.hasGifs()) {
+          for (final String gifUrl : result.gifUrls()) {
+            event.getChannel().sendMessage(gifUrl).queue();
+          }
+        }
+        if (result.hasText() && !result.text().isBlank()) {
+          event.getChannel().sendMessage(result.text()).queue();
+        }
+      } finally {
+        typingStop.set(true);
       }
 
       if (tempImage != null && tempImage.exists()) {
