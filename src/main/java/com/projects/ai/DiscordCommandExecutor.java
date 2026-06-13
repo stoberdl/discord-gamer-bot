@@ -1,5 +1,6 @@
 package com.projects.ai;
 
+import com.projects.ReadyCheckScheduler;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -1221,6 +1222,7 @@ public final class DiscordCommandExecutor {
     final String name = cmd.get("name").getAsString();
     try {
       final OffsetDateTime startTime = OffsetDateTime.parse(cmd.get("start_time").getAsString());
+      ScheduledEvent createdEvent;
 
       if (cmd.has("channel_id")) {
         final VoiceChannel vc = guild.getVoiceChannelById(cmd.get("channel_id").getAsString());
@@ -1228,18 +1230,20 @@ public final class DiscordCommandExecutor {
         var action = guild.createScheduledEvent(name, vc, startTime);
         if (cmd.has("description")) action.setDescription(cmd.get("description").getAsString());
         if (cmd.has("end_time")) action.setEndTime(OffsetDateTime.parse(cmd.get("end_time").getAsString()));
-        action.complete();
+        createdEvent = action.complete();
       } else if (cmd.has("location")) {
         final OffsetDateTime endTime = cmd.has("end_time")
             ? OffsetDateTime.parse(cmd.get("end_time").getAsString())
             : startTime.plusHours(2);
         var action = guild.createScheduledEvent(name, cmd.get("location").getAsString(), startTime, endTime);
         if (cmd.has("description")) action.setDescription(cmd.get("description").getAsString());
-        action.complete();
+        createdEvent = action.complete();
       } else {
         return "[Either channel_id or location is required for events]";
       }
       logger.info("Created scheduled event '{}'", name);
+
+      scheduleEventAutoStart(guild, createdEvent, startTime);
     } catch (final DateTimeParseException e) {
       return "[Invalid time format - use ISO 8601, e.g. 2026-04-20T19:00:00-04:00]";
     } catch (final Exception e) {
@@ -1265,6 +1269,37 @@ public final class DiscordCommandExecutor {
       return "[Failed to cancel event: " + e.getMessage() + "]";
     }
     return null;
+  }
+
+  private static void scheduleEventAutoStart(final Guild guild,
+      final ScheduledEvent createdEvent, final OffsetDateTime startTime) {
+    final long delayMs = Duration.between(OffsetDateTime.now(), startTime).toMillis();
+    if (delayMs <= 0) {
+      try {
+        createdEvent.getManager().setStatus(ScheduledEvent.Status.ACTIVE).queue(
+            ok -> logger.info("Auto-started event '{}' immediately", createdEvent.getName()),
+            err -> logger.warn("Failed to auto-start event '{}': {}", createdEvent.getName(), err.getMessage()));
+      } catch (final Exception e) {
+        logger.warn("Failed to auto-start event '{}': {}", createdEvent.getName(), e.getMessage());
+      }
+      return;
+    }
+
+    final String eventId = createdEvent.getId();
+    final String eventName = createdEvent.getName();
+    ReadyCheckScheduler.getScheduler().schedule(() -> {
+      try {
+        final ScheduledEvent event = guild.getScheduledEventById(eventId);
+        if (event != null && event.getStatus() == ScheduledEvent.Status.SCHEDULED) {
+          event.getManager().setStatus(ScheduledEvent.Status.ACTIVE).queue(
+              ok -> logger.info("Auto-started scheduled event '{}'", eventName),
+              err -> logger.warn("Failed to auto-start event '{}': {}", eventName, err.getMessage()));
+        }
+      } catch (final Exception e) {
+        logger.warn("Failed to auto-start event '{}': {}", eventName, e.getMessage());
+      }
+    }, delayMs, TimeUnit.MILLISECONDS);
+    logger.info("[text kept private]", eventName, delayMs / 60000);
   }
 
   // ========== AUDIT LOG & INVITES ==========
