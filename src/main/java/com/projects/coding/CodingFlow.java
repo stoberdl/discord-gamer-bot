@@ -31,7 +31,8 @@ public final class CodingFlow {
     final String parentChannelId = event.getChannel().getId();
     final String name = "code: " + truncate(requestText.replaceAll("\\s+", " "), 40);
     final JDA jda = event.getJDA();
-    event.getMessage().createThreadChannel(name).queue(
+    event.getMessage().createThreadChannel(name)
+        .setAutoArchiveDuration(ThreadChannel.AutoArchiveDuration.TIME_24_HOURS).queue(
         thread -> {
           final CodingSession session =
               new CodingSession(thread.getId(), userId, parentChannelId);
