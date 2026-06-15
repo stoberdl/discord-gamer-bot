@@ -2,6 +2,7 @@ package com.projects;
 
 import com.projects.readycheck.utils.ReadyCheckTimeParser;
 import com.projects.readycheck.utils.ReadyCheckUtils;
+import com.projects.readycheck.utils.UserTimezone;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -59,11 +60,12 @@ public final class ReadyCheckScheduler {
       final String timeInput,
       final String userId,
       final JDA jda) {
-    final LocalTime targetTime = ReadyCheckTimeParser.parseTargetTime(timeInput);
+    final ZoneId userZone = UserTimezone.getTimezone(userId);
+    final LocalTime targetTime = ReadyCheckTimeParser.parseTargetTime(timeInput, userZone);
     cancelExistingScheduledUser(readyCheck, userId);
     readyCheck.getReadyUsers().remove(userId);
 
-    final LocalDateTime now = LocalDateTime.now(SYSTEM_TIMEZONE);
+    final LocalDateTime now = LocalDateTime.now(userZone);
     LocalDateTime target = LocalDateTime.of(now.toLocalDate(), targetTime);
 
     if (!target.isAfter(now)) {
@@ -83,7 +85,7 @@ public final class ReadyCheckScheduler {
 
     final ReadyCheckManager.ScheduledUser scheduledUser =
         new ReadyCheckManager.ScheduledUser(
-            target.atZone(SYSTEM_TIMEZONE).toInstant().toEpochMilli(), reminderFuture);
+            target.atZone(userZone).toInstant().toEpochMilli(), reminderFuture);
     readyCheck.getScheduledUsers().put(userId, scheduledUser);
 
     return targetTime.format(TIME_FORMATTER);

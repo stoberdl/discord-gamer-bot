@@ -27,8 +27,12 @@ public final class ReadyCheckTimeParser {
   }
 
   public static LocalTime parseTargetTime(final String timeInput) {
+    return parseTargetTime(timeInput, SYSTEM_TIMEZONE);
+  }
+
+  public static LocalTime parseTargetTime(final String timeInput, final ZoneId timezone) {
     final String input = timeInput.trim().toLowerCase();
-    final LocalTime now = LocalTime.now(SYSTEM_TIMEZONE);
+    final LocalTime now = LocalTime.now(timezone);
 
     if (containsAmPm(input)) {
       return parseExplicitAmPm(input);
