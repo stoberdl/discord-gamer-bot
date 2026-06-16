@@ -11,6 +11,8 @@ public final class CodingClassifier {
   private static final Pattern GATE = Pattern.compile(
       "\\b(add|adds|adding|fix|fixes|fixing|change|changes|changing|refactor|implement|"
       + "create|build|write|update|remove|delete|rename|wire|hook up|support|"
+      + "replace|replacing|swap|swapping|rewrite|redesign|rework|overhaul|redo|"
+      + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
