@@ -7,6 +7,7 @@ import com.projects.ai.NightlyCompactionScheduler;
 import com.projects.ai.RebuildSummaryReporter;
 import com.projects.ai.ReminderScheduler;
 import com.projects.ai.StartupMessageQueue;
+import com.projects.ai.WorldCupScheduler;
 import com.projects.apex.ApexPresenceListener;
 import com.projects.apex.ApexSessionManager;
 import com.projects.botconfig.BotConfig;
@@ -74,6 +75,7 @@ public final class Bot {
       NightlyCompactionScheduler.start(jda);
       DailyMessageScheduler.start(jda);
       ReminderScheduler.start(jda);
+      WorldCupScheduler.start(jda);
       StartupMessageQueue.processOnStartup(jda);
       ApexSessionManager.start(jda);
     } catch (final InterruptedException e) {
