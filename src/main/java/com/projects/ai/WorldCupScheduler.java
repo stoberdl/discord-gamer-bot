@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -29,6 +30,68 @@ public final class WorldCupScheduler {
 
   private static final String STREAM_LINKS =
       "[text kept private]";
+
+  private static final Map<String, Integer> TEAM_RATINGS = Map.ofEntries(
+      Map.entry("France", 96), Map.entry("Argentina", 94), Map.entry("Spain", 93),
+      Map.entry("England", 91), Map.entry("Portugal", 91), Map.entry("Brazil", 89),
+      Map.entry("Germany", 86), Map.entry("Netherlands", 85), Map.entry("Uruguay", 83),
+      Map.entry("Colombia", 81), Map.entry("Croatia", 80), Map.entry("Belgium", 79),
+      Map.entry("Morocco", 79), Map.entry("Japan", 77), Map.entry("United States", 77),
+      Map.entry("Austria", 76), Map.entry("Switzerland", 76), Map.entry("Turkiye", 75),
+      Map.entry("Norway", 75), Map.entry("Senegal", 74), Map.entry("Ivory Coast", 74),
+      Map.entry("Mexico", 74), Map.entry("Ecuador", 73), Map.entry("Egypt", 73),
+      Map.entry("South Korea", 73), Map.entry("Sweden", 73), Map.entry("Scotland", 72),
+      Map.entry("Algeria", 71), Map.entry("Czechia", 71), Map.entry("Canada", 71),
+      Map.entry("Tunisia", 69), Map.entry("Bosnia and Herzegovina", 69),
+      Map.entry("Iran", 68), Map.entry("Ghana", 68), Map.entry("Australia", 68),
+      Map.entry("Paraguay", 67), Map.entry("South Africa", 66), Map.entry("Saudi Arabia", 65),
+      Map.entry("Iraq", 63), Map.entry("DR Congo", 63), Map.entry("Panama", 62),
+      Map.entry("Qatar", 61), Map.entry("Cape Verde", 60), Map.entry("Uzbekistan", 59),
+      Map.entry("Jordan", 57), Map.entry("New Zealand", 56),
+      Map.entry("Curacao", 50), Map.entry("Haiti", 48)
+  );
+
+  
+  private static double[] computeProbs(final String teamA, final String teamB) {
+    final int rA = TEAM_RATINGS.getOrDefault(teamA, 65);
+    final int rB = TEAM_RATINGS.getOrDefault(teamB, 65);
+    final double expA = 1.0 / (1.0 + Math.pow(10, (rB - rA) / 25.0));
+    final double diff = Math.abs(rA - rB);
+    final double drawProb = Math.max(0.15, 0.29 - diff * 0.004);
+    final double winA = expA * (1.0 - drawProb);
+    final double winB = (1.0 - expA) * (1.0 - drawProb);
+    return new double[]{winA, drawProb, winB};
+  }
+
+  
+  static String computeOddsLine(final String teamA, final String teamB) {
+    final double[] p = computeProbs(teamA, teamB);
+    return teamA + " **" + toMoneyline(p[0]) + "** | Draw **" + toMoneyline(p[1])
+        + "** | " + teamB + " **" + toMoneyline(p[2]) + "**";
+  }
+
+  
+  static String compactOdds(final String teamA, final String teamB) {
+    final double[] p = computeProbs(teamA, teamB);
+    return "(" + toMoneyline(p[0]) + " / " + toMoneyline(p[1]) + " / " + toMoneyline(p[2]) + ")";
+  }
+
+  
+  private static String toMoneyline(final double p) {
+    if (p <= 0.01) return "+5000";
+    if (p >= 0.50) {
+      final int ml = (int) Math.round(-100.0 * p / (1.0 - p));
+      return String.valueOf(ml);
+    }
+    int ml = (int) Math.round(100.0 * (1.0 - p) / p);
+    if (ml > 500) {
+      ml = 500 + (int) ((ml - 500) * 0.5);
+    }
+    if (ml > 1200) {
+      ml = 1200;
+    }
+    return "+" + ml;
+  }
 
   private WorldCupScheduler() {}
 
@@ -207,9 +270,10 @@ public final class WorldCupScheduler {
         + "** vs **" + match.teamB() + "** " + flagEmoji(match.teamB()) + "\n"
         + "📅 **Group " + match.group() + "** | ⏰ **" + timeStr + "**\n"
         + "🏟️ " + match.venue() + "\n"
-        + "🔥 " + match.notable() + "\n\n"
+        + "🔥 " + match.notable() + "\n"
+        + "🎰 " + computeOddsLine(match.teamA(), match.teamB()) + "\n\n"
         + STREAM_LINKS + "\n"
-        + "-# world cup 2026 • group stage";
+        + "[text kept private]";
   }
 
   
@@ -243,7 +307,8 @@ public final class WorldCupScheduler {
           .append("** vs **").append(m.teamB()).append("** ")
           .append(flagEmoji(m.teamB()))
           .append(" - ").append(timeStr)
-          .append(" (Group ").append(m.group()).append(")\n");
+          .append(" (Group ").append(m.group()).append(") ")
+          .append(compactOdds(m.teamA(), m.teamB())).append("\n");
     }
 
     sb.append(STREAM_LINKS);
