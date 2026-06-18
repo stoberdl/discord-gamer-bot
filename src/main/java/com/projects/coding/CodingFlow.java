@@ -8,6 +8,7 @@ import java.util.List;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.MessageEmbed;
+import net.dv8tion.jda.api.entities.emoji.Emoji;
 import net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.interactions.components.buttons.Button;
@@ -130,6 +131,14 @@ public final class CodingFlow {
     switch (r.status) {
       case "need_info" -> renderQuestion(thread, session, r);
       case "done" -> renderDone(thread, session, r);
+      case "usage_limit" -> {
+        final String resetInfo = r.resetTime != null ? r.resetTime : "unknown";
+        final String msg = "🎁 hit the usage limit - resets " + resetInfo;
+        thread.sendMessage(msg).queue(
+            sent -> sent.addReaction(Emoji.fromUnicode("🎁")).queue(),
+            err -> logger.warn("[CODING] usage-limit message failed: {}", err.getMessage()));
+        session.status = CodingSession.Status.AWAITING_ANSWER;
+      }
       default -> {
         final String body = (r.prose == null || r.prose.isBlank()) ? "(no output)" : r.prose;
         thread.sendMessage(truncate(body, 1900)).queue();

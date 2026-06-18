@@ -17,10 +17,12 @@ public final class CodingTurnResult {
   public final String plan;
   public final String summary;
   public final List<String> files;
+  
+  public final String resetTime;
 
   private CodingTurnResult(final String status, final String prose, final String question,
       final List<CodingSession.Option> options, final String plan, final String summary,
-      final List<String> files) {
+      final List<String> files, final String resetTime) {
     this.status = status;
     this.prose = prose;
     this.question = question;
@@ -28,19 +30,24 @@ public final class CodingTurnResult {
     this.plan = plan;
     this.summary = summary;
     this.files = files;
+    this.resetTime = resetTime;
   }
 
   public static CodingTurnResult parse(final String resultText) {
     final String text = resultText == null ? "" : resultText;
+    if (text.contains("session limit") && text.contains("resets")) {
+      return new CodingTurnResult("usage_limit", text.trim(), null, List.of(),
+          null, null, List.of(), extractResetTime(text));
+    }
     final int marker = text.indexOf("%%CODE");
     if (marker < 0) {
-      return new CodingTurnResult("info", text.trim(), null, List.of(), null, null, List.of());
+      return new CodingTurnResult("info", text.trim(), null, List.of(), null, null, List.of(), null);
     }
     final String prose = text.substring(0, marker).trim();
     final String json = extractJson(text, marker);
     if (json == null) {
       return new CodingTurnResult("info", prose.isEmpty() ? text.trim() : prose,
-          null, List.of(), null, null, List.of());
+          null, List.of(), null, null, List.of(), null);
     }
     try {
       final JsonObject obj = JsonParser.parseString(json).getAsJsonObject();
@@ -67,11 +74,18 @@ public final class CodingTurnResult {
           if (!el.isJsonNull()) files.add(el.getAsString());
         }
       }
-      return new CodingTurnResult(status, prose, question, options, plan, summary, files);
+      return new CodingTurnResult(status, prose, question, options, plan, summary, files, null);
     } catch (final Exception e) {
       return new CodingTurnResult("info", prose.isEmpty() ? text.trim() : prose,
-          null, List.of(), null, null, List.of());
+          null, List.of(), null, null, List.of(), null);
     }
+  }
+
+  
+  private static String extractResetTime(final String text) {
+    final int idx = text.indexOf("resets");
+    if (idx < 0) return null;
+    return text.substring(idx + "resets".length()).trim().replaceAll("[·]", "").trim();
   }
 
   
