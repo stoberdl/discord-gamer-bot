@@ -718,21 +718,9 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    final String requesterId = event.getAuthor().getId();
-    if (!fullMessage.isEmpty() && AiConfig.isFullToolsUser(requesterId)) {
-      final Message.Attachment imgFinal = imageAttachment;
-      final String mentionTextFinal = mentionText;
-      final String fullMessageFinal = fullMessage;
-      Thread.startVirtualThread(() -> {
-        if (com.projects.coding.CodingClassifier.isCodingRequest(mentionTextFinal)) {
-          com.projects.coding.CodingFlow.start(event, mentionTextFinal, requesterId);
-        } else {
-          handleAiChat(event, fullMessageFinal, imgFinal, referencedMessage);
-        }
-      });
-      return;
-    }
-
+    // All mentions (including full-tools users) go through handleAiChat.
+    // The chat agent itself decides if a coding session is needed and emits
+    // a start_coding_session CMD — no regex or haiku classifier.
     if (!fullMessage.isEmpty() || imageAttachment != null) {
       handleAiChat(event, fullMessage, imageAttachment, referencedMessage);
       return;
@@ -954,7 +942,8 @@ public final class MessageListener extends ListenerAdapter {
               .append(" - ").append(allAttachments.get(0).getUrl()).append("]");
         }
 
-        final String allowedTools = AiConfig.getAllowedToolsFlag(userId);
+        // Chat uses read-only tools — code changes go through start_coding_session CMD
+        final String allowedTools = AiConfig.getChatToolsFlag(userId);
         String conversationContext = isSummarizeWithReply
             ? buildConversationContext(event)
             : (isSummarizeNoReply ? buildFullChannelContext(event) : buildConversationContext(event));
@@ -1350,7 +1339,8 @@ public final class MessageListener extends ListenerAdapter {
       });
 
       try {
-        final String allowedTools = AiConfig.getAllowedToolsFlag(userId);
+        // Chat uses read-only tools — code changes go through start_coding_session CMD
+        final String allowedTools = AiConfig.getChatToolsFlag(userId);
 
         String conversationContext = buildConversationContextStatic(channel, jda);
         final String masterLog = loadMasterLog();

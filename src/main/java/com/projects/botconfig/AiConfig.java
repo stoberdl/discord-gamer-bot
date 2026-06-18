@@ -60,6 +60,17 @@ public final class AiConfig {
     return "WebSearch,WebFetch,Read,Glob,Grep";
   }
 
+  
+  public static String getChatToolsFlag(final String userId) {
+    if (TOOLS_FULL_USERS.contains(userId)) {
+      return "WebSearch,WebFetch,Read,Glob,Grep,Bash,Agent";
+    }
+    if (TOOLS_READ_USERS.contains(userId)) {
+      return "WebSearch,WebFetch,Read,Glob,Grep";
+    }
+    return "WebSearch,WebFetch,Read,Glob,Grep";
+  }
+
   private static String parseGuild(final String envVarName) {
     final String value = System.getenv(envVarName);
     if (value == null || value.trim().isEmpty()) {

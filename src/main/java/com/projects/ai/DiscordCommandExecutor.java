@@ -186,6 +186,16 @@ public final class DiscordCommandExecutor {
 
           case "set_bot_avatar" -> resultText = executeSetBotAvatar(jda, cmd);
 
+          case "start_coding_session" -> {
+            final String request = cmd.has("request") ? cmd.get("request").getAsString() : "code change requested";
+            final String reqUserId = requestingUser != null ? requestingUser.getId() : null;
+            if (reqUserId != null && com.projects.botconfig.AiConfig.isFullToolsUser(reqUserId)) {
+              com.projects.coding.CodingFlow.startFromChannel(jda, channelId, triggerMessageId, reqUserId, request);
+            } else {
+              resultText = "[text kept private]";
+            }
+          }
+
           case "create_emoji" -> resultText = executeCreateEmoji(guild, cmd, requestingUser);
           case "delete_emoji" -> resultText = executeDeleteEmoji(guild, cmd, requestingUser);
 

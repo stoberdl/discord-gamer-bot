@@ -50,6 +50,48 @@ public final class CodingFlow {
   }
 
   
+  public static void startFromChannel(final JDA jda, final String channelId,
+      final String triggerMessageId, final String userId, final String requestText) {
+    final net.dv8tion.jda.api.entities.channel.concrete.TextChannel channel =
+        jda.getTextChannelById(channelId);
+    if (channel == null) {
+      logger.warn("[CODING] channel {} not found for CMD-driven coding start", channelId);
+      return;
+    }
+    final String name = "code: " + truncate(requestText.replaceAll("\\s+", " "), 40);
+    if (triggerMessageId != null) {
+      channel.retrieveMessageById(triggerMessageId).queue(
+          msg -> msg.createThreadChannel(name)
+              .setAutoArchiveDuration(ThreadChannel.AutoArchiveDuration.TIME_24_HOURS).queue(
+              thread -> launchSession(thread, channelId, userId, requestText, jda),
+              err -> {
+                logger.warn("[CODING] thread creation failed: {}", err.getMessage());
+                channel.sendMessage("couldn't open a coding thread - " + err.getMessage()).queue();
+              }),
+          err -> {
+            logger.debug("[CODING] trigger message not found, creating standalone thread");
+            channel.createThreadChannel(name).queue(
+                thread -> launchSession(thread, channelId, userId, requestText, jda),
+                err2 -> logger.warn("[CODING] standalone thread failed: {}", err2.getMessage()));
+          });
+    } else {
+      channel.createThreadChannel(name).queue(
+          thread -> launchSession(thread, channelId, userId, requestText, jda),
+          err -> logger.warn("[CODING] standalone thread creation failed: {}", err.getMessage()));
+    }
+  }
+
+  private static void launchSession(final ThreadChannel thread, final String parentChannelId,
+      final String userId, final String requestText, final JDA jda) {
+    final CodingSession session = new CodingSession(thread.getId(), userId, parentChannelId);
+    CodingSessionManager.put(session);
+    thread.sendMessage(
+        "[text kept private]"
+        + "or when it's done (then I auto-rebuild).").queue();
+    Thread.startVirtualThread(() -> runTurn(thread, session, requestText, userId, jda));
+  }
+
+  
   public static void continueFromMessage(final CodingSession session, final String text,
       final JDA jda) {
     lockQuestionMessage(session, jda, "✏️ " + truncate(text, 200));
