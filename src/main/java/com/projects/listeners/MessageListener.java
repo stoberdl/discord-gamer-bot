@@ -180,9 +180,13 @@ public final class MessageListener extends ListenerAdapter {
     if (event.getChannel() instanceof net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel) {
       final com.projects.coding.CodingSession cs =
           com.projects.coding.CodingSessionManager.get(event.getChannel().getId());
-      if (cs != null && cs.requesterId.equals(event.getAuthor().getId())
-          && cs.status == com.projects.coding.CodingSession.Status.AWAITING_ANSWER) {
-        com.projects.coding.CodingFlow.continueFromMessage(cs, messageContent, event.getJDA());
+      if (cs != null && cs.status != com.projects.coding.CodingSession.Status.DONE) {
+        if (cs.status == com.projects.coding.CodingSession.Status.AWAITING_ANSWER) {
+          com.projects.coding.CodingFlow.continueFromMessage(cs, messageContent, event.getJDA());
+        } else {
+          cs.queueMessage(messageContent);
+          event.getChannel().sendMessage("[text kept private]").queue();
+        }
         return;
       }
     }

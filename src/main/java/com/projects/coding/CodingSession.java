@@ -1,6 +1,7 @@
 package com.projects.coding;
 
 import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 
 public final class CodingSession {
@@ -29,6 +30,9 @@ public final class CodingSession {
   public volatile String lastPlan;
   public volatile List<Option> options = List.of();
 
+  
+  private final ConcurrentLinkedQueue<String> pendingMessages = new ConcurrentLinkedQueue<>();
+
   public CodingSession(final String threadId, final String requesterId,
       final String parentChannelId) {
     this.threadId = threadId;
@@ -43,5 +47,28 @@ public final class CodingSession {
       }
     }
     return key;
+  }
+
+  
+  public void queueMessage(final String msg) {
+    pendingMessages.add(msg);
+  }
+
+  
+  public boolean hasPendingMessages() {
+    return !pendingMessages.isEmpty();
+  }
+
+  
+  public String drainMessages() {
+    final StringBuilder sb = new StringBuilder();
+    String m;
+    while ((m = pendingMessages.poll()) != null) {
+      if (!sb.isEmpty()) {
+        sb.append('\n');
+      }
+      sb.append(m);
+    }
+    return sb.toString();
   }
 }

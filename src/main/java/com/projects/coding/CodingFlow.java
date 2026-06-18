@@ -87,28 +87,41 @@ public final class CodingFlow {
 
   private static void runTurn(final MessageChannel thread, final CodingSession session,
       final String message, final String userId, final JDA jda) {
-    session.status = CodingSession.Status.ACTIVE;
-    thread.sendTyping().queue();
-    final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
-    Thread.startVirtualThread(() -> {
-      while (!typingStop.get()) {
-        thread.sendTyping().queue();
-        try { Thread.sleep(8000); } catch (InterruptedException e) { break; }
+    String input = message;
+    while (true) {
+      session.status = CodingSession.Status.ACTIVE;
+      thread.sendTyping().queue();
+      final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
+      Thread.startVirtualThread(() -> {
+        while (!typingStop.get()) {
+          thread.sendTyping().queue();
+          try { Thread.sleep(8000); } catch (InterruptedException e) { break; }
+        }
+      });
+      try {
+        final ClaudeCliRunner.CodingTurn turn =
+            ClaudeCliRunner.runCodingTurn(input, session.sessionId, userId);
+        if (turn == null) {
+          thread.sendMessage("⚠️ The coding engine was busy or errored. Reply here to retry.")
+              .queue();
+          session.status = CodingSession.Status.AWAITING_ANSWER;
+          return;
+        }
+        session.sessionId = turn.sessionId();
+        final CodingTurnResult r = CodingTurnResult.parse(turn.resultText());
+        render(thread, session, r);
+      } finally {
+        typingStop.set(true);
       }
-    });
-    try {
-      final ClaudeCliRunner.CodingTurn turn =
-          ClaudeCliRunner.runCodingTurn(message, session.sessionId, userId);
-      if (turn == null) {
-        thread.sendMessage("⚠️ The coding engine was busy or errored. Reply here to retry.").queue();
-        session.status = CodingSession.Status.AWAITING_ANSWER;
-        return;
+      if (session.status != CodingSession.Status.DONE && session.hasPendingMessages()) {
+        final String queued = session.drainMessages();
+        logger.info("[CODING] draining {} queued steering message(s) for thread {}",
+            queued.split("\n").length, session.threadId);
+        input = "The user sent additional instructions while you were working:\n" + queued
+            + "\nPlease incorporate these and continue.";
+      } else {
+        break;
       }
-      session.sessionId = turn.sessionId();
-      final CodingTurnResult r = CodingTurnResult.parse(turn.resultText());
-      render(thread, session, r);
-    } finally {
-      typingStop.set(true);
     }
   }
 
