@@ -56,7 +56,8 @@ public final class CodingTurnResult {
           final JsonObject o = arr.get(i).getAsJsonObject();
           final String key = getString(o, "key", String.valueOf((char) ('a' + i)));
           final String label = getString(o, "label", "");
-          options.add(new CodingSession.Option(key, label));
+          final String desc = getString(o, "desc", null);
+          options.add(new CodingSession.Option(key, label, desc));
         }
       }
 

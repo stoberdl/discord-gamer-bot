@@ -10,7 +10,6 @@ import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
-import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.interactions.components.buttons.Button;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,30 +23,6 @@ public final class CodingFlow {
   private static final String CMD_CHANNEL_ID = "444649911091200038";
 
   private CodingFlow() {}
-
-  
-  public static void start(final MessageReceivedEvent event, final String requestText,
-      final String userId) {
-    final String parentChannelId = event.getChannel().getId();
-    final String name = "code: " + truncate(requestText.replaceAll("\\s+", " "), 40);
-    final JDA jda = event.getJDA();
-    event.getMessage().createThreadChannel(name)
-        .setAutoArchiveDuration(ThreadChannel.AutoArchiveDuration.TIME_24_HOURS).queue(
-        thread -> {
-          final CodingSession session =
-              new CodingSession(thread.getId(), userId, parentChannelId);
-          CodingSessionManager.put(session);
-          thread.sendMessage(
-              "[text kept private]"
-              + "or when it's done (then I auto-rebuild).").queue();
-          Thread.startVirtualThread(() -> runTurn(thread, session, requestText, userId, jda));
-        },
-        err -> {
-          logger.warn("[CODING] failed to create thread: {}", err.getMessage());
-          event.getChannel().sendMessage("couldn't open a coding thread - " + err.getMessage())
-              .queue();
-        });
-  }
 
   
   public static void startFromChannel(final JDA jda, final String channelId,
@@ -219,6 +194,9 @@ public final class CodingFlow {
     }
     for (final CodingSession.Option o : session.options) {
       desc.append("**").append(o.key().toUpperCase()).append("** — ").append(o.label()).append("\n");
+      if (o.description() != null && !o.description().isBlank()) {
+        desc.append("  ↳ ").append(o.description()).append("\n");
+      }
     }
     eb.setDescription(truncate(desc.toString(), 4000));
     if (session.lastPlan != null && !session.lastPlan.isBlank()) {

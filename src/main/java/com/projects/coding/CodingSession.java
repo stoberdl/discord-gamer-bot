@@ -8,7 +8,12 @@ public final class CodingSession {
   public enum Status { ACTIVE, AWAITING_ANSWER, DONE }
 
   
-  public record Option(String key, String label) {}
+  public record Option(String key, String label, String description) {
+    
+    public Option(String key, String label) {
+      this(key, label, null);
+    }
+  }
 
   public final String threadId;
   public final String requesterId;
