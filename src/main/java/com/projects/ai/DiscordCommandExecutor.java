@@ -48,6 +48,8 @@ import org.slf4j.LoggerFactory;
 public final class DiscordCommandExecutor {
   private static final Logger logger = LoggerFactory.getLogger(DiscordCommandExecutor.class);
   private static final Pattern CMD_PATTERN = Pattern.compile("%%CMD(\\{.*?\\})%%", Pattern.DOTALL);
+  /** Matches bare URLs not already wrapped in angle brackets. */
+  private static final Pattern BARE_URL_PATTERN = Pattern.compile("(?<!<)(https?://[^\\s<>]+)(?!>)");
   private static final Gson gson = new Gson();
   private static final int MAX_DELETE_COUNT = 50;
   private static final int RENDER_TIMEOUT_SECONDS = 30;
@@ -199,8 +201,20 @@ public final class DiscordCommandExecutor {
     }
 
     cleanedText.append(rawResponse, lastEnd, rawResponse.length());
-    final String finalText = FlairWordList.applySubstitution(cleanedText.toString().trim());
+    final String substituted = FlairWordList.applySubstitution(cleanedText.toString().trim());
+    final String finalText = suppressUrlEmbeds(substituted);
     return new Result(finalText, embeds, imagePaths, gifUrls);
+  }
+
+  // ========== URL EMBED SUPPRESSION ==========
+
+  /**
+   * Wraps bare URLs in angle brackets so Discord does not generate link preview embeds.
+   * Already-wrapped URLs ({@code <https://...>}) are left untouched.
+   */
+  static String suppressUrlEmbeds(final String text) {
+    if (text == null || text.isEmpty()) return text;
+    return BARE_URL_PATTERN.matcher(text).replaceAll("<$1>");
   }
 
   // ========== PERMISSION HELPER ==========
@@ -351,10 +365,10 @@ public final class DiscordCommandExecutor {
 
   private static String executeSendToChannel(final JDA jda, final JsonObject cmd) {
     final String targetChannelId = cmd.get("channel_id").getAsString();
-    final String message = cmd.get("message").getAsString();
+    final String message = suppressUrlEmbeds(cmd.get("message").getAsString());
     final TextChannel channel = jda.getTextChannelById(targetChannelId);
     if (channel == null) return "[Channel not found]";
-    channel.sendMessage(message).complete();
+    channel.sendMessage(message).setSuppressEmbeds(true).complete();
     logger.info("Sent message to channel {}", targetChannelId);
     return null;
   }
