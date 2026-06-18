@@ -669,7 +669,7 @@ public final class MessageListener extends ListenerAdapter {
           }
         }
         if (result.hasText() && !result.text().isBlank()) {
-          event.getChannel().sendMessage(result.text()).queue();
+          event.getChannel().sendMessage(result.text()).setSuppressEmbeds(true).queue();
         }
       } finally {
         typingStop.set(true);
@@ -1397,6 +1397,7 @@ public final class MessageListener extends ListenerAdapter {
           if (textToSend.length() <= MAX_DISCORD_LENGTH) {
             channel.sendMessage(textToSend)
                 .setMessageReference(originalMessage.getId())
+                .setSuppressEmbeds(true)
                 .queue();
           } else {
             int offset = 0;
@@ -1412,10 +1413,11 @@ public final class MessageListener extends ListenerAdapter {
               if (first) {
                 channel.sendMessage(chunk)
                     .setMessageReference(originalMessage.getId())
+                    .setSuppressEmbeds(true)
                     .queue();
                 first = false;
               } else {
-                channel.sendMessage(chunk).queue();
+                channel.sendMessage(chunk).setSuppressEmbeds(true).queue();
               }
               offset = end;
               sent++;
@@ -1525,7 +1527,7 @@ public final class MessageListener extends ListenerAdapter {
 
   private void sendChunked(final MessageReceivedEvent event, final String text) {
     if (text.length() <= MAX_DISCORD_LENGTH) {
-      event.getChannel().sendMessage(text).queue();
+      event.getChannel().sendMessage(text).setSuppressEmbeds(true).queue();
       return;
     }
 
@@ -1539,7 +1541,7 @@ public final class MessageListener extends ListenerAdapter {
           end = newline;
         }
       }
-      event.getChannel().sendMessage(text.substring(offset, end)).queue();
+      event.getChannel().sendMessage(text.substring(offset, end)).setSuppressEmbeds(true).queue();
       offset = end;
       sent++;
     }
