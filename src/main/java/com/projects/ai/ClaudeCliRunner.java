@@ -151,31 +151,6 @@ public final class ClaudeCliRunner {
     } catch (final Exception ignored) {}
   }
 
-  
-  public static boolean classifyCoding(final String message) {
-    final String prompt =
-        "[text kept private]"
-        + "[text kept private]"
-        + "[text kept private]"
-        + "[text kept private]"
-        + "[text kept private]" + message;
-    final List<String> cmd = new ArrayList<>();
-    cmd.add("claude");
-    cmd.add("--print");
-    cmd.add("--model");
-    cmd.add("claude-haiku-4-5-20251001");
-    cmd.add(prompt);
-    try {
-      final String out = runProcessCapture(cmd, 30);
-      if (out == null) {
-        return true;      }
-      return out.toUpperCase().contains("YES");
-    } catch (final Exception e) {
-      logger.debug("[CODING] classifier failed: {}", e.getMessage());
-      return true;
-    }
-  }
-
   /** Runs a process, returns trimmed stdout, or null on timeout/failure. */
   private static String runProcessCapture(final List<String> cmd, final int timeoutSeconds) {
     try {

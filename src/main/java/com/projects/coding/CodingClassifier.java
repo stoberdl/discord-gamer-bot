@@ -1,6 +1,5 @@
 package com.projects.coding;
 
-import com.projects.ai.ClaudeCliRunner;
 import java.util.regex.Pattern;
 
 
@@ -21,24 +20,10 @@ public final class CodingClassifier {
       + "new (command|feature|button|listener))\\b",
       Pattern.CASE_INSENSITIVE);
 
-  
-  private static final Pattern HIGH_CONFIDENCE = Pattern.compile(
-      "\\b(code (it|that|this|the)|start coding|coding session|"
-      + "in the code|to the code|codebase|slash command|"
-      + "can (you|u|ya) (add|make|change|fix|build|write|implement|code)|"
-      + "the bot should)\\b",
-      Pattern.CASE_INSENSITIVE);
-
   public static boolean isCodingRequest(final String message) {
     if (message == null || message.isBlank()) {
       return false;
     }
-    if (!GATE.matcher(message).find()) {
-      return false;
-    }
-    if (HIGH_CONFIDENCE.matcher(message).find()) {
-      return true;
-    }
-    return ClaudeCliRunner.classifyCoding(message);
+    return GATE.matcher(message).find();
   }
 }
