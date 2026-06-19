@@ -4,7 +4,6 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.projects.botconfig.AppPaths;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -18,24 +17,20 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
+import okhttp3.RequestBody;
 import okhttp3.Response;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.NodeList;
 
 
 public final class LetterboxdTracker {
   private static final Logger logger = LoggerFactory.getLogger(LetterboxdTracker.class);
 
-  private static final String LETTERBOXD_NS = "https://letterboxd.com";
   private static final long POLL_MINUTES = 15;
   private static final long INITIAL_DELAY_SEC = 30;
   private static final int MAX_ANNOUNCE_PER_POLL = 5;
@@ -86,27 +81,11 @@ public final class LetterboxdTracker {
   private static void validateFeedOnStartup() {
     try {
       final String username = getUsername();
-      final String feedUrl = "https://letterboxd.com/" + username + "/rss/";
-      final Request req = new Request.Builder()
-          .url(feedUrl).header("User-Agent", "Mozilla/5.0 (GamerBot Letterboxd Tracker)").build();
-      try (Response resp = HTTP.newCall(req).execute()) {
-        if (!resp.isSuccessful()) {
-          logger.warn("Letterboxd startup check: RSS feed returned HTTP {}", resp.code());
-        } else {
-          final List<RatedFilm> rssFilms = parseRatedFilms(resp.body().string());
-          if (!rssFilms.isEmpty()) {
-            logger.info("Letterboxd startup check: RSS feed OK, {} rated items found", rssFilms.size());
-            return;
-          }
-          logger.warn("Letterboxd startup check: RSS feed is empty (diary likely private)");
-        }
-      }
-      final List<RatedFilm> htmlFilms = scrapeFilmsPage(username);
-      if (!htmlFilms.isEmpty()) {
-        logger.info("Letterboxd startup check: HTML fallback OK, {} rated films on /films/ page",
-            htmlFilms.size());
+      final List<RatedFilm> films = scrapeFilmsPage(username);
+      if (!films.isEmpty()) {
+        logger.info("Letterboxd startup check: OK, {} rated films on /films/ page", films.size());
       } else {
-        logger.warn("[text kept private]");
+        logger.warn("Letterboxd startup check: no rated films found on /films/ page");
       }
     } catch (final Exception e) {
       logger.error("Letterboxd startup validation failed", e);
@@ -118,30 +97,11 @@ public final class LetterboxdTracker {
   private static void poll() {
     try {
       final String username = getUsername();
-      final String feedUrl = "https://letterboxd.com/" + username + "/rss/";
+      final List<RatedFilm> films = scrapeFilmsPage(username);
 
-      final Request request = new Request.Builder()
-          .url(feedUrl)
-          .header("User-Agent", "Mozilla/5.0 (GamerBot Letterboxd Tracker)")
-          .build();
-
-      List<RatedFilm> films = List.of();
-      try (Response response = HTTP.newCall(request).execute()) {
-        if (!response.isSuccessful()) {
-          logger.warn("Letterboxd RSS fetch failed: HTTP {}", response.code());
-        } else {
-          films = parseRatedFilms(response.body().string());
-        }
-      }
-
-      String source = "RSS";
       if (films.isEmpty()) {
-        films = scrapeFilmsPage(username);
-        source = "HTML";
-        if (films.isEmpty()) {
-          logger.info("Letterboxd: no rated items from RSS or HTML fallback");
-          return;
-        }
+        logger.info("Letterboxd: no rated films found on /films/ page");
+        return;
       }
 
       final String lastSeenGuid = loadLastSeenGuid();
@@ -150,10 +110,9 @@ public final class LetterboxdTracker {
       if (newFilms.isEmpty()) {
         if (lastSeenGuid == null) {
           saveLastSeenGuid(films.get(0).guid);
-          logger.info("Letterboxd: first run via {}, saved baseline state ({})",
-              source, films.get(0).guid);
+          logger.info("Letterboxd: first run, saved baseline state ({})", films.get(0).guid);
         } else {
-          logger.info("Letterboxd: no new ratings since last check (via {})", source);
+          logger.info("Letterboxd: no new ratings since last check");
         }
         return;
       }
@@ -172,63 +131,17 @@ public final class LetterboxdTracker {
       }
 
       saveLastSeenGuid(films.get(0).guid);
-      logger.info("Letterboxd: announced {} new rating(s) via {}", toAnnounce.size(), source);
+      logger.info("Letterboxd: announced {} new rating(s)", toAnnounce.size());
 
     } catch (final Exception e) {
       logger.error("Letterboxd poll failed", e);
     }
   }
 
-
   
   private record RatedFilm(
       String guid, String title, String year, String rating,
       String watchedDate, String link) {}
-
-  
-  static List<RatedFilm> parseRatedFilms(final String xml) {
-    try {
-      final DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-      factory.setNamespaceAware(true);
-      final DocumentBuilder builder = factory.newDocumentBuilder();
-      final Document doc = builder.parse(
-          new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
-
-      final NodeList items = doc.getElementsByTagName("item");
-      final List<RatedFilm> result = new ArrayList<>();
-
-      for (int i = 0; i < items.getLength(); i++) {
-        final Element item = (Element) items.item(i);
-
-        final String memberRating = getTagText(item, LETTERBOXD_NS, "memberRating");
-        if (memberRating == null || memberRating.isBlank()) {
-          continue;        }
-
-        result.add(new RatedFilm(
-            getTagText(item, null, "guid"),
-            getTagText(item, LETTERBOXD_NS, "filmTitle"),
-            getTagText(item, LETTERBOXD_NS, "filmYear"),
-            memberRating,
-            getTagText(item, LETTERBOXD_NS, "watchedDate"),
-            getTagText(item, null, "link")));
-      }
-      return result;
-    } catch (final Exception e) {
-      logger.error("Failed to parse Letterboxd RSS XML", e);
-      return List.of();
-    }
-  }
-
-  
-  private static String getTagText(final Element parent, final String ns, final String localName) {
-    final NodeList nodes = (ns != null)
-        ? parent.getElementsByTagNameNS(ns, localName)
-        : parent.getElementsByTagName(localName);
-    if (nodes.getLength() == 0) {
-      return null;
-    }
-    return nodes.item(0).getTextContent();
-  }
 
 
   
@@ -241,7 +154,7 @@ public final class LetterboxdTracker {
       final String html;
       try (Response resp = HTTP.newCall(req).execute()) {
         if (!resp.isSuccessful()) {
-          logger.warn("Letterboxd HTML fallback: /films/ returned HTTP {}", resp.code());
+          logger.warn("Letterboxd HTML scraper: /films/ returned HTTP {}", resp.code());
           return List.of();
         }
         html = resp.body().string();
@@ -286,7 +199,7 @@ public final class LetterboxdTracker {
 
       return result;
     } catch (final Exception e) {
-      logger.error("Letterboxd HTML fallback scrape failed", e);
+      logger.error("Letterboxd HTML scraper scrape failed", e);
       return List.of();
     }
   }
@@ -313,14 +226,49 @@ public final class LetterboxdTracker {
   // ── Discord posting ─────────────────────────────────────────────────────
 
   private static void postRating(final RatedFilm film) {
+    final String message = formatRatingMessage(film);
+
     final TextChannel channel = getOutputChannel();
-    if (channel == null) {
+    if (channel != null) {
+      channel.sendMessage(message).queue(
+          null,
+          err -> logger.warn("Failed to post Letterboxd rating: {}", err.getMessage()));
+    }
+
+    forwardToWebhook(message);
+  }
+
+  
+  private static void forwardToWebhook(final String message) {
+    final String webhookUrl = getWebhookUrl();
+    if (webhookUrl == null) {
       return;
     }
-    final String message = formatRatingMessage(film);
-    channel.sendMessage(message).queue(
-        null,
-        err -> logger.warn("Failed to post Letterboxd rating: {}", err.getMessage()));
+
+    try {
+      final JsonObject payload = new JsonObject();
+      payload.addProperty("content", message);
+      payload.addProperty("username", "Letterboxd");
+
+      final RequestBody body = RequestBody.create(
+          payload.toString(),
+          MediaType.get("application/json; charset=utf-8"));
+
+      final Request request = new Request.Builder()
+          .url(webhookUrl)
+          .post(body)
+          .build();
+
+      try (Response response = HTTP.newCall(request).execute()) {
+        if (!response.isSuccessful()) {
+          logger.warn("Letterboxd webhook forward failed: HTTP {}", response.code());
+        } else {
+          logger.info("Letterboxd rating forwarded to webhook");
+        }
+      }
+    } catch (final Exception e) {
+      logger.error("Letterboxd webhook forward error", e);
+    }
   }
 
   
@@ -391,6 +339,11 @@ public final class LetterboxdTracker {
   private static String getUsername() {
     final String env = System.getenv("LETTERBOXD_USERNAME");
     return (env != null && !env.isBlank()) ? env.trim() : DEFAULT_USERNAME;
+  }
+
+  private static String getWebhookUrl() {
+    final String env = System.getenv("LETTERBOXD_WEBHOOK_URL");
+    return (env != null && !env.isBlank()) ? env.trim() : null;
   }
 
   private static String getChannelId() {
