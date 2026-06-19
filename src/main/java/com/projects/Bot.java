@@ -8,6 +8,7 @@ import com.projects.ai.RebuildSummaryReporter;
 import com.projects.ai.ReminderScheduler;
 import com.projects.ai.StartupMessageQueue;
 import com.projects.ai.WorldCupScheduler;
+import com.projects.coding.ThreadCleanupScheduler;
 import com.projects.apex.ApexPresenceListener;
 import com.projects.apex.ApexSessionManager;
 import com.projects.letterboxd.LetterboxdTracker;
@@ -80,6 +81,7 @@ public final class Bot {
       StartupMessageQueue.processOnStartup(jda);
       ApexSessionManager.start(jda);
       LetterboxdTracker.start(jda);
+      ThreadCleanupScheduler.start(jda);
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
       Thread.currentThread().interrupt();
