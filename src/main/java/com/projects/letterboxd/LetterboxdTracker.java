@@ -36,7 +36,7 @@ public final class LetterboxdTracker {
   private static final Logger logger = LoggerFactory.getLogger(LetterboxdTracker.class);
 
   private static final String LETTERBOXD_NS = "https://letterboxd.com";
-  private static final long POLL_MINUTES = 20;
+  private static final long POLL_MINUTES = 15;
   private static final long INITIAL_DELAY_SEC = 30;
   private static final int MAX_ANNOUNCE_PER_POLL = 5;
   private static final String DEFAULT_CHANNEL_ID = "1514781278208000036";  private static final String DEFAULT_USERNAME = "member4";
