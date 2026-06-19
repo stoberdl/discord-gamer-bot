@@ -36,7 +36,7 @@ public final class LetterboxdTracker {
   private static final String LETTERBOXD_NS = "https://letterboxd.com";
   private static final long POLL_MINUTES = 20;
   private static final long INITIAL_DELAY_SEC = 30;
-  private static final String DEFAULT_CHANNEL_ID = "1495574721331200003";  private static final String DEFAULT_USERNAME = "member4";
+  private static final String DEFAULT_CHANNEL_ID = "1514781278208000036";  private static final String DEFAULT_USERNAME = "member4";
 
   private static final Path STATE_FILE =
       Paths.get(AppPaths.PROJECT_DIR, "logs/letterboxd_state.json");
