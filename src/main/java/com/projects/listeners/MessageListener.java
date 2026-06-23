@@ -1000,10 +1000,6 @@ public final class MessageListener extends ListenerAdapter {
             response, event.getJDA(), event.getChannel().getId(),
             event.getMember(), event.getMessageId());
 
-        if (result.hasText()) {
-          ConversationLogger.logResponse(result.text());
-        }
-
         if (result.hasImages()) {
           for (final String imagePath : result.imagePaths()) {
             final File imageFile = new File(imagePath);
@@ -1043,6 +1039,8 @@ public final class MessageListener extends ListenerAdapter {
               textToSend = textToSend + "\n-# " + requesterName + " 💭 CoT";
             }
           }
+          ConversationLogger.logResponse(textToSend);
+          textToSend = stripModelFooter(textToSend);
           sendChunked(event, textToSend);
         }
       } finally {
@@ -1380,13 +1378,14 @@ public final class MessageListener extends ListenerAdapter {
             response, jda, channel.getId(), member, originalMessage.getId());
 
         if (result.hasText()) {
-          ConversationLogger.logResponse(result.text());
           String textToSend = result.text();
           if ("fable".equals(model) && !textToSend.contains("• Fable")) {
             textToSend = textToSend + "\n-# " + userName + " • Fable";
           } else if ("opus".equals(model) && !textToSend.contains("• Opus")) {
             textToSend = textToSend + "\n-# " + userName + " • Opus";
           }
+          ConversationLogger.logResponse(textToSend);
+          textToSend = stripModelFooter(textToSend);
           // Send as reply to the original missed message
           if (textToSend.length() <= MAX_DISCORD_LENGTH) {
             channel.sendMessage(textToSend)
@@ -1517,6 +1516,19 @@ public final class MessageListener extends ListenerAdapter {
       }
     }
     return sb.toString().trim();
+  }
+
+  
+  private static String stripModelFooter(final String text) {
+    if (text == null) return text;
+    final int lastNewline = text.lastIndexOf('\n');
+    if (lastNewline < 0) return text;
+    final String lastLine = text.substring(lastNewline + 1).trim();
+    if (lastLine.startsWith("-#") && (lastLine.contains("Opus") || lastLine.contains("Fable")
+        || lastLine.contains("CoT") || lastLine.contains("ultrathink") || lastLine.contains("flair"))) {
+      return text.substring(0, lastNewline).trim();
+    }
+    return text;
   }
 
   private void sendChunked(final MessageReceivedEvent event, final String text) {
