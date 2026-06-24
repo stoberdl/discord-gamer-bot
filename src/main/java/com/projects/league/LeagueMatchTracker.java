@@ -60,7 +60,7 @@ public final class LeagueMatchTracker {
   public static void start(final JDA jdaInstance) {
     jda = jdaInstance;
     if (!LeagueConfig.isConfigured()) {
-      logger.warn("League tracker: RIOT_API_KEY not set - tracking disabled");
+      logger.warn("League tracker: LOL_API_KEY not set - tracking disabled");
       return;
     }
     final List<TrackedSummoner> summoners = LeagueConfig.getTrackedSummoners();

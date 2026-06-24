@@ -24,7 +24,7 @@ public final class LeagueConfig {
   private LeagueConfig() {}
 
   public static String getApiKey() {
-    final String key = System.getenv("RIOT_API_KEY");
+    final String key = System.getenv("LOL_API_KEY");
     return key != null ? key.trim() : "";
   }
 

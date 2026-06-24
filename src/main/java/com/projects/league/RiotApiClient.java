@@ -78,7 +78,7 @@ public final class RiotApiClient {
   private static Optional<String> fetchJson(final String url) {
     final String apiKey = LeagueConfig.getApiKey();
     if (apiKey.isBlank()) {
-      logger.error("RIOT_API_KEY not set");
+      logger.error("LOL_API_KEY not set");
       return Optional.empty();
     }
     final Request request = new Request.Builder()
@@ -101,7 +101,7 @@ public final class RiotApiClient {
         return Optional.empty();
       }
       if (response.code() == 403) {
-        logger.error("Riot API 403 Forbidden - RIOT_API_KEY may be expired or invalid");
+        logger.error("Riot API 403 Forbidden - LOL_API_KEY may be expired or invalid");
         return Optional.empty();
       }
       if (!response.isSuccessful()) {
