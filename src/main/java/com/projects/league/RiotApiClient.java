@@ -1,0 +1,122 @@
+package com.projects.league;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonParser;
+import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * HTTP client for the Riot Games API.
+ * Handles account lookup, match list, match data, and match timeline endpoints.
+ * Rate limiting is managed via {@link #pause()} spacing between calls.
+ */
+public final class RiotApiClient {
+  private static final Logger logger = LoggerFactory.getLogger(RiotApiClient.class);
+
+  private static final String AMERICAS = "https://americas.api.riotgames.com";
+  /** 1.5s between requests - safe under the 20 req/1s dev key limit. */
+  private static final long SPACING_MS = 1500;
+
+  private static final OkHttpClient HTTP = new OkHttpClient.Builder()
+      .connectTimeout(Duration.ofSeconds(15))
+      .readTimeout(Duration.ofSeconds(30))
+      .build();
+
+  private RiotApiClient() {}
+
+  /** Resolves a Riot ID (gameName#tagLine) to a PUUID. */
+  public static Optional<String> getPuuid(final String gameName, final String tagLine) {
+    final String url = AMERICAS + "/riot/account/v1/accounts/by-riot-id/"
+        + enc(gameName) + "/" + enc(tagLine);
+    return fetchJson(url).map(raw ->
+        JsonParser.parseString(raw).getAsJsonObject().get("puuid").getAsString());
+  }
+
+  
+  public static List<String> getRecentMatchIds(final String puuid, final int count) {
+    final String url = AMERICAS + "/lol/match/v5/matches/by-puuid/" + puuid
+        + "/ids?start=0&count=" + count;
+    final Optional<String> raw = fetchJson(url);
+    if (raw.isEmpty()) {
+      return List.of();
+    }
+    final JsonArray arr = JsonParser.parseString(raw.get()).getAsJsonArray();
+    final List<String> ids = new ArrayList<>();
+    arr.forEach(e -> ids.add(e.getAsString()));
+    return ids;
+  }
+
+  /** Returns full match data JSON for a match ID. */
+  public static Optional<String> getMatchData(final String matchId) {
+    return fetchJson(AMERICAS + "/lol/match/v5/matches/" + matchId);
+  }
+
+  /** Returns match timeline JSON for a match ID. */
+  public static Optional<String> getMatchTimeline(final String matchId) {
+    return fetchJson(AMERICAS + "/lol/match/v5/matches/" + matchId + "/timeline");
+  }
+
+  /** Pauses between API calls to respect rate limits (20 req/1s, 100 req/2min). */
+  public static void pause() {
+    try {
+      Thread.sleep(SPACING_MS);
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private static Optional<String> fetchJson(final String url) {
+    final String apiKey = LeagueConfig.getApiKey();
+    if (apiKey.isBlank()) {
+      logger.error("RIOT_API_KEY not set");
+      return Optional.empty();
+    }
+    final Request request = new Request.Builder()
+        .url(url)
+        .header("X-Riot-Token", apiKey)
+        .get()
+        .build();
+    try (Response response = HTTP.newCall(request).execute()) {
+      final String body = response.body() != null ? response.body().string() : "";
+      if (response.code() == 429) {
+        final String retryAfter = response.header("Retry-After", "10");
+        logger.warn("Riot API rate limited, Retry-After: {}s", retryAfter);
+        try {
+          Thread.sleep(Long.parseLong(retryAfter) * 1000);
+        } catch (final NumberFormatException | InterruptedException e) {
+          if (e instanceof InterruptedException) {
+            Thread.currentThread().interrupt();
+          }
+        }
+        return Optional.empty();
+      }
+      if (response.code() == 403) {
+        logger.error("Riot API 403 Forbidden - RIOT_API_KEY may be expired or invalid");
+        return Optional.empty();
+      }
+      if (!response.isSuccessful()) {
+        logger.warn("Riot API HTTP {}: {}", response.code(),
+            body.length() > 200 ? body.substring(0, 200) : body);
+        return Optional.empty();
+      }
+      return Optional.of(body);
+    } catch (final IOException e) {
+      logger.error("Riot API request failed", e);
+      return Optional.empty();
+    }
+  }
+
+  private static String enc(final String s) {
+    return URLEncoder.encode(s == null ? "" : s, StandardCharsets.UTF_8);
+  }
+}
