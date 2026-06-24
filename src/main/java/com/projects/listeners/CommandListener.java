@@ -186,7 +186,7 @@ public class CommandListener extends ListenerAdapter {
   private void handleRandomGame(final SlashCommandInteractionEvent event) {
     final GameOfTheDayProvider.Game game = GameOfTheDayProvider.getRandom();
     event.reply("🎮 **Random Game:** [" + game.name() + "](" + game.url() + ")")
-        .queue();
+        .setSuppressEmbeds(true).queue();
   }
 
 

@@ -339,7 +339,7 @@ public final class DailyMessageScheduler {
       final String toSend = base + fullFooter;
       debugLog("Sending message to Discord (length=" + toSend.length() + ")");
 
-      channel.sendMessage(toSend).queue(
+      channel.sendMessage(toSend).setSuppressEmbeds(true).queue(
           success -> {
             debugLog("Daily " + contentType + " sent successfully");
             writeTodayFlag();

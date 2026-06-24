@@ -250,7 +250,7 @@ public final class WorldCupScheduler {
         try {
           final TextChannel channel = jda.getTextChannelById(CHANNEL_ID);
           if (channel != null) {
-            channel.sendMessage(msg).queue();
+            channel.sendMessage(msg).setSuppressEmbeds(true).queue();
             logger.info("Sent WC reminder: {} vs {} at {}", match.teamA(), match.teamB(), timeStr);
           }
         } catch (final Exception e) {

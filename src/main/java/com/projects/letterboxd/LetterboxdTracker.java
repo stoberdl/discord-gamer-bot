@@ -230,7 +230,7 @@ public final class LetterboxdTracker {
 
     final TextChannel channel = getOutputChannel();
     if (channel != null) {
-      channel.sendMessage(message).queue(
+      channel.sendMessage(message).setSuppressEmbeds(true).queue(
           null,
           err -> logger.warn("Failed to post Letterboxd rating: {}", err.getMessage()));
     }

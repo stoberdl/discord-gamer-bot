@@ -56,7 +56,7 @@ public final class BotSlashExecutor {
 
   private static void executeRandomGame(final TextChannel channel) {
     final GameOfTheDayProvider.Game game = GameOfTheDayProvider.getRandom();
-    channel.sendMessage("🎮 **Random Game:** [" + game.name() + "](" + game.url() + ")").queue();
+    channel.sendMessage("🎮 **Random Game:** [" + game.name() + "](" + game.url() + ")").setSuppressEmbeds(true).queue();
   }
 
   private static final String[] ENV_JOKES = {
