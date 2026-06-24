@@ -78,6 +78,17 @@ public final class ConversationLogger {
     writeEntry("[" + formatTime() + " EST] **R (bot)**", message);
   }
 
+  /**
+   * Log a response sent by R (the bot) with model metadata in the header.
+   */
+  public static void logResponse(final String message, final String model) {
+    if (model == null || model.isEmpty() || "sonnet".equals(model)) {
+      logResponse(message);
+    } else {
+      writeEntry("[" + formatTime() + " EST] **R (bot)** [model:" + model + "]", message);
+    }
+  }
+
   private static String formatTime() {
     return ZonedDateTime.now(EST).format(TIME_FMT);
   }

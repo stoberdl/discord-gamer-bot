@@ -423,6 +423,14 @@ public final class ClaudeCliRunner {
 
   private static final String SYSTEM_PROMPT =
       "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "This does NOT apply to: general questions, casual chat, web searches, game discussion, opinions, "
+      + "factual lookups, image requests, server management (roles/channels/kicks), or any non-code topic.\n\n"
+      + "[text kept private]"
       + "WHO MEMBER9 IS:\n"
       + "[text kept private]"
       + "[text kept private]"

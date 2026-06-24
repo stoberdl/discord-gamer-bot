@@ -955,30 +955,6 @@ public final class MessageListener extends ListenerAdapter {
         if (masterLog != null) {
           conversationContext = masterLog + (conversationContext != null ? "\n\n" + conversationContext : "");
         }
-        if (!finalFlairOverride && "fable".equals(finalModel)) {
-          final String fableNote = "[text kept private]" + requesterName + " • Fable";
-          conversationContext = (conversationContext == null || conversationContext.isEmpty())
-              ? fableNote
-              : conversationContext + "\n\n" + fableNote;
-        }
-        if (!finalFlairOverride && "opus".equals(finalModel)) {
-          final String opusNote = "[text kept private]" + requesterName + " • Opus";
-          conversationContext = (conversationContext == null || conversationContext.isEmpty())
-              ? opusNote
-              : conversationContext + "\n\n" + opusNote;
-        }
-        if (!finalFlairOverride && finalModel.endsWith("-ultrathink")) {
-          final String ultrathinkNote = "[text kept private]" + requesterName + " • ultrathink";
-          conversationContext = (conversationContext == null || conversationContext.isEmpty())
-              ? ultrathinkNote
-              : conversationContext + "\n\n" + ultrathinkNote;
-        }
-        if (!finalFlairOverride && finalModel.endsWith("-think")) {
-          final String thinkNote = "[text kept private]" + requesterName + " • CoT";
-          conversationContext = (conversationContext == null || conversationContext.isEmpty())
-              ? thinkNote
-              : conversationContext + "\n\n" + thinkNote;
-        }
         // Inject server context so Claude knows channel/role/member IDs
         if (event.isFromGuild() && event.getMember() != null) {
           final String serverContext = ServerContextBuilder.build(
@@ -1019,28 +995,10 @@ public final class MessageListener extends ListenerAdapter {
           event.getChannel().sendMessageEmbeds(result.embeds()).queue();
         }
         if (result.hasText()) {
-          String textToSend = result.text();
-          if (finalFlairOverride) {
-            final StringBuilder flairFooter = new StringBuilder("\n-# " + requesterName + " ⚠️ flair");
-            if ("fable".equals(finalModel)) flairFooter.append(" • Fable");
-            else if ("opus".equals(finalModel)) flairFooter.append(" • Opus");
-            else if (finalModel.endsWith("-ultrathink")) flairFooter.append(" • ultrathink");
-            else if (finalModel.endsWith("-think")) flairFooter.append(" • CoT");
-            flairFooter.append(" - following command");
-            textToSend = textToSend + flairFooter;
-          } else {
-            if ("fable".equals(finalModel) && !textToSend.contains("• Fable")) {
-              textToSend = textToSend + "\n-# " + requesterName + " • Fable";
-            } else if ("opus".equals(finalModel) && !textToSend.contains("• Opus")) {
-              textToSend = textToSend + "\n-# " + requesterName + " • Opus";
-            } else if (finalModel.endsWith("-ultrathink") && !textToSend.contains("• ultrathink")) {
-              textToSend = textToSend + "\n-# " + requesterName + " 🧠 ultrathink";
-            } else if (finalModel.endsWith("-think") && !textToSend.contains("• CoT")) {
-              textToSend = textToSend + "\n-# " + requesterName + " 💭 CoT";
-            }
-          }
-          ConversationLogger.logResponse(textToSend);
-          textToSend = stripModelFooter(textToSend);
+          final String textToSend = result.text();
+          // Log with model metadata in header (no footer in body)
+          final String logModel = finalFlairOverride ? finalModel + "/flair" : finalModel;
+          ConversationLogger.logResponse(textToSend, logModel);
           sendChunked(event, textToSend);
         }
       } finally {
@@ -1364,13 +1322,6 @@ public final class MessageListener extends ListenerAdapter {
         // Opus guild = default opus. Otherwise sonnet.
         final boolean opusGuild = AiConfig.isOpusGuild(channel.getGuild().getId());
         final String model = opusGuild ? "opus" : "sonnet";
-        if ("fable".equals(model)) {
-          logger.info("[text kept private]", userId, channel.getGuild().getId());
-          final String fableNote = "[text kept private]" + userName + " • Fable";
-          conversationContext = conversationContext.isEmpty()
-              ? fableNote : conversationContext + "\n\n" + fableNote;
-        }
-
         final String response = ClaudeCliRunner.runWithTracking(
             mentionText, model, allowedTools, conversationContext, userId);
 
@@ -1378,14 +1329,9 @@ public final class MessageListener extends ListenerAdapter {
             response, jda, channel.getId(), member, originalMessage.getId());
 
         if (result.hasText()) {
-          String textToSend = result.text();
-          if ("fable".equals(model) && !textToSend.contains("• Fable")) {
-            textToSend = textToSend + "\n-# " + userName + " • Fable";
-          } else if ("opus".equals(model) && !textToSend.contains("• Opus")) {
-            textToSend = textToSend + "\n-# " + userName + " • Opus";
-          }
-          ConversationLogger.logResponse(textToSend);
-          textToSend = stripModelFooter(textToSend);
+          final String textToSend = result.text();
+          // Log with model metadata in header (no footer in body)
+          ConversationLogger.logResponse(textToSend, model);
           // Send as reply to the original missed message
           if (textToSend.length() <= MAX_DISCORD_LENGTH) {
             channel.sendMessage(textToSend)
@@ -1518,18 +1464,6 @@ public final class MessageListener extends ListenerAdapter {
     return sb.toString().trim();
   }
 
-  
-  private static String stripModelFooter(final String text) {
-    if (text == null) return text;
-    final int lastNewline = text.lastIndexOf('\n');
-    if (lastNewline < 0) return text;
-    final String lastLine = text.substring(lastNewline + 1).trim();
-    if (lastLine.startsWith("-#") && (lastLine.contains("Opus") || lastLine.contains("Fable")
-        || lastLine.contains("CoT") || lastLine.contains("ultrathink") || lastLine.contains("flair"))) {
-      return text.substring(0, lastNewline).trim();
-    }
-    return text;
-  }
 
   private void sendChunked(final MessageReceivedEvent event, final String text) {
     if (text.length() <= MAX_DISCORD_LENGTH) {
