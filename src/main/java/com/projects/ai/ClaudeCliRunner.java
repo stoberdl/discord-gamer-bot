@@ -347,15 +347,22 @@ public final class ClaudeCliRunner {
 
   private static String executeInternal(final String message, final String model, final String allowedTools,
       final String conversationContext, final String systemPromptOverride) {
-    final List<String> command = buildCommand(message, model, allowedTools, conversationContext, systemPromptOverride);
+    final List<String> command = buildCommand(model, allowedTools, conversationContext, systemPromptOverride);
     logger.info("Running claude CLI: model={}, tools={}", model, allowedTools);
 
     try {
       final ProcessBuilder pb = new ProcessBuilder(command);
       pb.directory(new File(PROJECT_DIR));
-      pb.redirectInput(new File(getDevNull()));
       logger.debug("Starting claude CLI process: model={}", model);
       final Process process = pb.start();
+
+      // Pipe the message via stdin (avoids OS arg-length limits)
+      final Thread stdinThread = Thread.startVirtualThread(() -> {
+        try (var os = process.getOutputStream()) {
+          os.write(message.getBytes(StandardCharsets.UTF_8));
+          os.flush();
+        } catch (final Exception ignored) {}
+      });
 
       final StringBuilder stdout = new StringBuilder();
       final StringBuilder stderr = new StringBuilder();
@@ -389,12 +396,14 @@ public final class ClaudeCliRunner {
       final boolean finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
       if (!finished) {
         process.destroyForcibly();
+        stdinThread.join(3000);
         stdoutThread.join(3000);
         stderrThread.join(3000);
         logger.warn("Claude CLI timed out after {}s. stderr: {}", TIMEOUT_SECONDS, stderr);
         return "Request timed out.";
       }
 
+      stdinThread.join(5000);
       stdoutThread.join(5000);
       stderrThread.join(5000);
 
@@ -830,12 +839,12 @@ public final class ClaudeCliRunner {
     }
   }
 
-  private static List<String> buildCommand(final String message, final String model,
+  private static List<String> buildCommand(final String model,
       final String allowedTools, final String conversationContext) {
-    return buildCommand(message, model, allowedTools, conversationContext, null);
+    return buildCommand(model, allowedTools, conversationContext, null);
   }
 
-  private static List<String> buildCommand(final String message, final String model,
+  private static List<String> buildCommand(final String model,
       final String allowedTools, final String conversationContext, final String systemPromptOverride) {
     final List<String> cmd = new ArrayList<>();
     cmd.add("claude");
@@ -876,7 +885,7 @@ public final class ClaudeCliRunner {
       cmd.add("--append-system-prompt");
       cmd.add(conversationContext);
     }
-    cmd.add(message);
+    // Message is piped via stdin in executeInternal (avoids OS arg-length limits)
     return cmd;
   }
 }
