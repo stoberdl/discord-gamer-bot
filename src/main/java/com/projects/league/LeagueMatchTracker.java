@@ -167,8 +167,13 @@ public final class LeagueMatchTracker {
       logger.info("League tracker: {} new match(es) detected", matchToTrackedPlayers.size());
 
       for (final Map.Entry<String, Set<String>> entry : matchToTrackedPlayers.entrySet()) {
-        processMatch(entry.getKey(), entry.getValue());
-        seenMatchIds.add(entry.getKey());
+        final boolean success = processMatch(entry.getKey(), entry.getValue());
+        if (success) {
+          seenMatchIds.add(entry.getKey());
+        } else {
+          logger.warn("League tracker: match {} NOT marked as seen (will retry next cycle)",
+              entry.getKey());
+        }
       }
 
       trimSeenIds();
@@ -180,14 +185,19 @@ public final class LeagueMatchTracker {
 
   // ── match processing ───────────────────────────────────────────────────
 
-  private static void processMatch(final String matchId, final Set<String> trackedRiotIds) {
+  /**
+   * Processes a single match: fetches data, runs Claude analysis, posts to Discord.
+   * @return true if analysis succeeded and was posted (match should be marked as seen),
+   *         false if anything failed (match should be retried next cycle)
+   */
+  private static boolean processMatch(final String matchId, final Set<String> trackedRiotIds) {
     try {
       // Fetch match data
       final Optional<String> matchData = RiotApiClient.getMatchData(matchId);
       RiotApiClient.pause();
       if (matchData.isEmpty()) {
         logger.warn("League tracker: could not fetch match data for {}", matchId);
-        return;
+        return false;
       }
 
       final JsonObject matchJson = JsonParser.parseString(matchData.get()).getAsJsonObject();
@@ -196,14 +206,13 @@ public final class LeagueMatchTracker {
       final String gameMode = info.has("gameMode") ? info.get("gameMode").getAsString() : "";
       if (!"CLASSIC".equals(gameMode)) {
         logger.info("League tracker: skipping non-SR match {} (mode: {})", matchId, gameMode);
-        return;
-      }
+        return true;      }
 
+      // Filter: skip remakes (< 5 min) - mark as seen to skip next time
       final int duration = info.has("gameDuration") ? info.get("gameDuration").getAsInt() : 0;
       if (duration < MIN_GAME_DURATION_SEC) {
         logger.info("League tracker: skipping remake {} ({}s)", matchId, duration);
-        return;
-      }
+        return true;      }
 
       // Resolve tracked player display names from match participant data
       final List<String> trackedNames = resolveInGameNames(matchJson, trackedRiotIds);
@@ -219,12 +228,21 @@ public final class LeagueMatchTracker {
       final String analysis = LeagueAnalyzer.analyze(
           matchData.get(), timeline.orElse(null), trackedNames);
 
-      if (analysis != null && !analysis.isBlank()) {
-        postToChannel(analysis);
-        logger.info("League tracker: posted analysis for match {}", matchId);
+      if (analysis == null || analysis.isBlank()) {
+        logger.warn("League tracker: analysis returned empty for match {}", matchId);
+        return false;      }
+
+      if (analysis.contains("patrick-star") || analysis.contains("patrick-patrick-star")) {
+        logger.warn("League tracker: got patrick star fallback for match {} - will retry", matchId);
+        return false;
       }
+
+      postToChannel(analysis);
+      logger.info("League tracker: posted analysis for match {}", matchId);
+      return true;
     } catch (final RuntimeException e) {
       logger.error("League tracker: error processing match {}", matchId, e);
+      return false;
     }
   }
 

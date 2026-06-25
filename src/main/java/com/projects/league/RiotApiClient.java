@@ -42,10 +42,13 @@ public final class RiotApiClient {
         JsonParser.parseString(raw).getAsJsonObject().get("puuid").getAsString());
   }
 
+  /** Epoch seconds for June 23, 2026 00:00:00 UTC - ignore matches before this date. */
+  private static final long START_TIME_CUTOFF = 1782172800L;
+
   
   public static List<String> getRecentMatchIds(final String puuid, final int count) {
     final String url = AMERICAS + "/lol/match/v5/matches/by-puuid/" + puuid
-        + "/ids?start=0&count=" + count;
+        + "/ids?start=0&count=" + count + "&startTime=" + START_TIME_CUTOFF;
     final Optional<String> raw = fetchJson(url);
     if (raw.isEmpty()) {
       return List.of();

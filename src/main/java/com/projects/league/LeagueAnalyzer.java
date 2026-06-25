@@ -48,8 +48,9 @@ public final class LeagueAnalyzer {
   
   public static String analyze(final String matchDataJson, final String timelineJson,
       final List<String> trackedPlayerNames) {
+    final String trimmedMatch = trimMatchData(matchDataJson);
     final String events = extractTimelineEvents(timelineJson);
-    final String prompt = buildPrompt(matchDataJson, events, trackedPlayerNames);
+    final String prompt = buildPrompt(trimmedMatch, events, trackedPlayerNames);
 
     logger.info("[LEAGUE] Sending match to Opus for analysis (tracked: {})",
         String.join(", ", trackedPlayerNames));
@@ -62,6 +63,59 @@ public final class LeagueAnalyzer {
       return null;
     }
     return result;
+  }
+
+  
+  private static final Set<String> KEEP_FIELDS = Set.of(
+      "puuid", "riotIdGameName", "riotIdTagline", "championName", "teamId",
+      "kills", "deaths", "assists", "totalDamageDealtToChampions",
+      "totalDamageTaken", "goldEarned", "totalMinionsKilled", "neutralMinionsKilled",
+      "visionScore", "wardsPlaced", "wardsKilled", "win",
+      "teamPosition", "role", "lane", "champLevel",
+      "item0", "item1", "item2", "item3", "item4", "item5", "item6",
+      "summoner1Id", "summoner2Id", "firstBloodKill", "firstBloodAssist",
+      "doubleKills", "tripleKills", "quadraKills", "pentaKills",
+      "totalHealsOnTeammates", "damageDealtToObjectives", "dragonKills",
+      "baronKills", "turretKills", "inhibitorKills"
+  );
+
+  
+  static String trimMatchData(final String matchDataJson) {
+    try {
+      final JsonObject root = JsonParser.parseString(matchDataJson).getAsJsonObject();
+      final JsonObject info = root.getAsJsonObject("info");
+      final JsonObject trimmed = new JsonObject();
+
+      final JsonObject trimmedInfo = new JsonObject();
+      if (info.has("gameMode")) trimmedInfo.addProperty("gameMode", info.get("gameMode").getAsString());
+      if (info.has("gameDuration")) trimmedInfo.addProperty("gameDuration", info.get("gameDuration").getAsInt());
+      if (info.has("gameVersion")) trimmedInfo.addProperty("gameVersion", info.get("gameVersion").getAsString());
+      if (info.has("queueId")) trimmedInfo.addProperty("queueId", info.get("queueId").getAsInt());
+
+      final JsonArray participants = info.getAsJsonArray("participants");
+      final JsonArray trimmedParticipants = new JsonArray();
+      for (int i = 0; i < participants.size(); i++) {
+        final JsonObject p = participants.get(i).getAsJsonObject();
+        final JsonObject tp = new JsonObject();
+        for (final String field : KEEP_FIELDS) {
+          if (p.has(field)) {
+            tp.add(field, p.get(field));
+          }
+        }
+        trimmedParticipants.add(tp);
+      }
+      trimmedInfo.add("participants", trimmedParticipants);
+
+      if (info.has("teams")) {
+        trimmedInfo.add("teams", info.getAsJsonArray("teams"));
+      }
+
+      trimmed.add("info", trimmedInfo);
+      return new Gson().toJson(trimmed);
+    } catch (final RuntimeException e) {
+      logger.warn("Failed to trim match data, using original", e);
+      return matchDataJson;
+    }
   }
 
   private static String buildPrompt(final String matchData, final String events,
