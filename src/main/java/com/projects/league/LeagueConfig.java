@@ -12,7 +12,7 @@ import org.slf4j.LoggerFactory;
 public final class LeagueConfig {
   private static final Logger logger = LoggerFactory.getLogger(LeagueConfig.class);
 
-  private static final String DEFAULT_CHANNEL_ID = "1495574721331200020";  private static final String DEFAULT_SUMMONERS = "Player7#Soe,Member5#na1,Player6#7676";
+  private static final String DEFAULT_CHANNEL_ID = "1495574721331200020";  private static final String DEFAULT_SUMMONERS = "Player7#Soe,Member5#na1,Player6#7676,Player5#NA2,Member4#NA1";
 
   /** A tracked summoner identified by Riot ID (gameName#tagLine). */
   public record TrackedSummoner(String gameName, String tagLine) {
