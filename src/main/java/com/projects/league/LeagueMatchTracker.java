@@ -53,6 +53,8 @@ public final class LeagueMatchTracker {
   private static final Map<String, String> puuidCache = new HashMap<>();
   /** Match IDs that have already been analyzed or baselined. Insertion-ordered for trimming. */
   private static final Set<String> seenMatchIds = new LinkedHashSet<>();
+  /** Whether the initial baseline has been completed (persisted to state file). */
+  private static boolean baselined = false;
 
   private LeagueMatchTracker() {}
 
@@ -80,7 +82,14 @@ public final class LeagueMatchTracker {
         logger.error("League tracker: could not resolve any PUUIDs - tracker will not poll");
         return;
       }
-      populateBaseline();
+      if (!baselined) {
+        populateBaseline();
+        baselined = true;
+        saveState();
+        logger.info("League tracker: baseline completed and flagged");
+      } else {
+        logger.info("League tracker: baseline already done, skipping");
+      }
       SCHED.scheduleAtFixedRate(LeagueMatchTracker::poll,
           POLL_MINUTES * 60, POLL_MINUTES * 60, TimeUnit.SECONDS);
       logger.info("League tracker: polling started, {} PUUID(s) resolved, {} seen IDs loaded",
@@ -313,6 +322,9 @@ public final class LeagueMatchTracker {
           cache.entrySet().forEach(e ->
               puuidCache.put(e.getKey(), e.getValue().getAsString()));
         }
+        if (state.has("baselined")) {
+          baselined = state.get("baselined").getAsBoolean();
+        }
         logger.info("League tracker: loaded state - {} seen IDs, {} cached PUUIDs",
             seenMatchIds.size(), puuidCache.size());
       }
@@ -331,6 +343,7 @@ public final class LeagueMatchTracker {
       final JsonObject cache = new JsonObject();
       puuidCache.forEach(cache::addProperty);
       state.add("puuidCache", cache);
+      state.addProperty("baselined", baselined);
       Files.writeString(STATE_FILE, GSON.toJson(state), StandardCharsets.UTF_8);
     } catch (final IOException e) {
       logger.error("League tracker: failed to save state", e);
