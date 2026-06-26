@@ -24,8 +24,7 @@ function stripMarkdown(str) {
   return String(str).replace(/\*\*/g, '').replace(/\*/g, '').replace(/__/g, '').replace(/_/g, '');
 }
 
-function fetchUrl(url, redirects = 0) {
-  return new Promise((resolve, reject) => {
+function fetchUrl(url, redirects = 0) {  return new Promise((resolve, reject) => {
     if (redirects > 5) return reject(new Error('Too many redirects'));
     const mod = url.startsWith('https') ? https : http;
     const req = mod.get(url, { timeout: 8000, headers: { 'User-Agent': 'Mozilla/5.0' } }, res => {

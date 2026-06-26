@@ -520,8 +520,7 @@ public final class MessageListener extends ListenerAdapter {
         }
       }
 
-      if (isLoss && isTanner) {
-        logger.info("[text kept private]");
+      if (isLoss && isTanner) {        logger.info("[text kept private]");
         Thread.startVirtualThread(() -> {
           try {
             final String prompt = "[text kept private]"
@@ -1223,7 +1222,6 @@ public final class MessageListener extends ListenerAdapter {
       + "|what.*(missed|miss)"
       + ")"
   );
-
   private boolean wantsChatHistory(final String message) {
     return CHAT_HISTORY_PATTERN.matcher(message).find();
   }
@@ -1271,10 +1269,7 @@ public final class MessageListener extends ListenerAdapter {
     }
   }
 
-  /**
-   * Processes a queued @R mention that was missed while the bot was offline.
-   * Called by StartupMessageQueue on startup. Replies to the original message.
-   */
+  
   public static void processQueuedMention(final JDA jda, final TextChannel channel,
       final Message originalMessage) {
     final String raw = originalMessage.getContentRaw().trim();

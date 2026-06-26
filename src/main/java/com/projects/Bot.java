@@ -2,6 +2,7 @@ package com.projects;
 
 import com.projects.ai.ChannelRenameQueue;
 import com.projects.ai.FlairWordList;
+import com.projects.ai.ClaudeSessionLimitManager;
 import com.projects.ai.DailyMessageScheduler;
 import com.projects.ai.NightlyCompactionScheduler;
 import com.projects.ai.RebuildSummaryReporter;
@@ -69,6 +70,7 @@ public final class Bot {
       logger.info("Bot is online and ready!");
 
       ReadyCheckManager.setJDA(jda);
+      ClaudeSessionLimitManager.init(jda);
       ChannelRenameQueue.getInstance().init(jda);
       FlairWordList.loadFromDatabase();
       registerSlashCommands();

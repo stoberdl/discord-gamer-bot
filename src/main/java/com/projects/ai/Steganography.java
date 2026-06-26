@@ -4,7 +4,6 @@ import java.nio.charset.StandardCharsets;
 
 
 public final class Steganography {
-
   private static final char BIT_ZERO = '\u200B';  private static final char BIT_ONE  = '\u200C';  private static final char SEPARATOR = '\u200D';
   private static final char MARKER_START = '\uFEFF';  private static final char MARKER_END   = '\u2060';
   private Steganography() {}

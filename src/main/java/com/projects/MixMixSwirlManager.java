@@ -18,7 +18,6 @@ import org.slf4j.LoggerFactory;
 
 
 public class MixMixSwirlManager {
-
     private static final Logger logger = LoggerFactory.getLogger(MixMixSwirlManager.class);
 
     

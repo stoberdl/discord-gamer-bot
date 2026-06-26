@@ -100,7 +100,7 @@ public final class ClaudeCliRunner {
       cmd.add("json");
       cmd.add("--dangerously-skip-permissions");
       cmd.add("--model");
-      cmd.add("claude-opus-4-6");
+      cmd.add("claude-opus-4-8");
       if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
         cmd.add("--resume");
         cmd.add(resumeSessionId);
@@ -407,13 +407,19 @@ public final class ClaudeCliRunner {
       stdoutThread.join(5000);
       stderrThread.join(5000);
 
-      if (!stderr.isEmpty()) {
-        logger.warn("Claude CLI stderr: {}", stderr);
+      final String stderrStr = stderr.toString();
+      if (!stderrStr.isEmpty()) {
+        logger.warn("Claude CLI stderr: {}", stderrStr);
+        // Check for session limit info and update bot status
+        final String sessionLimitMsg = ClaudeSessionLimitManager.processStderr(stderrStr);
+        if (sessionLimitMsg != null) {
+          logger.info("Session limit captured, updating bot status");
+        }
       }
 
       final int exitCode = process.exitValue();
       if (exitCode != 0) {
-        logger.warn("Claude CLI exited with code {}: {}", exitCode, stderr);
+        logger.warn("Claude CLI exited with code {}: {}", exitCode, stderrStr);
         return "[text kept private]";
       }
 
