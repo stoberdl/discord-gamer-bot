@@ -186,6 +186,9 @@ public final class DiscordCommandExecutor {
 
           case "set_bot_avatar" -> resultText = executeSetBotAvatar(jda, cmd);
 
+          // === LEAGUE DATA ===
+          case "league_fetch" -> resultText = executeLeagueFetch();
+
           case "start_coding_session" -> {
             final String request = cmd.has("request") ? cmd.get("request").getAsString() : "code change requested";
             final String reqUserId = requestingUser != null ? requestingUser.getId() : null;
@@ -1712,6 +1715,19 @@ public final class DiscordCommandExecutor {
     } finally {
       if (tmp != null && tmp.exists()) tmp.delete();
     }
+  }
+
+  // ========== LEAGUE DATA ==========
+
+  private static String executeLeagueFetch() {
+    Thread.startVirtualThread(() -> {
+      try {
+        com.projects.league.LeagueDataStore.fetchAndSaveAll();
+      } catch (final Exception e) {
+        logger.error("league_fetch background task failed", e);
+      }
+    });
+    return "[league data fetch started - files will be saved to logs/league/]";
   }
 
   public record Result(String text, List<MessageEmbed> embeds, List<String> imagePaths, List<String> gifUrls) {

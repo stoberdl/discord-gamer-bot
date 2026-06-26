@@ -71,6 +71,10 @@ public final class LeagueMatchTracker {
 
     loadState();
     SCHED.schedule(LeagueMatchTracker::initialize, INITIAL_DELAY_SEC, TimeUnit.SECONDS);
+
+    // Daily cleanup of match data files older than 60 days
+    SCHED.scheduleAtFixedRate(LeagueDataStore::cleanupOldFiles,
+        24 * 60 * 60, 24 * 60 * 60, TimeUnit.SECONDS);
   }
 
   // ── initialization ─────────────────────────────────────────────────────
@@ -233,6 +237,16 @@ public final class LeagueMatchTracker {
       // Fetch timeline
       final Optional<String> timeline = RiotApiClient.getMatchTimeline(matchId);
       RiotApiClient.pause();
+
+      // Save full (untrimmed) match data to disk for each tracked player
+      for (final String riotId : trackedRiotIds) {
+        final int hash = riotId.lastIndexOf('#');
+        if (hash > 0 && hash < riotId.length() - 1) {
+          LeagueDataStore.saveMatchData(
+              riotId.substring(0, hash), riotId.substring(hash + 1),
+              matchId, matchData.get(), timeline.orElse(null));
+        }
+      }
 
       final String analysis = LeagueAnalyzer.analyze(
           matchData.get(), timeline.orElse(null), trackedNames);

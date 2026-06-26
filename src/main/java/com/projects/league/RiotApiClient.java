@@ -24,6 +24,7 @@ public final class RiotApiClient {
   private static final Logger logger = LoggerFactory.getLogger(RiotApiClient.class);
 
   private static final String AMERICAS = "https://americas.api.riotgames.com";
+  private static final String NA1 = "https://na1.api.riotgames.com";
   /** 1.5s between requests - safe under the 20 req/1s dev key limit. */
   private static final long SPACING_MS = 1500;
 
@@ -84,6 +85,16 @@ public final class RiotApiClient {
   /** Returns match timeline JSON for a match ID. */
   public static Optional<String> getMatchTimeline(final String matchId) {
     return fetchJson(AMERICAS + "/lol/match/v5/matches/" + matchId + "/timeline");
+  }
+
+  /** Returns summoner data (id, accountId, puuid, profileIconId, summonerLevel) by PUUID. */
+  public static Optional<String> getSummonerByPuuid(final String puuid) {
+    return fetchJson(NA1 + "/lol/summoner/v4/summoners/by-puuid/" + enc(puuid));
+  }
+
+  /** Returns league entries (ranked stats) for a summoner ID. */
+  public static Optional<String> getLeagueEntries(final String summonerId) {
+    return fetchJson(NA1 + "/lol/league/v4/entries/by-summoner/" + enc(summonerId));
   }
 
   /** Pauses between API calls to respect rate limits (20 req/1s, 100 req/2min). */
