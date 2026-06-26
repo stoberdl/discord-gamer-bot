@@ -59,6 +59,23 @@ public final class RiotApiClient {
     return ids;
   }
 
+  /** Returns recent match IDs with optional queue filter and no time cutoff (for on-demand lookups). */
+  public static List<String> getMatchIds(final String puuid, final int count, final Integer queueId) {
+    String url = AMERICAS + "/lol/match/v5/matches/by-puuid/" + puuid
+        + "/ids?start=0&count=" + count;
+    if (queueId != null) {
+      url += "&queue=" + queueId;
+    }
+    final Optional<String> raw = fetchJson(url);
+    if (raw.isEmpty()) {
+      return List.of();
+    }
+    final JsonArray arr = JsonParser.parseString(raw.get()).getAsJsonArray();
+    final List<String> ids = new ArrayList<>();
+    arr.forEach(e -> ids.add(e.getAsString()));
+    return ids;
+  }
+
   /** Returns full match data JSON for a match ID. */
   public static Optional<String> getMatchData(final String matchId) {
     return fetchJson(AMERICAS + "/lol/match/v5/matches/" + matchId);

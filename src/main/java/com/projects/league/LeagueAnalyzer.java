@@ -22,29 +22,21 @@ public final class LeagueAnalyzer {
       "GAME_END", "CHAMPION_SPECIAL_KILL", "TURRET_PLATE_DESTROYED");
 
   private static final String SYSTEM_PROMPT =
-      "[text kept private]"
+      "You are Member9 analyzing a League match your friends just played.\n\n"
+      + "Output EXACTLY two sections separated by a blank line:\n\n"
+      + "**Summary**\n"
+      + "3-5 sentences. Cover: winner, game length, early/mid/late flow, "
+      + "who inted hardest (deaths/KDA), who dominated (damage/carry). "
+      + "Name names. No bullet points.\n\n"
+      + "**[Player Name] - Coaching**\n"
       + "[text kept private]"
-      + "damage, vision, etc) and key timeline events (kills, objectives, buildings destroyed).\n\n"
-      + "Write a Discord post with EXACTLY two sections:\n\n"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "points, just one paragraph that tells the story of the match.\n\n"
-      + "2. **[Player Name] - Personal Impact & Coaching** - One shorter paragraph about how the "
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "Voice rules:\n"
-      + "- You are Member9. Lowercase, blunt, crude, funny, slightly unhinged.\n"
-      + "- Roast bad plays HARD. Praise good plays grudgingly.\n"
-      + "- 'really' as default intensifier. 'bro', 'lmao'.\n"
-      + "- League X/Twitter humor when it fits.\n"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "- Keep under 1800 characters total (Discord has a 2000 char limit).\n"
-      + "- Use Discord markdown (**bold** headers, etc).\n"
-      + "- The coaching tip should be genuinely useful, not just a roast.";
+      + "one concrete tip to improve. Repeat section for each tracked player.\n\n"
+      + "Voice: Member9. lowercase, blunt, crude, funny. "
+      + "Roast bad plays hard. Praise grudgingly. 'really' as intensifier. "
+      + "League X/Twitter humor when it fits. "
+      + "NEVER use em dashes - use regular dashes or restructure. "
+      + "Discord markdown for headers. "
+      + "HARD LIMIT: under 1500 characters total.";
 
   private LeagueAnalyzer() {}
 
@@ -101,9 +93,15 @@ public final class LeagueAnalyzer {
         final JsonObject p = participants.get(i).getAsJsonObject();
         final JsonObject tp = new JsonObject();
         for (final String field : KEEP_FIELDS) {
-          if (p.has(field)) {
-            tp.add(field, p.get(field));
+          if (!p.has(field)) {
+            continue;
           }
+          final var val = p.get(field);
+          if (val.isJsonPrimitive() && val.getAsJsonPrimitive().isNumber()
+              && val.getAsInt() == 0) {
+            continue;
+          }
+          tp.add(field, val);
         }
         trimmedParticipants.add(tp);
       }
@@ -124,11 +122,11 @@ public final class LeagueAnalyzer {
   private static String buildPrompt(final String matchData, final String events,
       final List<String> trackedNames) {
     final StringBuilder sb = new StringBuilder();
-    sb.append("Analyze this League match. Tracked player(s): ");
+    sb.append("Analyze this League match. Tracked: ");
     sb.append(String.join(", ", trackedNames));
-    sb.append("\n\n=== MATCH DATA ===\n");
+    sb.append("\nMATCH:\n");
     sb.append(matchData);
-    sb.append("\n\n=== KEY EVENTS (kills, objectives, buildings) ===\n");
+    sb.append("\nEVENTS:\n");
     sb.append(events);
     return sb.toString();
   }
@@ -151,6 +149,10 @@ public final class LeagueAnalyzer {
           final JsonObject event = events.get(j).getAsJsonObject();
           final String type = event.has("type") ? event.get("type").getAsString() : "";
           if (IMPORTANT_EVENTS.contains(type)) {
+            event.remove("position");
+            event.remove("bounty");
+            event.remove("shutdownBounty");
+            event.remove("killStreakLength");
             filtered.add(event);
           }
         }

@@ -2,6 +2,8 @@ package com.projects.league;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,6 +23,10 @@ public final class LeagueConfig {
     }
   }
 
+  /** Discord user ID -> Riot ID (gameName#tagLine) for on-demand lookups. */
+  private static final Map<String, String> DISCORD_TO_RIOT = Map.of(
+      "100000000000000001", "Player7#Soe",      "100000000000000021", "Member4#NA1",      "100000000000000022", "Member5#na1"  );
+
   private LeagueConfig() {}
 
   public static String getApiKey() {
@@ -35,6 +41,19 @@ public final class LeagueConfig {
   public static String getChannelId() {
     final String env = System.getenv("LEAGUE_CHANNEL_ID");
     return (env != null && !env.isBlank()) ? env.trim() : DEFAULT_CHANNEL_ID;
+  }
+
+  /** Returns the Riot ID for a Discord user, or empty if not mapped. */
+  public static Optional<TrackedSummoner> getRiotIdForDiscord(final String discordUserId) {
+    final String riotId = DISCORD_TO_RIOT.get(discordUserId);
+    if (riotId == null) {
+      return Optional.empty();
+    }
+    final int hash = riotId.lastIndexOf('#');
+    if (hash <= 0 || hash >= riotId.length() - 1) {
+      return Optional.empty();
+    }
+    return Optional.of(new TrackedSummoner(riotId.substring(0, hash), riotId.substring(hash + 1)));
   }
 
   /**
