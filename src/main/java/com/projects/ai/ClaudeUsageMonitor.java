@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Activity;
 import org.slf4j.Logger;
@@ -15,8 +16,9 @@ import org.slf4j.LoggerFactory;
 public final class ClaudeUsageMonitor {
   private static final Logger logger = LoggerFactory.getLogger(ClaudeUsageMonitor.class);
 
-  private static final long TICK_SECONDS = 300;  private static final long STATUS_REFRESH_MS = 15 * 60 * 1000L;
+  private static final long TICK_SECONDS = 120;  private static final long SAFETY_REFRESH_MS = 30 * 60 * 1000L;  private static final long POST_CALL_DELAY_SEC = 8;
   private static final Queue<Runnable> PENDING = new ConcurrentLinkedQueue<>();
+  private static final AtomicBoolean refreshScheduled = new AtomicBoolean(false);
   private static final ScheduledExecutorService SCHED =
       Executors.newSingleThreadScheduledExecutor(r -> {
         final Thread t = new Thread(r, "claude-usage-monitor");
@@ -36,6 +38,22 @@ public final class ClaudeUsageMonitor {
     logger.info("ClaudeUsageMonitor started");
   }
 
+  
+  public static void notifyClaudeUsed() {
+    if (jda == null) {
+      return;    }
+    if (refreshScheduled.compareAndSet(false, true)) {
+      SCHED.schedule(() -> {
+        refreshScheduled.set(false);
+        try {
+          applyUsage(CcquotaTracker.forceFetch());
+        } catch (final Exception e) {
+          logger.debug("post-call usage refresh failed: {}", e.getMessage());
+        }
+      }, POST_CALL_DELAY_SEC, TimeUnit.SECONDS);
+    }
+  }
+
   /**
    * Queues work to retry once Claude usage frees up. The retry should be idempotent and
    * re-enqueue itself if usage is still exhausted when it runs.
@@ -49,25 +67,29 @@ public final class ClaudeUsageMonitor {
     try {
       final boolean queuePending = !PENDING.isEmpty();
       final boolean statusStale =
-          System.currentTimeMillis() - lastStatusUpdate >= STATUS_REFRESH_MS;
+          System.currentTimeMillis() - lastStatusUpdate >= SAFETY_REFRESH_MS;
       if (!queuePending && !statusStale) {
         return;      }
-
-      final Usage usage = CcquotaTracker.fetch();
-      if (usage != null) {
-        updateStatus(usage);
-        lastStatusUpdate = System.currentTimeMillis();
-      }
-
-      if (queuePending && usage != null && usage.hasHeadroom()) {
-        drainQueue();
-      } else if (queuePending) {
+      final Usage usage = applyUsage(CcquotaTracker.fetch());
+      if (queuePending && (usage == null || !usage.hasHeadroom())) {
         logger.info("[USAGE] {} retr(ies) waiting - session {}%",
             PENDING.size(), usage != null ? usage.sessionPercent() : -1);
       }
     } catch (final Exception e) {
       logger.warn("ClaudeUsageMonitor tick failed: {}", e.getMessage());
     }
+  }
+
+  /** Updates the status from a reading and drains retries if usage has headroom. */
+  private static Usage applyUsage(final Usage usage) {
+    if (usage != null) {
+      updateStatus(usage);
+      lastStatusUpdate = System.currentTimeMillis();
+      if (!PENDING.isEmpty() && usage.hasHeadroom()) {
+        drainQueue();
+      }
+    }
+    return usage;
   }
 
   /** Runs each currently-pending retry once; ones that fail again re-enqueue themselves. */

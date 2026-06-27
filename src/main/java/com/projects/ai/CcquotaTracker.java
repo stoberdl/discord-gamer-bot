@@ -41,8 +41,18 @@ public final class CcquotaTracker {
 
   
   public static Usage fetch() {
+    return fetch(false);
+  }
+
+  
+  public static Usage forceFetch() {
+    return fetch(true);
+  }
+
+  private static Usage fetch(final boolean force) {
     final Usage current = cached;
-    if (current != null && System.currentTimeMillis() - current.fetchedAt() < CACHE_TTL_MS) {
+    if (!force && current != null
+        && System.currentTimeMillis() - current.fetchedAt() < CACHE_TTL_MS) {
       return current;
     }
     final boolean ran = ClaudeCliRunner.runUnderCliLock(CALL_TIMEOUT_SEC, () -> {
@@ -60,7 +70,6 @@ public final class CcquotaTracker {
   private static Usage runCcquota() {
     try {
       final ProcessBuilder pb = new ProcessBuilder("sh", "-c", "ccquota --json 2>/dev/null");
-      pb.environment().put("HOME", "/home/botuser");
       final Process proc = pb.start();
 
       final StringBuilder sb = new StringBuilder();

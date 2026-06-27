@@ -163,6 +163,7 @@ public final class ClaudeCliRunner {
       logger.error("[CODING] Coding turn failed", e);
       return null;
     } finally {
+      ClaudeUsageMonitor.notifyClaudeUsed();
       GLOBAL_CLI_LOCK.release();
     }
   }
@@ -357,7 +358,10 @@ public final class ClaudeCliRunner {
       return "Interrupted waiting for CLI slot.";
     }
     try {
-      return executeInternal(message, model, allowedTools, conversationContext, systemPromptOverride);
+      final String result =
+          executeInternal(message, model, allowedTools, conversationContext, systemPromptOverride);
+      ClaudeUsageMonitor.notifyClaudeUsed();
+      return result;
     } finally {
       GLOBAL_CLI_LOCK.release();
     }
