@@ -29,6 +29,8 @@ public final class ClaudeUsageMonitor {
 
   private static JDA jda;
   private static volatile long lastStatusUpdate;
+  
+  private static volatile int sessionPercentBeforeCall = -1;
 
   private ClaudeUsageMonitor() {}
 
@@ -44,10 +46,13 @@ public final class ClaudeUsageMonitor {
     if (jda == null) {
       return;    }
     if (refreshScheduled.compareAndSet(false, true)) {
+      final Usage before = CcquotaTracker.getCached();
+      sessionPercentBeforeCall = before != null ? before.sessionPercent() : -1;
       SCHED.schedule(() -> {
         refreshScheduled.set(false);
         try {
-          applyUsage(CcquotaTracker.forceFetch());
+          final Usage after = applyUsage(CcquotaTracker.forceFetch());
+          logSessionDelta(sessionPercentBeforeCall, after);
         } catch (final Exception e) {
           logger.debug("post-call usage refresh failed: {}", e.getMessage());
         }
@@ -108,6 +113,19 @@ public final class ClaudeUsageMonitor {
         logger.warn("[USAGE] deferred retry failed: {}", e.getMessage());
       }
     }
+  }
+
+  
+  private static void logSessionDelta(final int before, final Usage after) {
+    if (after == null || after.sessionPercent() < 0) {
+      return;    }
+    final int afterPct = after.sessionPercent();
+    if (before < 0) {
+      logger.info("[text kept private]", afterPct);
+      return;
+    }
+    logger.info("[USAGE] claude call session% delta: {}% -> {}% ({}{}%)",
+        before, afterPct, afterPct - before >= 0 ? "+" : "", afterPct - before);
   }
 
   private static void updateStatus(final Usage usage) {
