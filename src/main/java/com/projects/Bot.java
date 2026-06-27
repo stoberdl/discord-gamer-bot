@@ -3,6 +3,7 @@ package com.projects;
 import com.projects.ai.ChannelRenameQueue;
 import com.projects.ai.FlairWordList;
 import com.projects.ai.ClaudeSessionLimitManager;
+import com.projects.ai.ClaudeUsageMonitor;
 import com.projects.ai.DailyMessageScheduler;
 import com.projects.ai.NightlyCompactionScheduler;
 import com.projects.ai.RebuildSummaryReporter;
@@ -71,6 +72,7 @@ public final class Bot {
 
       ReadyCheckManager.setJDA(jda);
       ClaudeSessionLimitManager.init(jda);
+      ClaudeUsageMonitor.start(jda);
       ChannelRenameQueue.getInstance().init(jda);
       FlairWordList.loadFromDatabase();
       registerSlashCommands();
@@ -176,7 +178,6 @@ public final class Bot {
             Commands.slash("rdungeon", "Start a ready check for the dungeon crew (3)"),
             Commands.slash("rraid", "Start a ready check for the raid crew (6)"),
             Commands.slash("rg", "Get a random daily game to play"),
-            Commands.slash("mixmixswirl", "Toggle continuous channel shuffle - runs every 15s until you run it again"),
             Commands.slash("addword", "Add a word to R's substitution list (replaces 'flair' in responses)")
                 .addOption(OptionType.STRING, "word", "Word to add (max 15 chars)", true),
             Commands.slash("usage", "Show Claude AI usage stats")

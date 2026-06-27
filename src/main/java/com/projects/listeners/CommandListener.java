@@ -3,7 +3,6 @@ package com.projects.listeners;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.projects.MixMixSwirlManager;
 import com.projects.ReadyCheckManager;
 import com.projects.ai.FlairWordList;
 import com.projects.ai.GameOfTheDayProvider;
@@ -52,7 +51,6 @@ public class CommandListener extends ListenerAdapter {
       case "rraid" -> handlePresetReadyCheck(event, RAID_ROSTER);
       case "usage" -> handleUsage(event);
       case "rg" -> handleRandomGame(event);
-      case "mixmixswirl" -> handleMixMixSwirl(event);
       case "addword" -> handleAddWord(event);
       default -> {}
     }
@@ -187,20 +185,6 @@ public class CommandListener extends ListenerAdapter {
     final GameOfTheDayProvider.Game game = GameOfTheDayProvider.getRandom();
     event.reply("🎮 **Random Game:** [" + game.name() + "](" + game.url() + ")")
         .setSuppressEmbeds(true).queue();
-  }
-
-
-  private void handleMixMixSwirl(final SlashCommandInteractionEvent event) {
-    if (event.getGuild() == null) {
-      event.reply("[text kept private]").setEphemeral(true).queue();
-      return;
-    }
-    boolean started = MixMixSwirlManager.toggle(event.getGuild());
-    if (started) {
-      event.reply("[text kept private]").queue();
-    } else {
-      event.reply("[text kept private]").queue();
-    }
   }
 
   private void handleReadyCommand(final SlashCommandInteractionEvent event) {

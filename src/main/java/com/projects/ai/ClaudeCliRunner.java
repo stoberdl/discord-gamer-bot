@@ -30,6 +30,24 @@ public final class ClaudeCliRunner {
     return USER_LOCKS.computeIfAbsent(userId, k -> new Semaphore(1));
   }
 
+  
+  public static boolean runUnderCliLock(final long timeoutSeconds, final Runnable task) {
+    try {
+      if (!GLOBAL_CLI_LOCK.tryAcquire(timeoutSeconds, TimeUnit.SECONDS)) {
+        return false;
+      }
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+    try {
+      task.run();
+      return true;
+    } finally {
+      GLOBAL_CLI_LOCK.release();
+    }
+  }
+
   private ClaudeCliRunner() {}
 
   // ── In-depth coding flow ─────────────────────────────────────────────

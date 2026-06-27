@@ -1,0 +1,109 @@
+package com.projects.ai;
+
+import com.projects.ai.CcquotaTracker.Usage;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.entities.Activity;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+
+public final class ClaudeUsageMonitor {
+  private static final Logger logger = LoggerFactory.getLogger(ClaudeUsageMonitor.class);
+
+  private static final long TICK_SECONDS = 300;  private static final long STATUS_REFRESH_MS = 15 * 60 * 1000L;
+  private static final Queue<Runnable> PENDING = new ConcurrentLinkedQueue<>();
+  private static final ScheduledExecutorService SCHED =
+      Executors.newSingleThreadScheduledExecutor(r -> {
+        final Thread t = new Thread(r, "claude-usage-monitor");
+        t.setDaemon(true);
+        return t;
+      });
+
+  private static JDA jda;
+  private static volatile long lastStatusUpdate;
+
+  private ClaudeUsageMonitor() {}
+
+  /** Starts the status + retry scheduler. */
+  public static void start(final JDA jdaInstance) {
+    jda = jdaInstance;
+    SCHED.scheduleAtFixedRate(ClaudeUsageMonitor::tick, 20, TICK_SECONDS, TimeUnit.SECONDS);
+    logger.info("ClaudeUsageMonitor started");
+  }
+
+  /**
+   * Queues work to retry once Claude usage frees up. The retry should be idempotent and
+   * re-enqueue itself if usage is still exhausted when it runs.
+   */
+  public static void enqueueRetry(final Runnable retry) {
+    PENDING.offer(retry);
+    logger.info("[USAGE] queued a deferred reply for retry ({} pending)", PENDING.size());
+  }
+
+  private static void tick() {
+    try {
+      final boolean queuePending = !PENDING.isEmpty();
+      final boolean statusStale =
+          System.currentTimeMillis() - lastStatusUpdate >= STATUS_REFRESH_MS;
+      if (!queuePending && !statusStale) {
+        return;      }
+
+      final Usage usage = CcquotaTracker.fetch();
+      if (usage != null) {
+        updateStatus(usage);
+        lastStatusUpdate = System.currentTimeMillis();
+      }
+
+      if (queuePending && usage != null && usage.hasHeadroom()) {
+        drainQueue();
+      } else if (queuePending) {
+        logger.info("[USAGE] {} retr(ies) waiting - session {}%",
+            PENDING.size(), usage != null ? usage.sessionPercent() : -1);
+      }
+    } catch (final Exception e) {
+      logger.warn("ClaudeUsageMonitor tick failed: {}", e.getMessage());
+    }
+  }
+
+  /** Runs each currently-pending retry once; ones that fail again re-enqueue themselves. */
+  private static void drainQueue() {
+    final int batch = PENDING.size();
+    logger.info("[USAGE] usage recovered - draining {} deferred repl(ies)", batch);
+    for (int i = 0; i < batch; i++) {
+      final Runnable r = PENDING.poll();
+      if (r == null) {
+        break;
+      }
+      try {
+        r.run();
+      } catch (final Exception e) {
+        logger.warn("[USAGE] deferred retry failed: {}", e.getMessage());
+      }
+    }
+  }
+
+  private static void updateStatus(final Usage usage) {
+    if (jda == null) {
+      return;
+    }
+    try {
+      final String reset = usage.sessionReset().replaceAll("\\s*\\(.*\\)", "").trim();
+      final StringBuilder status = new StringBuilder();
+      status.append("Session ").append(usage.sessionPercent()).append('%');
+      if (!reset.isEmpty()) {
+        status.append(" · ").append(reset);
+      }
+      if (usage.weeklyPercent() >= 80) {
+        status.append(" · Wk ").append(usage.weeklyPercent()).append('%');
+      }
+      jda.getPresence().setActivity(Activity.customStatus(status.toString()));
+    } catch (final Exception e) {
+      logger.debug("Failed to set usage status: {}", e.getMessage());
+    }
+  }
+}

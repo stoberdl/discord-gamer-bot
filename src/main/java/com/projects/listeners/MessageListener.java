@@ -1,13 +1,14 @@
 package com.projects.listeners;
 
 import com.projects.ReadyCheckManager;
+import com.projects.ai.CcquotaTracker;
 import com.projects.ai.ClaudeCliRunner;
+import com.projects.ai.ClaudeUsageMonitor;
 import com.projects.ai.ConversationLogger;
 import com.projects.ai.RebuildSummaryReporter;
 import com.projects.ai.DiscordCommandExecutor;
 import com.projects.ai.JailbreakFilter;
 import com.projects.ai.ServerContextBuilder;
-import com.projects.ai.Steganography;
 import com.projects.botconfig.AiConfig;
 import com.projects.cluck.CluckCluckBoomEmbedBuilder;
 import com.projects.cluck.CluckCluckBoomGame;
@@ -121,8 +122,6 @@ public final class MessageListener extends ListenerAdapter {
           "https://discord.com/channels/1094411354112000065/1094773741977600063/1188632199168000067"
   );
 
-  private static final String LEAGUE_CHANNEL_ID = "1495574721331200020";
-  private static final String MEMBER9_USER_ID = "100000000000000022";
   private static final Pattern DISCORD_MSG_LINK_PATTERN = Pattern.compile(
       "https://discord\\.com/channels/(\\d+)/(\\d+)/(\\d+)");
 
@@ -145,9 +144,6 @@ public final class MessageListener extends ListenerAdapter {
     }
 
     if (event.getAuthor().isBot()) {
-      if (LEAGUE_CHANNEL_ID.equals(event.getChannel().getId())) {
-        Thread.startVirtualThread(() -> handleLeagueBotMessage(event));
-      }
       return;
     }
 
@@ -191,11 +187,6 @@ public final class MessageListener extends ListenerAdapter {
       }
     }
 
-    if (messageContent.startsWith("!steg")) {
-      handleSteg(event, messageContent);
-      return;
-    }
-
     if (messageContent.equalsIgnoreCase("cluck") || messageContent.equalsIgnoreCase("!cluck")) {
       handleCluck(event);
       return;
@@ -237,7 +228,6 @@ public final class MessageListener extends ListenerAdapter {
     }
   }
 
-  
   private void handleCluck(final MessageReceivedEvent event) {
     final String playerId = event.getAuthor().getId();
     final String playerName = event.getMember() != null
@@ -249,60 +239,6 @@ public final class MessageListener extends ListenerAdapter {
         .queue();
   }
 
-  private void handleSteg(final MessageReceivedEvent event, final String messageContent) {
-    final String args = messageContent.length() > 5 ? messageContent.substring(5).trim() : "";
-
-    if (args.startsWith("encode ")) {
-      final String rest = args.substring(7).trim();
-      final int sep = rest.indexOf(" | ");
-      if (sep < 0) {
-        event.getChannel().sendMessage(
-            "[text kept private]").queue();
-        return;
-      }
-      final String carrier = rest.substring(0, sep).trim();
-      final String secret  = rest.substring(sep + 3).trim();
-      if (carrier.isEmpty() || secret.isEmpty()) {
-        event.getChannel().sendMessage("[text kept private]").queue();
-        return;
-      }
-      try {
-        final String encoded = Steganography.encode(carrier, secret);
-        event.getChannel().sendMessage(encoded).queue();
-      } catch (final IllegalArgumentException e) {
-        event.getChannel().sendMessage("Error: " + e.getMessage()).queue();
-      }
-      return;
-    }
-
-    if (args.startsWith("decode") || args.isEmpty()) {
-      String textToDecode = args.startsWith("decode") ? args.substring(6).trim() : "";
-
-      if (textToDecode.isEmpty()) {
-        final Message ref = event.getMessage().getReferencedMessage();
-        if (ref != null) {
-          textToDecode = ref.getContentRaw();
-        }
-      }
-
-      if (textToDecode.isEmpty()) {
-        event.getChannel().sendMessage(
-            "[text kept private]").queue();
-        return;
-      }
-
-      final String secret = Steganography.decode(textToDecode);
-      if (secret == null || secret.isEmpty()) {
-        event.getChannel().sendMessage("No hidden message found.").queue();
-      } else {
-        event.getChannel().sendMessage("🔍 Hidden message: **" + secret + "**").queue();
-      }
-      return;
-    }
-
-    event.getChannel().sendMessage(
-        "[text kept private]").queue();
-  }
 
   private void handleRebuild(final MessageReceivedEvent event, final String messageContent) {
     final String userId = event.getAuthor().getId();
@@ -315,44 +251,11 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    final String instruction = messageContent.length() > 3
-        ? messageContent.substring(3).trim() : "";
-
-    if (instruction.isEmpty()) {
-      RebuildSummaryReporter.recordRebuildRequest(event.getChannel().getId(), userId, "");
-      event.getChannel().sendMessage("Rebuilding and restarting...").queue(
-          msg -> System.exit(42));
-      return;
-    }
-
-    event.getChannel().sendMessage("Working on it...").queue();
-    event.getChannel().sendTyping().queue();
-
-    Thread.startVirtualThread(() -> {
-      final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
-      Thread.startVirtualThread(() -> {
-        while (!typingStop.get()) {
-          event.getChannel().sendTyping().queue();
-          try { Thread.sleep(8000); } catch (InterruptedException e) { break; }
-        }
-      });
-      try {
-        final String tools = AiConfig.getAllowedToolsFlag(userId);
-        final String response = ClaudeCliRunner.run(instruction, "opus", tools, null, userId);
-
-        final String truncated = response.length() > 1800
-            ? response.substring(0, 1800) + "..." : response;
-        RebuildSummaryReporter.recordRebuildRequest(
-            event.getChannel().getId(), userId, instruction);
-        event.getChannel().sendMessage(truncated + "\n\nRebuilding...").queue(
-            msg -> System.exit(42));
-      } catch (final Exception e) {
-        logger.error("Rebuild instruction failed", e);
-        event.getChannel().sendMessage("Failed: " + e.getMessage()).queue();
-      } finally {
-        typingStop.set(true);
-      }
-    });
+    // Any `ree ...` just restarts and rebuilds. Inline-instruction coding was removed
+    // in favor of the start_coding_session flow.
+    RebuildSummaryReporter.recordRebuildRequest(event.getChannel().getId(), userId, "");
+    event.getChannel().sendMessage("Rebuilding and restarting...").queue(
+        msg -> System.exit(42));
   }
 
   private void handleRenameChannels(final MessageReceivedEvent event, final String messageContent) {
@@ -473,77 +376,6 @@ public final class MessageListener extends ListenerAdapter {
         typingStop.set(true);
       }
     });
-  }
-
-  private void handleLeagueBotMessage(final MessageReceivedEvent event) {
-    try {
-      final var embeds = event.getMessage().getEmbeds();
-      if (embeds.isEmpty()) return;
-      final String rawContent = event.getMessage().getContentRaw().toLowerCase();
-      final String botName = event.getAuthor().getName().toLowerCase();
-
-      final boolean isOpgg = botName.contains("op.gg") || botName.contains("opgg")
-          || botName.contains("op gg");
-
-      boolean isLoss = false;
-      boolean isTanner = rawContent.contains("member5");
-
-      for (final net.dv8tion.jda.api.entities.MessageEmbed embed : embeds) {
-        final String title = embed.getTitle() != null ? embed.getTitle().toLowerCase() : "";
-        final String desc = embed.getDescription() != null ? embed.getDescription().toLowerCase() : "";
-        final String authorName = embed.getAuthor() != null && embed.getAuthor().getName() != null
-            ? embed.getAuthor().getName().toLowerCase() : "";
-        final String footer = embed.getFooter() != null && embed.getFooter().getText() != null
-            ? embed.getFooter().getText().toLowerCase() : "";
-        final String embedUrl = embed.getUrl() != null ? embed.getUrl().toLowerCase() : "";
-
-        final boolean embedIsOpgg = embedUrl.contains("op.gg") || authorName.contains("op.gg")
-            || footer.contains("op.gg");
-
-        if (!isOpgg && !embedIsOpgg) continue;
-        if (authorName.contains("member5") || title.contains("member5")
-            || desc.contains("member5") || footer.contains("member5")) {
-          isTanner = true;
-        }
-
-        if (title.contains("defeat") || desc.startsWith("defeat")) {
-          isLoss = true;
-        }
-
-        if (embed.getColorRaw() != 0x1FFFFFFF) {
-          final int r = (embed.getColorRaw() >> 16) & 0xFF;
-          final int g = (embed.getColorRaw() >> 8) & 0xFF;
-          final int b = embed.getColorRaw() & 0xFF;
-          if (r > 150 && r > g * 2 && r > b * 2) {
-            isLoss = true;
-          }
-        }
-      }
-
-      if (isLoss && isTanner) {        logger.info("[text kept private]");
-        Thread.startVirtualThread(() -> {
-          try {
-            final String prompt = "[text kept private]"
-                + "[text kept private]"
-                + "[text kept private]"
-                + "[text kept private]";
-            final String roast = ClaudeCliRunner.run(prompt, "sonnet", "none", null, MEMBER9_USER_ID);
-            final String finalRoast = (roast == null || roast.isBlank())
-                ? "[text kept private]" : roast.trim();
-            final net.dv8tion.jda.api.entities.User member9 =
-                event.getJDA().retrieveUserById(MEMBER9_USER_ID).complete();
-            if (member9 != null) {
-              member9.openPrivateChannel().queue(ch -> ch.sendMessage(finalRoast).queue());
-              logger.info("[text kept private]", finalRoast);
-            }
-          } catch (final Exception ex) {
-            logger.warn("[text kept private]", ex.getMessage());
-          }
-        });
-      }
-    } catch (final Exception e) {
-      logger.debug("Loss watcher error: {}", e.getMessage());
-    }
   }
 
   private void handleLurkerResponse(final MessageReceivedEvent event) {
@@ -887,19 +719,12 @@ public final class MessageListener extends ListenerAdapter {
         }
       });
 
-      final boolean isSummarizeWithReply = wantsChatHistory(finalMessage) && referencedMessage != null;
-      final boolean isSummarizeNoReply = wantsChatHistory(finalMessage) && referencedMessage == null;
-
       File tempImageFile = null;
       final List<File> historyImageFiles = new ArrayList<>();
       try {
         // Download image attachment if present (from current or replied-to message)
         if (imageAttachment != null) {
           tempImageFile = downloadAttachment(imageAttachment);
-        }
-
-        if (isSummarizeNoReply && imageAttachment == null) {
-          historyImageFiles.addAll(collectImagesFromHistory(event));
         }
 
         // Build prompt: append image path(s) so Claude CLI loads them as vision input
@@ -947,9 +772,7 @@ public final class MessageListener extends ListenerAdapter {
 
         // Chat uses read-only tools — code changes go through start_coding_session CMD
         final String allowedTools = AiConfig.getChatToolsFlag(userId);
-        String conversationContext = isSummarizeWithReply
-            ? buildConversationContext(event)
-            : (isSummarizeNoReply ? buildFullChannelContext(event) : buildConversationContext(event));
+        String conversationContext = buildConversationContext(event);
         final String masterLog = loadMasterLog();
         if (masterLog != null) {
           conversationContext = masterLog + (conversationContext != null ? "\n\n" + conversationContext : "");
@@ -1012,28 +835,6 @@ public final class MessageListener extends ListenerAdapter {
         }
       }
     });
-  }
-
-  
-  private List<File> collectImagesFromHistory(final MessageReceivedEvent event) {
-    final List<File> result = new ArrayList<>();
-    try {
-      final List<Message> history = event.getChannel().getHistory().retrievePast(30).complete();
-      if (history == null) return result;
-      for (final Message msg : history) {
-        if (result.size() >= 3) break;
-        final Message.Attachment img = msg.getAttachments().stream()
-            .filter(MessageListener::isImageAttachment)
-            .findFirst().orElse(null);
-        if (img != null) {
-          final File tmp = downloadAttachment(img);
-          if (tmp != null) result.add(tmp);
-        }
-      }
-    } catch (final Exception e) {
-      logger.debug("collectImagesFromHistory failed: {}", e.getMessage());
-    }
-    return result;
   }
 
   /** Returns true if the attachment is a supported image type. */
@@ -1207,68 +1008,6 @@ public final class MessageListener extends ListenerAdapter {
     return false;
   }
 
-  private static final Pattern CHAT_HISTORY_PATTERN = Pattern.compile(
-      "(?i)("
-      + "[text kept private]"
-      + "|tldr|tl;dr"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "|last.*(message|few|\\d+)"
-      + "|what did \\S+ say"
-      + "|who said"
-      + "|what.*(in here|in this)"
-      + "|fill me in"
-      + "|bring me up to speed"
-      + "|what.*(missed|miss)"
-      + ")"
-  );
-  private boolean wantsChatHistory(final String message) {
-    return CHAT_HISTORY_PATTERN.matcher(message).find();
-  }
-
-  private String buildFullChannelContext(final MessageReceivedEvent event) {
-    try {
-      final long selfId = event.getJDA().getSelfUser().getIdLong();
-      final List<Message> history = event.getChannel().getHistory().retrievePast(50).complete();
-
-      if (history == null || history.isEmpty()) {
-        return null;
-      }
-
-      final List<Message> chronological = new ArrayList<>(history);
-      Collections.reverse(chronological);
-
-      final List<String> lines = new ArrayList<>();
-
-      for (final Message msg : chronological) {
-        final String content = msg.getContentRaw().trim();
-        if (content.isEmpty()) {
-          continue;
-        }
-
-        if (msg.getAuthor().getIdLong() == selfId && !msg.getEmbeds().isEmpty()) {
-          continue;
-        }
-
-        final String author = msg.getAuthor().getIdLong() == selfId
-            ? "R (you)"
-            : msg.getAuthor().getName();
-        final String truncated = content.length() > 300 ? content.substring(0, 300) + "..." : content;
-        lines.add(author + ": " + truncated);
-      }
-
-      if (lines.isEmpty()) {
-        return null;
-      }
-
-      return "[text kept private]" + String.join("\n", lines);
-
-    } catch (final Exception e) {
-      logger.debug("[text kept private]", e.getMessage());
-      return null;
-    }
-  }
-
   
   public static void processQueuedMention(final JDA jda, final TextChannel channel,
       final Message originalMessage) {
@@ -1280,6 +1019,15 @@ public final class MessageListener extends ListenerAdapter {
 
     final String userId = originalMessage.getAuthor().getId();
     final String userName = originalMessage.getAuthor().getName();
+
+    // If usage is known-exhausted, don't even spend the call - defer the whole thing.
+    final CcquotaTracker.Usage usage = CcquotaTracker.getCached();
+    if (usage != null && !usage.hasHeadroom()) {
+      logger.info("[QUEUE] usage exhausted (session {}%) - deferring reply to {}",
+          usage.sessionPercent(), userName);
+      ClaudeUsageMonitor.enqueueRetry(() -> processQueuedMention(jda, channel, originalMessage));
+      return;
+    }
 
     logger.info("[QUEUE] Replying to missed message from {} in #{}", userName, channel.getName());
     ConversationLogger.logMessage(userName, userId, "[queued] " + raw);
@@ -1319,6 +1067,13 @@ public final class MessageListener extends ListenerAdapter {
         final String model = opusGuild ? "opus" : "sonnet";
         final String response = ClaudeCliRunner.runWithTracking(
             mentionText, model, allowedTools, conversationContext, userId);
+
+        // Usage exhausted / CLI error -> defer for retry instead of posting the fallback gif
+        if (response == null || response.contains("patrick-star")) {
+          logger.warn("[QUEUE] got usage fallback for {} - deferring reply for retry", userName);
+          ClaudeUsageMonitor.enqueueRetry(() -> processQueuedMention(jda, channel, originalMessage));
+          return;
+        }
 
         final var result = DiscordCommandExecutor.parseAndExecute(
             response, jda, channel.getId(), member, originalMessage.getId());
