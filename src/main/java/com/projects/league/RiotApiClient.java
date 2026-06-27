@@ -46,10 +46,10 @@ public final class RiotApiClient {
   /** Epoch seconds for June 23, 2026 00:00:00 UTC - ignore matches before this date. */
   private static final long START_TIME_CUTOFF = 1782172800L;
 
-  
+  /** Returns recent match IDs for a PUUID (all queues from 6/23/2026 onward; ARAM filtered later). */
   public static List<String> getRecentMatchIds(final String puuid, final int count) {
     final String url = AMERICAS + "/lol/match/v5/matches/by-puuid/" + puuid
-        + "/ids?start=0&count=" + count + "&type=ranked&startTime=" + START_TIME_CUTOFF;
+        + "/ids?start=0&count=" + count + "&startTime=" + START_TIME_CUTOFF;
     final Optional<String> raw = fetchJson(url);
     if (raw.isEmpty()) {
       return List.of();
@@ -95,6 +95,11 @@ public final class RiotApiClient {
   /** Returns league entries (ranked stats) for a summoner ID. */
   public static Optional<String> getLeagueEntries(final String summonerId) {
     return fetchJson(NA1 + "/lol/league/v4/entries/by-summoner/" + enc(summonerId));
+  }
+
+  /** Returns league entries (ranked stats) for a PUUID. */
+  public static Optional<String> getLeagueEntriesByPuuid(final String puuid) {
+    return fetchJson(NA1 + "/lol/league/v4/entries/by-puuid/" + enc(puuid));
   }
 
   /** Pauses between API calls to respect rate limits (20 req/1s, 100 req/2min). */

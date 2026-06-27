@@ -12,6 +12,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -20,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -216,9 +220,10 @@ public final class LeagueMatchTracker {
       final JsonObject matchJson = JsonParser.parseString(matchData.get()).getAsJsonObject();
       final JsonObject info = matchJson.getAsJsonObject("info");
 
+      // Filter: skip ARAM only - every other mode gets summarized. Mark as seen to skip next time.
       final String gameMode = info.has("gameMode") ? info.get("gameMode").getAsString() : "";
-      if (!"CLASSIC".equals(gameMode)) {
-        logger.info("League tracker: skipping non-SR match {} (mode: {})", matchId, gameMode);
+      if ("ARAM".equals(gameMode)) {
+        logger.info("League tracker: skipping ARAM match {}", matchId);
         return true;      }
 
       // Filter: skip remakes (< 5 min) - mark as seen to skip next time
@@ -260,7 +265,8 @@ public final class LeagueMatchTracker {
         return false;
       }
 
-      postToChannel(analysis);
+      final String title = buildTitle(matchJson, trackedRiotIds);
+      postToChannel(title != null ? title + "\n\n" + analysis : analysis);
       logger.info("League tracker: posted analysis for match {}", matchId);
       return true;
     } catch (final RuntimeException e) {
@@ -301,6 +307,113 @@ public final class LeagueMatchTracker {
       }
     }
     return names;
+  }
+
+  // ── summary title ────────────────────────────────────────────────────────
+
+  private static final ZoneId EASTERN = ZoneId.of("America/New_York");
+  private static final DateTimeFormatter WHEN_FMT =
+      DateTimeFormatter.ofPattern("MMM d, h:mma z").withZone(EASTERN);
+
+  /** Short-lived per-PUUID rank cache so a night of games doesn't re-fetch every lobby. */
+  private record CachedRank(LeagueRank.Rank rank, long fetchedAt) {}
+
+  private static final Map<String, CachedRank> RANK_CACHE = new ConcurrentHashMap<>();
+  private static final long RANK_TTL_MS = 2 * 60 * 60 * 1000L;
+  
+  private static String buildTitle(final JsonObject matchJson, final Set<String> trackedRiotIds) {
+    try {
+      final JsonObject info = matchJson.getAsJsonObject("info");
+
+      final Set<String> trackedPuuids = new HashSet<>();
+      for (final String riotId : trackedRiotIds) {
+        final String p = puuidCache.get(riotId);
+        if (p != null) {
+          trackedPuuids.add(p);
+        }
+      }
+
+      final JsonArray participants = info.getAsJsonArray("participants");
+      final List<Integer> allRungs = new ArrayList<>();
+      final List<String> trackedParts = new ArrayList<>();
+
+      for (int i = 0; i < participants.size(); i++) {
+        final JsonObject p = participants.get(i).getAsJsonObject();
+        final String puuid = p.has("puuid") ? p.get("puuid").getAsString() : "";
+        if (puuid.isEmpty()) {
+          continue;
+        }
+        final Optional<LeagueRank.Rank> rank = lookupRank(puuid);
+        rank.ifPresent(r -> allRungs.add(r.rung()));
+
+        if (trackedPuuids.contains(puuid)) {
+          final String name = p.has("riotIdGameName")
+              ? p.get("riotIdGameName").getAsString() : "Unknown";
+          final String champ = p.has("championName")
+              ? p.get("championName").getAsString() : "?";
+          final String rankStr = rank.map(LeagueRank.Rank::pretty).orElse("Unranked");
+          trackedParts.add("**" + name + "** " + champ + " · " + rankStr);
+        }
+      }
+
+      final int queueId = info.has("queueId") ? info.get("queueId").getAsInt() : 0;
+      final String gameMode = info.has("gameMode") ? info.get("gameMode").getAsString() : "";
+      final int dur = info.has("gameDuration") ? info.get("gameDuration").getAsInt() : 0;
+      final long epochMs = info.has("gameEndTimestamp") ? info.get("gameEndTimestamp").getAsLong()
+          : info.has("gameCreation") ? info.get("gameCreation").getAsLong() : 0L;
+
+      final StringBuilder sb = new StringBuilder("## ").append(queueName(queueId, gameMode));
+      sb.append('\n');
+      if (!trackedParts.isEmpty()) {
+        sb.append(String.join("  |  ", trackedParts));
+        sb.append("  |  Lobby Avg: ").append(LeagueRank.averageRank(allRungs));
+      } else {
+        sb.append("Lobby Avg: ").append(LeagueRank.averageRank(allRungs));
+      }
+      sb.append("\n-# ");
+      if (dur > 0) {
+        sb.append(dur / 60).append(':').append(String.format("%02d", dur % 60)).append(" · ");
+      }
+      sb.append(epochMs > 0 ? WHEN_FMT.format(Instant.ofEpochMilli(epochMs)) : "");
+      return sb.toString();
+    } catch (final RuntimeException e) {
+      logger.warn("League tracker: failed to build title", e);
+      return null;
+    }
+  }
+
+  /** Looks up a player's solo rank by PUUID, caching the result for {@link #RANK_TTL_MS}. */
+  private static Optional<LeagueRank.Rank> lookupRank(final String puuid) {
+    final CachedRank cached = RANK_CACHE.get(puuid);
+    if (cached != null && System.currentTimeMillis() - cached.fetchedAt() < RANK_TTL_MS) {
+      return Optional.ofNullable(cached.rank());
+    }
+    final Optional<String> json = RiotApiClient.getLeagueEntriesByPuuid(puuid);
+    RiotApiClient.pause();
+    final LeagueRank.Rank rank = json.flatMap(LeagueRank::parseSolo).orElse(null);
+    RANK_CACHE.put(puuid, new CachedRank(rank, System.currentTimeMillis()));
+    return Optional.ofNullable(rank);
+  }
+
+  /** Maps a queueId to a readable label, falling back to the title-cased game mode. */
+  private static String queueName(final int queueId, final String gameMode) {
+    return switch (queueId) {
+      case 420 -> "Ranked Solo/Duo";
+      case 440 -> "Ranked Flex";
+      case 400 -> "Normal Draft";
+      case 430 -> "Normal Blind";
+      case 490 -> "Quickplay";
+      case 700 -> "Clash";
+      case 710 -> "Ranked 5v5";
+      case 1700 -> "Arena";
+      case 900, 1900 -> "URF";
+      default -> {
+        if (gameMode == null || gameMode.isEmpty()) {
+          yield "Summoner's Rift";
+        }
+        yield gameMode.charAt(0) + gameMode.substring(1).toLowerCase();
+      }
+    };
   }
 
   private static void postToChannel(final String analysis) {

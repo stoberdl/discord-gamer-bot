@@ -5,9 +5,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.projects.ai.ClaudeCliRunner;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -60,45 +57,7 @@ public final class LeagueAnalyzer {
       logger.warn("[LEAGUE] Opus returned empty analysis");
       return null;
     }
-    final String header = buildHeader(matchDataJson);
-    return header != null ? header + "\n\n" + result : result;
-  }
-
-  private static final ZoneId EASTERN = ZoneId.of("America/New_York");
-  private static final DateTimeFormatter WHEN_FMT =
-      DateTimeFormatter.ofPattern("MMM d, h:mma z").withZone(EASTERN);
-
-  
-  static String buildHeader(final String matchDataJson) {
-    try {
-      final JsonObject info =
-          JsonParser.parseString(matchDataJson).getAsJsonObject().getAsJsonObject("info");
-      final int queueId = info.has("queueId") ? info.get("queueId").getAsInt() : 0;
-      final String queue = switch (queueId) {
-        case 420 -> "Ranked Solo/Duo";
-        case 440 -> "Ranked Flex";
-        case 400 -> "Normal Draft";
-        case 430 -> "Normal Blind";
-        case 490 -> "Quickplay";
-        case 450 -> "ARAM";
-        case 700, 720 -> "Clash";
-        default -> "Summoner's Rift";
-      };
-      final StringBuilder h = new StringBuilder("## ").append(queue);
-      final int dur = info.has("gameDuration") ? info.get("gameDuration").getAsInt() : 0;
-      if (dur > 0) {
-        h.append(" · ").append(dur / 60).append(':').append(String.format("%02d", dur % 60));
-      }
-      final long epochMs = info.has("gameEndTimestamp") ? info.get("gameEndTimestamp").getAsLong()
-          : info.has("gameCreation") ? info.get("gameCreation").getAsLong() : 0L;
-      if (epochMs > 0) {
-        h.append(" · ").append(WHEN_FMT.format(Instant.ofEpochMilli(epochMs)));
-      }
-      return h.toString();
-    } catch (final RuntimeException e) {
-      logger.warn("Failed to build match header", e);
-      return null;
-    }
+    return result;
   }
 
   
