@@ -22,7 +22,20 @@ import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Persists full Riot API match data and summoner profiles to disk.
+ * Files are organized by summoner and match, and auto-cleaned after 30 days.
+ *
+ * <p>Structure:
+ * <pre>
+ *   logs/league/{gameName}_{tagLine}/
+ *     profile.json                         (summoner + ranked stats)
+ *     matches/
+ *       {YYYY-MM-DD}_{matchId}.json        (full match data + timeline)
+ * </pre>
+ *
+ * <p>Claude reads these files via Read/Glob tools when answering League questions.
+ */
 public final class LeagueDataStore {
   private static final Logger logger = LoggerFactory.getLogger(LeagueDataStore.class);
 
@@ -30,7 +43,7 @@ public final class LeagueDataStore {
       Paths.get(AppPaths.PROJECT_DIR, "logs/league");
   private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
   private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-  private static final int CLEANUP_DAYS = 60;
+  private static final int CLEANUP_DAYS = 30;
   private static final int RECENT_MATCH_COUNT = 10;
 
   private LeagueDataStore() {}
@@ -221,7 +234,7 @@ public final class LeagueDataStore {
 
   // ── cleanup ────────────────────────────────────────────────────────────
 
-  
+  /** Deletes match files older than 30 days. Called daily. */
   public static void cleanupOldFiles() {
     try {
       if (!Files.exists(BASE_DIR)) return;

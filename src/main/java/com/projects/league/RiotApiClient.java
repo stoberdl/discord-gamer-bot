@@ -49,7 +49,7 @@ public final class RiotApiClient {
   
   public static List<String> getRecentMatchIds(final String puuid, final int count) {
     final String url = AMERICAS + "/lol/match/v5/matches/by-puuid/" + puuid
-        + "/ids?start=0&count=" + count + "&startTime=" + START_TIME_CUTOFF;
+        + "/ids?start=0&count=" + count + "&type=ranked&startTime=" + START_TIME_CUTOFF;
     final Optional<String> raw = fetchJson(url);
     if (raw.isEmpty()) {
       return List.of();

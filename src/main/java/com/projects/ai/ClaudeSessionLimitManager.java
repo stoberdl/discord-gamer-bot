@@ -1,5 +1,8 @@
 package com.projects.ai;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.dv8tion.jda.api.JDA;
@@ -36,23 +39,62 @@ public final class ClaudeSessionLimitManager {
       return null;
     }
 
-    final Pattern sessionLimitPattern =
-        Pattern.compile("Session limit resets\\s+([\\d:]+(?:AM|PM)\\s*\\([^)]+\\))", Pattern.CASE_INSENSITIVE);
-    final Matcher matcher = sessionLimitPattern.matcher(stderr);
+    final String resetTime = parseResetTime(stderr);
+    if (resetTime == null) {
+      return null;
+    }
 
-    if (matcher.find()) {
-      final String resetTime = matcher.group(1).trim();
-      lastSessionLimit = resetTime;
-      logger.info("Captured Claude session limit: {}", resetTime);
+    lastSessionLimit = resetTime;
+    logger.info("Captured Claude session limit: {}", resetTime);
 
-      // Only attempt to update JDA presence if JDA was initialized
-      if (jda != null) {
-        updateBotStatus(resetTime);
-      } else {
-        logger.debug("JDA not initialized; skipping presence update");
+    // Only attempt to update JDA presence if JDA was initialized
+    if (jda != null) {
+      updateBotStatus(resetTime);
+    } else {
+      logger.debug("JDA not initialized; skipping presence update");
+    }
+
+    return "[text kept private]";
+  }
+
+  /** Eastern time zone used to format epoch reset timestamps. */
+  private static final ZoneId EASTERN = ZoneId.of("America/New_York");
+  private static final DateTimeFormatter RESET_FMT =
+      DateTimeFormatter.ofPattern("h:mma z").withZone(EASTERN);
+
+  /**
+   * Extracts a human-readable reset time from Claude CLI stderr. Handles the headless
+   * usage-limit format ("Claude AI usage limit reached|&lt;epoch&gt;"), the interactive
+   * "Session limit resets ..." line, and the generic "limit will reset at ..." phrasing.
+   * Returns null if no limit message is present.
+   */
+  private static String parseResetTime(final String stderr) {
+    // Headless format: "Claude AI usage limit reached|1751569200" (epoch seconds)
+    final Matcher epoch =
+        Pattern.compile("usage limit reached\\|(\\d+)", Pattern.CASE_INSENSITIVE).matcher(stderr);
+    if (epoch.find()) {
+      try {
+        return RESET_FMT.format(Instant.ofEpochSecond(Long.parseLong(epoch.group(1))));
+      } catch (final Exception e) {
+        logger.warn("Failed to format reset epoch: {}", e.getMessage());
+        return "soon";
       }
+    }
 
-      return "[text kept private]";
+    // Interactive format: "Session limit resets HH:MMAM/PM (timezone)"
+    final Matcher session = Pattern.compile(
+        "Session limit resets\\s+([\\d:]+(?:AM|PM)\\s*\\([^)]+\\))",
+        Pattern.CASE_INSENSITIVE).matcher(stderr);
+    if (session.find()) {
+      return session.group(1).trim();
+    }
+
+    // Generic phrasing: "limit will reset at 3pm" / "limit reached. Resets 3pm"
+    final Matcher generic = Pattern.compile(
+        "limit (?:will reset at|reset[s]?)\\s+([\\d:]+\\s*(?:am|pm)?(?:\\s*\\([^)]+\\))?)",
+        Pattern.CASE_INSENSITIVE).matcher(stderr);
+    if (generic.find()) {
+      return generic.group(1).trim();
     }
 
     return null;
