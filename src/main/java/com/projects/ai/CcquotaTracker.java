@@ -67,9 +67,12 @@ public final class CcquotaTracker {
     return cached;
   }
 
+  private static final String PROJECT_DIR = com.projects.botconfig.AppPaths.PROJECT_DIR;
+
   private static Usage runCcquota() {
     try {
-      final ProcessBuilder pb = new ProcessBuilder("sh", "-c", "ccquota --json 2>/dev/null");
+      final ProcessBuilder pb = new ProcessBuilder("bash", "scripts/claude-usage.sh");
+      pb.directory(new java.io.File(PROJECT_DIR));
       final Process proc = pb.start();
 
       final StringBuilder sb = new StringBuilder();

@@ -8,6 +8,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.OnlineStatus;
 import net.dv8tion.jda.api.entities.Activity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -123,7 +124,11 @@ public final class ClaudeUsageMonitor {
       if (usage.weeklyPercent() >= 80) {
         status.append(" · Wk ").append(usage.weeklyPercent()).append('%');
       }
-      jda.getPresence().setActivity(Activity.customStatus(status.toString()));
+      // Red (DND) when a limit is maxed - red reads as "error/issue" at a glance. Green otherwise.
+      final boolean maxed = usage.sessionMaxed() || usage.weeklyMaxed();
+      jda.getPresence().setPresence(
+          maxed ? OnlineStatus.DO_NOT_DISTURB : OnlineStatus.ONLINE,
+          Activity.customStatus(status.toString()));
     } catch (final Exception e) {
       logger.debug("Failed to set usage status: {}", e.getMessage());
     }
