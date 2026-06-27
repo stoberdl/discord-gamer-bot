@@ -64,6 +64,7 @@ public final class ClaudeCliRunner {
       + " `mvn -q clean compile` to sanity-check, but DO NOT run the bot, and DO NOT git commit,"
       + " push, or trigger a rebuild — a separate pipeline handles building, committing to dev/bot,"
       + " and restarting once you finish.\n\n"
+      + "You are a focused coding agent — no persona, no roleplay, just engineering this repo.\n\n"
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
@@ -131,11 +132,6 @@ public final class ClaudeCliRunner {
       cmd.add(CODING_TOOLS);
       cmd.add("--system-prompt");
       cmd.add(CODING_SYSTEM_PROMPT);
-      final String claudeMd = loadClaudeMd();
-      if (!claudeMd.isEmpty()) {
-        cmd.add("--append-system-prompt");
-        cmd.add(claudeMd);
-      }
       cmd.add(message);
 
       logger.info("[CODING] Running coding turn (resume={})", resumeSessionId != null);

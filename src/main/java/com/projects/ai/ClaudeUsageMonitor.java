@@ -17,7 +17,7 @@ import org.slf4j.LoggerFactory;
 public final class ClaudeUsageMonitor {
   private static final Logger logger = LoggerFactory.getLogger(ClaudeUsageMonitor.class);
 
-  private static final long TICK_SECONDS = 120;  private static final long SAFETY_REFRESH_MS = 30 * 60 * 1000L;  private static final long POST_CALL_DELAY_SEC = 8;
+  private static final long TICK_SECONDS = 120;  private static final long PERIODIC_REFRESH_MS = 5 * 60 * 1000L;  private static final long POST_CALL_DELAY_SEC = 8;
   private static final Queue<Runnable> PENDING = new ConcurrentLinkedQueue<>();
   private static final AtomicBoolean refreshScheduled = new AtomicBoolean(false);
   private static final ScheduledExecutorService SCHED =
@@ -68,7 +68,7 @@ public final class ClaudeUsageMonitor {
     try {
       final boolean queuePending = !PENDING.isEmpty();
       final boolean statusStale =
-          System.currentTimeMillis() - lastStatusUpdate >= SAFETY_REFRESH_MS;
+          System.currentTimeMillis() - lastStatusUpdate >= PERIODIC_REFRESH_MS;
       if (!queuePending && !statusStale) {
         return;      }
       final Usage usage = applyUsage(CcquotaTracker.fetch());
