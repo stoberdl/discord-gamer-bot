@@ -226,6 +226,12 @@ public final class LeagueMatchTracker {
         logger.info("League tracker: skipping ARAM match {}", matchId);
         return true;      }
 
+      final int queueId = info.has("queueId") ? info.get("queueId").getAsInt() : 0;
+      final String gameType = info.has("gameType") ? info.get("gameType").getAsString() : "";
+      if (isBotGame(queueId, gameType)) {
+        logger.info("League tracker: skipping bot/AI match {} (queue {})", matchId, queueId);
+        return true;      }
+
       // Filter: skip remakes (< 5 min) - mark as seen to skip next time
       final int duration = info.has("gameDuration") ? info.get("gameDuration").getAsInt() : 0;
       if (duration < MIN_GAME_DURATION_SEC) {
@@ -273,6 +279,15 @@ public final class LeagueMatchTracker {
       logger.error("League tracker: error processing match {}", matchId, e);
       return false;
     }
+  }
+
+  /** Bot / co-op vs AI queue IDs (legacy + current 870/880/890). */
+  private static final Set<Integer> BOT_QUEUE_IDS =
+      Set.of(800, 810, 820, 830, 840, 850, 860, 870, 880, 890);
+
+  /** True for bot / co-op vs AI / tutorial games, which should not be analyzed or logged. */
+  private static boolean isBotGame(final int queueId, final String gameType) {
+    return BOT_QUEUE_IDS.contains(queueId) || "TUTORIAL_GAME".equals(gameType);
   }
 
   /**
