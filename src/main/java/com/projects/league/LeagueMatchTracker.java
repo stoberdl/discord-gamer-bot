@@ -440,11 +440,38 @@ public final class LeagueMatchTracker {
       logger.warn("League tracker: channel {} not found", LeagueConfig.getChannelId());
       return;
     }
-    final String message = analysis.length() > 2000
-        ? analysis.substring(0, 1997) + "..." : analysis;
-    channel.sendMessage(message).queue(
-        null,
-        err -> logger.warn("League tracker: failed to post analysis: {}", err.getMessage()));
+    for (final String chunk : splitForDiscord(analysis, 2000)) {
+      channel.sendMessage(chunk).queue(
+          null,
+          err -> logger.warn("League tracker: failed to post analysis: {}", err.getMessage()));
+    }
+  }
+
+  /**
+   * Splits text into Discord-sendable chunks no longer than {@code limit} chars,
+   * preferring to break on paragraph then line boundaries to keep markdown intact.
+   */
+  static List<String> splitForDiscord(final String text, final int limit) {
+    final List<String> chunks = new ArrayList<>();
+    String rest = text == null ? "" : text;
+    while (rest.length() > limit) {
+      int cut = rest.lastIndexOf("\n\n", limit);
+      if (cut <= 0) {
+        cut = rest.lastIndexOf('\n', limit);
+      }
+      if (cut <= 0) {
+        cut = rest.lastIndexOf(' ', limit);
+      }
+      if (cut <= 0) {
+        cut = limit;
+      }
+      chunks.add(rest.substring(0, cut).stripTrailing());
+      rest = rest.substring(cut).stripLeading();
+    }
+    if (!rest.isBlank()) {
+      chunks.add(rest);
+    }
+    return chunks;
   }
 
   // ── state persistence ──────────────────────────────────────────────────

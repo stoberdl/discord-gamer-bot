@@ -14,16 +14,20 @@ import org.slf4j.LoggerFactory;
 public final class LeagueAnalyzer {
   private static final Logger logger = LoggerFactory.getLogger(LeagueAnalyzer.class);
 
-  private static final int CLI_WAIT_SECONDS = 120;
+  private static final int CLI_WAIT_SECONDS = 180;
 
   
   private static final Set<String> IMPORTANT_EVENTS = Set.of(
       "CHAMPION_KILL", "BUILDING_KILL", "ELITE_MONSTER_KILL",
       "GAME_END", "CHAMPION_SPECIAL_KILL", "TURRET_PLATE_DESTROYED");
 
+  
+  private static final Set<String> BUILD_EVENTS = Set.of(
+      "ITEM_PURCHASED", "SKILL_LEVEL_UP");
+
   private static final String SYSTEM_PROMPT =
       "You are Member9 analyzing a League match your friends just played.\n\n"
-      + "Output EXACTLY two sections separated by a blank line:\n\n"
+      + "Output a Summary section, then one Coaching section per tracked player.\n\n"
       + "**Summary**\n"
       + "4-6 sentences. Cover: winner, game length, early/mid/late flow, "
       + "who inted hardest (deaths/KDA), who dominated (damage/carry). "
@@ -35,13 +39,26 @@ public final class LeagueAnalyzer {
       + "is an emerald-ish lobby. Name names. No bullet points.\n\n"
       + "**[Player Name] - Coaching**\n"
       + "[text kept private]"
-      + "one concrete tip to improve. Repeat section for each tracked player.\n\n"
+      + "[text kept private]"
+      + "LOLALYTICS OPTIMAL BUILD blocks provided for that player's champion+role:\n"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "what the matchup wanted.\n"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "split, engage?) and whether their build actually addressed the game state.\n"
+      + "[text kept private]"
+      + "low-sample individual items have already been dropped from the blocks.\n"
+      + "Repeat the Coaching section for each tracked player.\n\n"
       + "Voice: Member9. lowercase, blunt, crude, funny. "
       + "Roast bad plays hard. Praise grudgingly. 'really' as intensifier. "
       + "League X/Twitter humor when it fits. "
       + "NEVER use em dashes - use regular dashes or restructure. "
       + "Discord markdown for headers. "
-      + "HARD LIMIT: under 1500 characters total.";
+      + "No length limit - be as thorough as the data warrants.";
 
   private LeagueAnalyzer() {}
 
@@ -50,7 +67,8 @@ public final class LeagueAnalyzer {
       final List<String> trackedPlayerNames) {
     final String trimmedMatch = trimMatchData(matchDataJson);
     final String events = extractTimelineEvents(timelineJson);
-    final String prompt = buildPrompt(trimmedMatch, events, trackedPlayerNames);
+    final String builds = fetchLolalyticsBuilds(matchDataJson, trackedPlayerNames);
+    final String prompt = buildPrompt(trimmedMatch, events, trackedPlayerNames, builds);
 
     logger.info("[LEAGUE] Sending match to Opus for analysis (tracked: {})",
         String.join(", ", trackedPlayerNames));
@@ -67,7 +85,7 @@ public final class LeagueAnalyzer {
 
   
   private static final Set<String> KEEP_FIELDS = Set.of(
-      "puuid", "riotIdGameName", "riotIdTagline", "championName", "teamId",
+      "puuid", "participantId", "riotIdGameName", "riotIdTagline", "championName", "teamId",
       "kills", "deaths", "assists", "totalDamageDealtToChampions",
       "totalDamageTaken", "goldEarned", "totalMinionsKilled", "neutralMinionsKilled",
       "visionScore", "wardsPlaced", "wardsKilled", "win",
@@ -125,15 +143,63 @@ public final class LeagueAnalyzer {
   }
 
   private static String buildPrompt(final String matchData, final String events,
-      final List<String> trackedNames) {
+      final List<String> trackedNames, final String builds) {
     final StringBuilder sb = new StringBuilder();
     sb.append("Analyze this League match. Tracked: ");
     sb.append(String.join(", ", trackedNames));
     sb.append("\nMATCH:\n");
     sb.append(matchData);
-    sb.append("\nEVENTS:\n");
+    sb.append("\nEVENTS (includes ITEM_PURCHASED + SKILL_LEVEL_UP per participantId):\n");
     sb.append(events);
+    if (builds != null && !builds.isBlank()) {
+      sb.append("\nLOLALYTICS OPTIMAL BUILDS (current patch, for the tracked players' "
+          + "champion+role - use these for the build analysis):\n");
+      sb.append(builds);
+    }
     return sb.toString();
+  }
+
+  /**
+   * Fetches current-patch lolalytics optimal builds for each tracked player's
+   * champion in the role they actually played, returning a concatenated text block.
+   * Returns an empty string if nothing could be fetched.
+   */
+  private static String fetchLolalyticsBuilds(final String matchDataJson,
+      final List<String> trackedPlayerNames) {
+    try {
+      final Set<String> trackedGameNames = new java.util.HashSet<>();
+      for (final String n : trackedPlayerNames) {
+        final int paren = n.indexOf(" (");
+        trackedGameNames.add((paren > 0 ? n.substring(0, paren) : n).trim());
+      }
+
+      final JsonObject info = JsonParser.parseString(matchDataJson)
+          .getAsJsonObject().getAsJsonObject("info");
+      final JsonArray participants = info.getAsJsonArray("participants");
+      final StringBuilder sb = new StringBuilder();
+
+      for (int i = 0; i < participants.size(); i++) {
+        final JsonObject p = participants.get(i).getAsJsonObject();
+        final String name = p.has("riotIdGameName")
+            ? p.get("riotIdGameName").getAsString() : "";
+        if (!trackedGameNames.contains(name)) {
+          continue;
+        }
+        final String champ = p.has("championName") ? p.get("championName").getAsString() : "";
+        final String pos = p.has("teamPosition") ? p.get("teamPosition").getAsString() : "";
+        if (champ.isEmpty() || pos.isEmpty()) {
+          continue;
+        }
+        final String build = LolalyticsClient.fetchBuild(champ, pos);
+        if (build != null && !build.isBlank()) {
+          sb.append(build).append('\n');
+        }
+      }
+      return sb.toString();
+    } catch (final RuntimeException e) {
+      logger.warn("[LEAGUE] failed to fetch lolalytics builds", e);
+      return "";
+    }
   }
 
   
@@ -163,6 +229,8 @@ public final class LeagueAnalyzer {
             event.remove("victimDamageReceived");
             event.remove("victimTeamfightDamageDealt");
             event.remove("victimTeamfightDamageReceived");
+            filtered.add(event);
+          } else if (BUILD_EVENTS.contains(type)) {
             filtered.add(event);
           }
         }

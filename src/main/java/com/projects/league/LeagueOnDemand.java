@@ -106,7 +106,7 @@ public final class LeagueOnDemand {
       final String riotId) {
     return "Analyze this League match. Tracked: " + riotId + "\n"
         + "Two sections: Summary (3-5 sentences, who won, who inted, who carried) "
-        + "then Coaching (2-3 sentences, stats + one tip). Under 1500 chars.\n"
+        + "then Coaching (stats + concrete tips). No length limit, be as thorough as the data warrants.\n"
         + "MATCH:\n" + matchData + "\n"
         + "EVENTS:\n" + events;
   }
