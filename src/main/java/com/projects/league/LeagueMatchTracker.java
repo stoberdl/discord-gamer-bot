@@ -272,7 +272,7 @@ public final class LeagueMatchTracker {
       }
 
       final String title = buildTitle(matchId, matchJson, trackedRiotIds);
-      postToChannel(title != null ? title + "\n\n" + analysis : analysis);
+      postToChannel(title != null ? title + "\n\n" + analysis : analysis, trackedRiotIds.size());
       logger.info("League tracker: posted analysis for match {}", matchId);
       return true;
     } catch (final RuntimeException e) {
@@ -435,7 +435,21 @@ public final class LeagueMatchTracker {
     };
   }
 
-  private static void postToChannel(final String analysis) {
+  
+  private static final int CAP_MIN = 1600;
+  private static final int CAP_MAX = 4000;
+  /** Delay between successive Discord sends to avoid hitting rate limits. */
+  private static final long POST_DELAY_MS = 1200;
+  
+  private static final String TRIM_MARKER = "\n\n-# …(trimmed)";
+
+  
+  private static int capForTrackedCount(final int trackedCount) {
+    final int n = Math.max(1, Math.min(5, trackedCount));
+    return CAP_MIN + (n - 1) * ((CAP_MAX - CAP_MIN) / 4);
+  }
+
+  private static void postToChannel(final String analysis, final int trackedCount) {
     if (jda == null) {
       return;
     }
@@ -444,11 +458,78 @@ public final class LeagueMatchTracker {
       logger.warn("League tracker: channel {} not found", LeagueConfig.getChannelId());
       return;
     }
-    for (final String chunk : splitForDiscord(analysis, 2000)) {
+    final String capped = truncateToCap(analysis, capForTrackedCount(trackedCount));
+    // Split into Discord's 2000-char messages, pacing sends to dodge rate limits.
+    final List<String> chunks = splitForDiscord(capped, 2000);
+    boolean first = true;
+    for (final String chunk : chunks) {
+      if (!first) {
+        try {
+          Thread.sleep(POST_DELAY_MS);
+        } catch (final InterruptedException ie) {
+          Thread.currentThread().interrupt();
+          return;
+        }
+      }
+      first = false;
       channel.sendMessage(chunk).queue(
           null,
           err -> logger.warn("League tracker: failed to post analysis: {}", err.getMessage()));
     }
+  }
+
+  
+  static String truncateToCap(final String text, final int cap) {
+    if (text == null || text.length() <= cap) {
+      return text;
+    }
+    final int budget = cap - TRIM_MARKER.length();
+
+    final String[] lines = text.split("\n", -1);
+    final List<String> sections = new ArrayList<>();
+    final StringBuilder cur = new StringBuilder();
+    for (final String line : lines) {
+      if (line.startsWith("#") && cur.length() > 0) {
+        sections.add(cur.toString());
+        cur.setLength(0);
+      }
+      cur.append(line).append('\n');
+    }
+    if (cur.length() > 0) {
+      sections.add(cur.toString());
+    }
+
+    final StringBuilder kept = new StringBuilder();
+    for (final String section : sections) {
+      if (kept.length() + section.length() > budget && kept.length() > 0) {
+        break;
+      }
+      kept.append(section);
+    }
+
+    String result = kept.toString().stripTrailing();
+    if (result.length() > budget) {
+      result = hardCut(result, budget);
+    }
+    return result + TRIM_MARKER;
+  }
+
+  
+  private static String hardCut(final String text, final int budget) {
+    int cut = text.lastIndexOf("\n\n", budget);
+    if (cut <= 0) {
+      cut = text.lastIndexOf('\n', budget);
+    }
+    if (cut <= 0) {
+      cut = Math.max(text.lastIndexOf(". ", budget), text.lastIndexOf("! ", budget));
+    }
+    if (cut <= 0) {
+      cut = text.lastIndexOf(' ', budget);
+    }
+    if (cut <= 0) {
+      cut = budget;
+    }
+    return text.substring(0, cut).stripTrailing();
   }
 
   /**
