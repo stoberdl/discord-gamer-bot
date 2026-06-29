@@ -14,7 +14,7 @@ import org.slf4j.LoggerFactory;
 public final class LeagueConfig {
   private static final Logger logger = LoggerFactory.getLogger(LeagueConfig.class);
 
-  private static final String DEFAULT_CHANNEL_ID = "1495574721331200020";  private static final String DEFAULT_SUMMONERS = "Player7#Soe,Member5#na1,Player6#7676,Player5#NA2,Member4#NA1";
+  private static final String DEFAULT_CHANNEL_ID = "1495574721331200020";  private static final String DEFAULT_SUMMONERS = "Player7#Soe,Member5#na1,Player6#7676,Player5#NA2,Member4#NA1,Player4#1111";
 
   /** A tracked summoner identified by Riot ID (gameName#tagLine). */
   public record TrackedSummoner(String gameName, String tagLine) {
@@ -25,7 +25,7 @@ public final class LeagueConfig {
 
   /** Discord user ID -> Riot ID (gameName#tagLine) for on-demand lookups. */
   private static final Map<String, String> DISCORD_TO_RIOT = Map.of(
-      "100000000000000001", "Player7#Soe",      "100000000000000021", "Member4#NA1",      "100000000000000022", "Member5#na1"  );
+      "100000000000000001", "Player7#Soe",      "100000000000000021", "Member4#NA1",      "100000000000000022", "Member5#na1",      "100000000000000018", "Player4#1111"  );
 
   private LeagueConfig() {}
 
