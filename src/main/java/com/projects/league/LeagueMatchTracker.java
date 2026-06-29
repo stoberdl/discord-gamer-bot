@@ -271,7 +271,7 @@ public final class LeagueMatchTracker {
         return false;
       }
 
-      final String title = buildTitle(matchJson, trackedRiotIds);
+      final String title = buildTitle(matchId, matchJson, trackedRiotIds);
       postToChannel(title != null ? title + "\n\n" + analysis : analysis);
       logger.info("League tracker: posted analysis for match {}", matchId);
       return true;
@@ -336,7 +336,8 @@ public final class LeagueMatchTracker {
   private static final Map<String, CachedRank> RANK_CACHE = new ConcurrentHashMap<>();
   private static final long RANK_TTL_MS = 2 * 60 * 60 * 1000L;
   
-  private static String buildTitle(final JsonObject matchJson, final Set<String> trackedRiotIds) {
+  private static String buildTitle(final String matchId, final JsonObject matchJson,
+      final Set<String> trackedRiotIds) {
     try {
       final JsonObject info = matchJson.getAsJsonObject("info");
 
@@ -390,6 +391,9 @@ public final class LeagueMatchTracker {
         sb.append(dur / 60).append(':').append(String.format("%02d", dur % 60)).append(" · ");
       }
       sb.append(epochMs > 0 ? WHEN_FMT.format(Instant.ofEpochMilli(epochMs)) : "");
+      if (matchId != null && !matchId.isEmpty()) {
+        sb.append(" · Match ").append(matchId);
+      }
       return sb.toString();
     } catch (final RuntimeException e) {
       logger.warn("League tracker: failed to build title", e);
