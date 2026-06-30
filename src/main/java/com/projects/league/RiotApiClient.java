@@ -153,6 +153,6 @@ public final class RiotApiClient {
   }
 
   private static String enc(final String s) {
-    return URLEncoder.encode(s == null ? "" : s, StandardCharsets.UTF_8);
+    return URLEncoder.encode(s == null ? "" : s, StandardCharsets.UTF_8).replace("+", "%20");
   }
 }

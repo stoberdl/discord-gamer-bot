@@ -67,8 +67,7 @@ public final class LeagueAnalyzer {
       final List<String> trackedPlayerNames) {
     final String trimmedMatch = trimMatchData(matchDataJson);
     final String events = extractTimelineEvents(timelineJson);
-    final String builds = fetchLolalyticsBuilds(matchDataJson, trackedPlayerNames);
-    final String prompt = buildPrompt(trimmedMatch, events, trackedPlayerNames, builds);
+    final String builds = "";    final String prompt = buildPrompt(trimmedMatch, events, trackedPlayerNames, builds);
 
     logger.info("[LEAGUE] Sending match to Opus for analysis (tracked: {})",
         String.join(", ", trackedPlayerNames));

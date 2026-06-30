@@ -42,6 +42,10 @@ public final class Bot {
   private Bot() {}
 
   public static void main(final String[] args) {
+    final String logsChannelId =
+        System.getenv().getOrDefault("LOGS_CHANNEL_ID", "1520941871923200002");
+    com.projects.logging.DiscordLogAppender.install(logsChannelId);
+
     final String botToken = BotConfig.getBotToken();
 
     if (botToken.isEmpty()) {
@@ -68,6 +72,7 @@ public final class Bot {
               .build();
 
       jda.awaitReady();
+      com.projects.logging.DiscordLogAppender.setJda(jda);
       logger.info("Bot is online and ready!");
 
       ReadyCheckManager.setJDA(jda);
