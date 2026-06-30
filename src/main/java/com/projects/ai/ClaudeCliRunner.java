@@ -26,8 +26,25 @@ public final class ClaudeCliRunner {
   /** Shared semaphore for background/scheduled tasks. */
   private static final Semaphore SYSTEM_LOCK = new Semaphore(1);
 
+  /** At/above this session usage %, opus model requests are downgraded to sonnet. */
+  private static final int USAGE_DOWNGRADE_THRESHOLD = 80;
+
   private static Semaphore lockFor(final String userId) {
     return USER_LOCKS.computeIfAbsent(userId, k -> new Semaphore(1));
+  }
+
+  
+  private static String effectiveModel(final String requestedModel) {
+    if (requestedModel == null || !requestedModel.toLowerCase().contains("opus")) {
+      return requestedModel;
+    }
+    final CcquotaTracker.Usage usage = CcquotaTracker.getCached();
+    if (usage != null && usage.sessionPercent() >= USAGE_DOWNGRADE_THRESHOLD) {
+      logger.info("[USAGE] session {}% >= {}% - downgrading {} to sonnet",
+          usage.sessionPercent(), USAGE_DOWNGRADE_THRESHOLD, requestedModel);
+      return "sonnet";
+    }
+    return requestedModel;
   }
 
   
@@ -119,7 +136,7 @@ public final class ClaudeCliRunner {
       cmd.add("json");
       cmd.add("--dangerously-skip-permissions");
       cmd.add("--model");
-      cmd.add("claude-opus-4-8");
+      cmd.add(effectiveModel("claude-opus-4-8"));
       if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
         cmd.add("--resume");
         cmd.add(resumeSessionId);
@@ -904,7 +921,7 @@ public final class ClaudeCliRunner {
     };
 
     cmd.add("--model");
-    cmd.add(actualModel);
+    cmd.add(effectiveModel(actualModel));
     if (ultrathink) {
       cmd.add("--ultrathink");
     } else if (think) {
