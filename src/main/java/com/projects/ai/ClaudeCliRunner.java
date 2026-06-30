@@ -151,7 +151,13 @@ public final class ClaudeCliRunner {
       cmd.add(CODING_SYSTEM_PROMPT);
       cmd.add(message);
 
-      logger.info("[CODING] Running coding turn (resume={})", resumeSessionId != null);
+      if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
+        logger.info("[CODING] Resuming existing claude session {} (model={})",
+            resumeSessionId, effectiveModel("claude-opus-4-8"));
+      } else {
+        logger.info("[CODING] Starting NEW claude session (model={})",
+            effectiveModel("claude-opus-4-8"));
+      }
       final String raw = runProcessCapture(cmd, TIMEOUT_SECONDS);
       if (raw == null || raw.isEmpty()) {
         logger.warn("[CODING] empty CLI output — returning null (see stderr above)");
@@ -168,6 +174,7 @@ public final class ClaudeCliRunner {
           ? env.get("session_id").getAsString() : resumeSessionId;
       final String result = env.has("result") && !env.get("result").isJsonNull()
           ? env.get("result").getAsString() : "";
+      logger.info("[CODING] Coding turn complete (session id={})", sessionId);
       if (userId != null) {
         trackCodingUsage(env, userId);
       }
@@ -310,19 +317,7 @@ public final class ClaudeCliRunner {
       return "[text kept private]";
     }
     try {
-      final CcusageTracker.CcusageSnapshot before = CcusageTracker.snapshot();
-      final String result = execute(message, model, allowedTools, conversationContext, systemPromptOverride);
-      try {
-        final CcusageTracker.CcusageSnapshot after = CcusageTracker.snapshot();
-        final long deltaTokens = after.totalTokens() - before.totalTokens();
-        final double deltaCost = after.totalCost() - before.totalCost();
-        if (userId != null && deltaTokens > 0) {
-          UserTokenStore.addUsage(userId, deltaTokens, deltaCost);
-        }
-      } catch (final Exception e) {
-        logger.debug("Token tracking failed (non-fatal): {}", e.getMessage());
-      }
-      return result;
+      return execute(message, model, allowedTools, conversationContext, systemPromptOverride);
     } finally {
       lock.release();
     }
@@ -336,19 +331,7 @@ public final class ClaudeCliRunner {
       return "[text kept private]";
     }
     try {
-      final CcusageTracker.CcusageSnapshot before = CcusageTracker.snapshot();
-      final String result = execute(message, model, allowedTools, conversationContext);
-      try {
-        final CcusageTracker.CcusageSnapshot after = CcusageTracker.snapshot();
-        final long deltaTokens = after.totalTokens() - before.totalTokens();
-        final double deltaCost = after.totalCost() - before.totalCost();
-        if (userId != null && deltaTokens > 0) {
-          UserTokenStore.addUsage(userId, deltaTokens, deltaCost);
-        }
-      } catch (final Exception e) {
-        logger.debug("Token tracking failed (non-fatal): {}", e.getMessage());
-      }
-      return result;
+      return execute(message, model, allowedTools, conversationContext);
     } finally {
       lock.release();
     }
@@ -383,7 +366,10 @@ public final class ClaudeCliRunner {
   private static String executeInternal(final String message, final String model, final String allowedTools,
       final String conversationContext, final String systemPromptOverride) {
     final List<String> command = buildCommand(model, allowedTools, conversationContext, systemPromptOverride);
-    logger.info("Running claude CLI: model={}, tools={}", model, allowedTools);
+    // New session every chat call (the chat path never uses --resume). Log the params used.
+    logger.info("Running claude CLI (NEW session): model={}, tools={}, context={}, customPrompt={}",
+        model, allowedTools, conversationContext != null && !conversationContext.isEmpty(),
+        systemPromptOverride != null);
 
     try {
       final ProcessBuilder pb = new ProcessBuilder(command);
