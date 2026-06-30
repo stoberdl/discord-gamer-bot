@@ -54,12 +54,17 @@ public final class LolalyticsClient {
     final String slug = slug(championName);
     final String lane = lane(teamPosition);
     if (slug.isEmpty() || lane.isEmpty()) {
+      logger.debug("[LOLALYTICS] skipping build fetch - unmapped champ/lane: {} {}",
+          championName, teamPosition);
       return null;
     }
+    logger.debug("[LOLALYTICS] fetching build for {} ({}) [slug={}, lane={}]",
+        championName, teamPosition, slug, lane);
     try {
       final Optional<String> itemRaw = get("build-itemset", slug, lane);
       final Optional<String> earlyRaw = get("build-earlyset", slug, lane);
       if (itemRaw.isEmpty() && earlyRaw.isEmpty()) {
+        logger.debug("[LOLALYTICS] no data returned for {} {}", championName, teamPosition);
         return null;
       }
 
@@ -120,6 +125,8 @@ public final class LolalyticsClient {
           }
         }
       }
+      logger.debug("[LOLALYTICS] build block for {} {} ready ({} chars, {} sample games)",
+          championName, teamPosition, sb.length(), totalGames);
       return sb.toString();
     } catch (final RuntimeException e) {
       logger.warn("[LOLALYTICS] build fetch failed for {} {}: {}",

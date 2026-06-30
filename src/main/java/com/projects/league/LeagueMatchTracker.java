@@ -209,13 +209,18 @@ public final class LeagueMatchTracker {
    */
   private static boolean processMatch(final String matchId, final Set<String> trackedRiotIds) {
     try {
+      logger.info("League tracker: processing match {} (tracked: {})", matchId, trackedRiotIds);
+
       // Fetch match data
+      logger.debug("League tracker: fetching match data for {}", matchId);
       final Optional<String> matchData = RiotApiClient.getMatchData(matchId);
       RiotApiClient.pause();
       if (matchData.isEmpty()) {
         logger.warn("League tracker: could not fetch match data for {}", matchId);
         return false;
       }
+      logger.debug("League tracker: fetched match data for {} ({} chars)",
+          matchId, matchData.get().length());
 
       final JsonObject matchJson = JsonParser.parseString(matchData.get()).getAsJsonObject();
       final JsonObject info = matchJson.getAsJsonObject("info");
@@ -239,17 +244,25 @@ public final class LeagueMatchTracker {
         return true;      }
 
       // Resolve tracked player display names from match participant data
+      logger.debug("League tracker: resolving in-game names for match {}", matchId);
       final List<String> trackedNames = resolveInGameNames(matchJson, trackedRiotIds);
       if (trackedNames.isEmpty()) {
         // Fallback to Riot IDs if PUUID matching failed
+        logger.debug("League tracker: name resolution empty for {}, falling back to Riot IDs",
+            matchId);
         trackedNames.addAll(trackedRiotIds);
       }
+      logger.info("League tracker: match {} tracked players: {}", matchId, trackedNames);
 
       // Fetch timeline
+      logger.debug("League tracker: fetching timeline for {}", matchId);
       final Optional<String> timeline = RiotApiClient.getMatchTimeline(matchId);
       RiotApiClient.pause();
+      logger.debug("League tracker: timeline for {} {}", matchId,
+          timeline.isPresent() ? "fetched (" + timeline.get().length() + " chars)" : "unavailable");
 
       // Save full (untrimmed) match data to disk for each tracked player
+      logger.debug("League tracker: saving match data to disk for {}", matchId);
       for (final String riotId : trackedRiotIds) {
         final int hash = riotId.lastIndexOf('#');
         if (hash > 0 && hash < riotId.length() - 1) {
@@ -259,6 +272,7 @@ public final class LeagueMatchTracker {
         }
       }
 
+      logger.info("League tracker: starting analysis for match {}", matchId);
       final String analysis = LeagueAnalyzer.analyze(
           matchData.get(), timeline.orElse(null), trackedNames);
 
@@ -271,7 +285,9 @@ public final class LeagueMatchTracker {
         return false;
       }
 
+      logger.debug("League tracker: building title for match {}", matchId);
       final String title = buildTitle(matchId, matchJson, trackedRiotIds);
+      logger.debug("League tracker: posting analysis for match {} to channel", matchId);
       postToChannel(title != null ? title + "\n\n" + analysis : analysis, trackedRiotIds.size());
       logger.info("League tracker: posted analysis for match {}", matchId);
       return true;

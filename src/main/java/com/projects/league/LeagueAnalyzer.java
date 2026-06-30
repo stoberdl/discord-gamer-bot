@@ -65,13 +65,27 @@ public final class LeagueAnalyzer {
   
   public static String analyze(final String matchDataJson, final String timelineJson,
       final List<String> trackedPlayerNames) {
-    final String trimmedMatch = trimMatchData(matchDataJson);
-    final String events = extractTimelineEvents(timelineJson);
-    final String builds = "";    final String prompt = buildPrompt(trimmedMatch, events, trackedPlayerNames, builds);
-
-    logger.info("[LEAGUE] Sending match to Opus for analysis (tracked: {})",
+    logger.info("[LEAGUE] Analysis START - tracked players: {}",
         String.join(", ", trackedPlayerNames));
 
+    logger.debug("[LEAGUE] Step 1/5: trimming match data ({} chars raw)",
+        matchDataJson != null ? matchDataJson.length() : 0);
+    final String trimmedMatch = trimMatchData(matchDataJson);
+    logger.debug("[LEAGUE] Step 1/5 done: trimmed match data is {} chars", trimmedMatch.length());
+
+    logger.debug("[LEAGUE] Step 2/5: extracting timeline events ({} chars raw)",
+        timelineJson != null ? timelineJson.length() : 0);
+    final String events = extractTimelineEvents(timelineJson);
+    logger.debug("[LEAGUE] Step 2/5 done: extracted events block is {} chars", events.length());
+
+    logger.debug("[LEAGUE] Step 3/5: lolalytics build fetch DISABLED (skipping)");
+    final String builds = "";
+    logger.debug("[LEAGUE] Step 4/5: building analysis prompt");
+    final String prompt = buildPrompt(trimmedMatch, events, trackedPlayerNames, builds);
+    logger.info("[LEAGUE] Step 4/5 done: prompt built ({} chars)", prompt.length());
+
+    logger.info("[LEAGUE] Step 5/5: sending match to Opus for analysis (timeout {}s)",
+        CLI_WAIT_SECONDS);
     final String result = ClaudeCliRunner.runWaiting(
         prompt, "opus", null, null, CLI_WAIT_SECONDS, SYSTEM_PROMPT);
 
@@ -79,6 +93,7 @@ public final class LeagueAnalyzer {
       logger.warn("[LEAGUE] Opus returned empty analysis");
       return null;
     }
+    logger.info("[LEAGUE] Analysis COMPLETE - Opus returned {} chars", result.length());
     return result;
   }
 
@@ -189,11 +204,16 @@ public final class LeagueAnalyzer {
         if (champ.isEmpty() || pos.isEmpty()) {
           continue;
         }
+        logger.debug("[LEAGUE] fetching lolalytics build for {} ({} {})", name, champ, pos);
         final String build = LolalyticsClient.fetchBuild(champ, pos);
         if (build != null && !build.isBlank()) {
+          logger.debug("[LEAGUE] got build block for {} {} ({} chars)", champ, pos, build.length());
           sb.append(build).append('\n');
+        } else {
+          logger.debug("[LEAGUE] no build returned for {} {}", champ, pos);
         }
       }
+      logger.info("[LEAGUE] lolalytics builds assembled ({} chars total)", sb.length());
       return sb.toString();
     } catch (final RuntimeException e) {
       logger.warn("[LEAGUE] failed to fetch lolalytics builds", e);
