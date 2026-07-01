@@ -58,7 +58,11 @@ public final class LeagueAnalyzer {
       + "League X/Twitter humor when it fits. "
       + "NEVER use em dashes - use regular dashes or restructure. "
       + "Discord markdown for headers. "
-      + "No length limit - be as thorough as the data warrants.";
+      + "HARD LENGTH LIMIT: your ENTIRE response must be 2000 characters or fewer - it is "
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "each section must be. Never exceed 2000 characters.";
 
   private LeagueAnalyzer() {}
 
@@ -94,6 +98,8 @@ public final class LeagueAnalyzer {
       return null;
     }
     logger.info("[LEAGUE] Analysis COMPLETE - Opus returned {} chars", result.length());
+    // Verbose: dump the exact analysis Opus generated so we can see it in full (no trimming).
+    logger.info("[LEAGUE] Raw Opus analysis ({} chars):\n{}", result.length(), result);
     return result;
   }
 
@@ -159,8 +165,14 @@ public final class LeagueAnalyzer {
   private static String buildPrompt(final String matchData, final String events,
       final List<String> trackedNames, final String builds) {
     final StringBuilder sb = new StringBuilder();
+    final int trackedCount = Math.max(1, trackedNames.size());
     sb.append("Analyze this League match. Tracked: ");
     sb.append(String.join(", ", trackedNames));
+    sb.append("\nThere are ").append(trackedCount).append(" tracked player(s) in this match. ");
+    sb.append("HARD LIMIT: your entire reply must be 2000 characters or fewer (single Discord ");
+    sb.append("message). Fit the Summary plus all ").append(trackedCount);
+    sb.append(" coaching section(s) inside 2000 chars total - with ").append(trackedCount);
+    sb.append("[text kept private]");
     sb.append("\nMATCH:\n");
     sb.append(matchData);
     sb.append("\nEVENTS (includes ITEM_PURCHASED + SKILL_LEVEL_UP per participantId):\n");
