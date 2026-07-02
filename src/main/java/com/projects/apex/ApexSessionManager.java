@@ -55,7 +55,10 @@ public final class ApexSessionManager {
   private static final Duration GRACE = Duration.ofMinutes(5);
   private static final long UPDATE_MINUTES = 1;
   private static final long DAILY_LOG_MINUTES = 24 * 60;
-  private static final long API_SPACING_MS = 2200;  private static final long STARTUP_SCAN_DELAY_SEC = 15;
+  private static final int API_BATCH_SIZE = 4;
+  private static final long API_BATCH_PAUSE_MS = 5_000;
+  private static final long API_INTRA_BATCH_MS = 300;
+  private static final long STARTUP_SCAN_DELAY_SEC = 15;
   private static final Path LOG_FILE = Paths.get(AppPaths.PROJECT_DIR, "logs/apex_sessions.log");
   private static final Path HISTORY = Paths.get(AppPaths.PROJECT_DIR, "logs/apex_sessions.json");
   private static final Path ACTIVE_FILE =
@@ -203,6 +206,7 @@ public final class ApexSessionManager {
     final Session s = new Session();
     s.startMs = System.currentTimeMillis();
     s.triggeredBy = triggeredBy;
+    int fetches = 0;
     for (final ApexRoster.Entry e : ApexRoster.all()) {
       final TrackedPlayer tp = new TrackedPlayer();
       tp.eaName = e.eaName;
@@ -224,7 +228,7 @@ public final class ApexSessionManager {
       tp.endRank = tp.startRank;
       tp.endKnown = tp.startKnown;
       s.players.add(tp);
-      pause();
+      batchPause(fetches++);
     }
     active = s;
     saveActive(s);
@@ -263,9 +267,10 @@ public final class ApexSessionManager {
     allOffSince = null;
   }
 
-  
+  /** Re-fetches each player's current RP into the end* fields, in rate-friendly batches. */
   private static void refreshCurrent(final Session s) {
-    for (final TrackedPlayer tp : s.players) {
+    for (int i = 0; i < s.players.size(); i++) {
+      final TrackedPlayer tp = s.players.get(i);
       final Optional<RankSnapshot> snap = snapshot(tp);
       if (snap.isPresent()) {
         tp.endRp = snap.get().rp();
@@ -273,7 +278,9 @@ public final class ApexSessionManager {
         tp.endKnown = true;
         tp.currentLegend = snap.get().selectedLegend();
       }
-      pause();
+      if (i < s.players.size() - 1) {
+        batchPause(i);
+      }
     }
   }
 
@@ -414,6 +421,7 @@ public final class ApexSessionManager {
     try {
       final String today = DATE_FMT.format(Instant.now());
       final Set<String> alreadyLogged = uidsLoggedOn(today);
+      int fetches = 0;
       for (final ApexRoster.Entry e : ApexRoster.all()) {
         if (e.uid != null && alreadyLogged.contains(e.uid)) {
           continue;
@@ -425,7 +433,7 @@ public final class ApexSessionManager {
         if (snap.isPresent()) {
           appendRankHistory(today, snap.get());
         }
-        pause();
+        batchPause(fetches++);
       }
     } catch (final RuntimeException e) {
       logger.error("Apex daily rank logging failed", e);
@@ -530,9 +538,13 @@ public final class ApexSessionManager {
     return channel;
   }
 
-  private static void pause() {
+  /**
+   * Spaces ALS calls in a sweep: short gap within a batch, long pause at every
+   * {@link #API_BATCH_SIZE}th call. {@code fetchIndex} is the 0-based count of calls made so far.
+   */
+  private static void batchPause(final int fetchIndex) {
     try {
-      Thread.sleep(API_SPACING_MS);
+      Thread.sleep((fetchIndex + 1) % API_BATCH_SIZE == 0 ? API_BATCH_PAUSE_MS : API_INTRA_BATCH_MS);
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
     }

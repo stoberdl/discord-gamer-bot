@@ -73,8 +73,13 @@ public final class AlsApiClient {
   private static final int MAX_RETRIES = 3;
   private static final long RETRY_BASE_MS = 2_000L;
 
-  
-  private static final long MIN_CALL_INTERVAL_MS = 3_000L;
+  /**
+   * Minimum spacing between ALS requests across ALL callers — an anti-burst floor so calls from
+   * different scheduler threads (session update, daily rank log, startup scan) can't land
+   * back-to-back. The main pacing is ApexSessionManager's batch-and-pause sweeps; this gate
+   * only smooths out cross-thread interleaving.
+   */
+  private static final long MIN_CALL_INTERVAL_MS = 300L;
 
   private static final Object CALL_GATE = new Object();
   private static long lastCallAtMs = 0;
