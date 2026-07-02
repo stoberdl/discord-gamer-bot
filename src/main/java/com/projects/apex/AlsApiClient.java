@@ -37,9 +37,11 @@ public final class AlsApiClient {
       int rp,
       String rankName,
       int rankDiv,
+      int level,
       String selectedLegend,
       boolean online,
       boolean inGame,
+      String currentState,
       Instant fetchedAt) {
 
     /** Human-readable rank, e.g. "Gold 2" or "Unranked". */
@@ -129,9 +131,11 @@ public final class AlsApiClient {
         intOf(rank, "rankScore"),
         str(rank, "rankName"),
         intOf(rank, "rankDiv"),
+        intOf(global, "level"),
         realtime == null ? "" : str(realtime, "selectedLegend"),
         realtime != null && intOf(realtime, "isOnline") == 1,
         realtime != null && intOf(realtime, "isInGame") == 1,
+        realtime == null ? "" : str(realtime, "currentStateAsText"),
         Instant.now());
   }
 

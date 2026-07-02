@@ -165,15 +165,35 @@ public final class ApexCommandListener extends ListenerAdapter {
         final RankSnapshot rs = snap.get();
         sb.append(emojiFor(rs.rankLabel()))
             .append(rs.rankLabel()).append(", ").append(rs.rp()).append(" RP");
-        if (rs.inGame()) sb.append(" 🎮");
-        else if (rs.online()) sb.append(" 🟢");
+        if (e.discordUserId != null && !e.discordUserId.isBlank()) {
+          sb.append(" - <@").append(e.discordUserId).append('>');
+        }
+        sb.append('\n');
+        final String statusEmoji = rs.inGame() ? "🎮" : rs.online() ? "🟢" : "⚫";
+        final String stateText = !rs.currentState().isBlank()
+            ? rs.currentState()
+            : (rs.online() ? "Online" : "Offline");
+        sb.append("  ").append(statusEmoji).append(' ').append(stateText).append('\n');
+        final StringBuilder detail = new StringBuilder();
+        if (!rs.selectedLegend().isBlank()) {
+          detail.append(rs.selectedLegend());
+        }
+        if (rs.level() > 0) {
+          if (detail.length() > 0) {
+            detail.append(" · ");
+          }
+          detail.append("Lv").append(rs.level());
+        }
+        if (detail.length() > 0) {
+          sb.append("  ").append(detail).append('\n');
+        }
       } else {
         sb.append("unavailable");
+        if (e.discordUserId != null && !e.discordUserId.isBlank()) {
+          sb.append(" - <@").append(e.discordUserId).append('>');
+        }
+        sb.append('\n');
       }
-      if (e.discordUserId != null && !e.discordUserId.isBlank()) {
-        sb.append(" - <@").append(e.discordUserId).append('>');
-      }
-      sb.append('\n');
       sleep();
     }
     event.getHook().sendMessage(sb.toString()).queue();

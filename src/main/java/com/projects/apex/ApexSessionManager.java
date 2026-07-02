@@ -53,7 +53,7 @@ public final class ApexSessionManager {
 
   private static final String APEX_ACTIVITY = "Apex Legends";
   private static final Duration GRACE = Duration.ofMinutes(5);
-  private static final long UPDATE_MINUTES = 15;
+  private static final long UPDATE_MINUTES = 1;
   private static final long DAILY_LOG_MINUTES = 24 * 60;
   private static final long API_SPACING_MS = 2200;  private static final long STARTUP_SCAN_DELAY_SEC = 15;
   private static final Path LOG_FILE = Paths.get(AppPaths.PROJECT_DIR, "logs/apex_sessions.log");
@@ -100,6 +100,7 @@ public final class ApexSessionManager {
     int endRp;
     String endRank;
     boolean endKnown;
+    String currentLegend;
   }
 
   /** A play session. Times are epoch millis for clean JSON round-tripping. */
@@ -213,6 +214,7 @@ public final class ApexSessionManager {
         tp.startRp = snap.get().rp();
         tp.startRank = snap.get().rankLabel();
         tp.startKnown = true;
+        tp.currentLegend = snap.get().selectedLegend();
         if (!snap.get().eaName().isBlank()) {
           tp.eaName = snap.get().eaName();
         }
@@ -269,6 +271,7 @@ public final class ApexSessionManager {
         tp.endRp = snap.get().rp();
         tp.endRank = snap.get().rankLabel();
         tp.endKnown = true;
+        tp.currentLegend = snap.get().selectedLegend();
       }
       pause();
     }
@@ -321,6 +324,9 @@ public final class ApexSessionManager {
         sb.append("_unavailable_");
       }
       sb.append('\n');
+      if (tp.currentLegend != null && !tp.currentLegend.isBlank()) {
+        sb.append("> Playing · ").append(tp.currentLegend).append('\n');
+      }
       shown++;
     }
     if (shown == 0 && !s.players.isEmpty()) {
