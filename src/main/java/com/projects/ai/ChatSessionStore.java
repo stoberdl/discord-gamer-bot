@@ -77,4 +77,36 @@ public final class ChatSessionStore {
     }
     return ask.sessionId();
   }
+
+  // --- channel sessions -----------------------------------------------------
+  // The most recent chat session per channel. An `r <text>` or @ message resumes it if it's
+  // fresh (any user can pick up any session); older than the TTL starts a new session.
+  // Replies bypass this entirely (message-id mapping above, no time limit).
+
+  private static final long CHANNEL_SESSION_TTL_MS = 30 * 60 * 1000L;
+
+  private record ChannelSession(String sessionId, long at) {}
+
+  private static final Map<String, ChannelSession> CHANNEL_SESSIONS =
+      new java.util.concurrent.ConcurrentHashMap<>();
+
+  /** Records that the latest chat turn in this channel belongs to this claude session. */
+  public static void putChannelSession(final String channelId, final String sessionId) {
+    if (channelId != null && sessionId != null && !sessionId.isEmpty()) {
+      CHANNEL_SESSIONS.put(channelId, new ChannelSession(sessionId, System.currentTimeMillis()));
+    }
+  }
+
+  
+  public static String getRecentChannelSession(final String channelId) {
+    final ChannelSession cs = channelId == null ? null : CHANNEL_SESSIONS.get(channelId);
+    if (cs == null) {
+      return null;
+    }
+    if (System.currentTimeMillis() - cs.at() > CHANNEL_SESSION_TTL_MS) {
+      CHANNEL_SESSIONS.remove(channelId);
+      return null;
+    }
+    return cs.sessionId();
+  }
 }

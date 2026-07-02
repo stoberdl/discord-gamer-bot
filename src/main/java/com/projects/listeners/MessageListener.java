@@ -241,6 +241,12 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
+    if ((messageContent.startsWith("r ") || messageContent.startsWith("R "))
+        && !R_PATTERN.matcher(messageContent).matches()) {
+      handleBotMention(event, messageContent.substring(2).trim());
+      return;
+    }
+
     if (messageContent.length() > 100) {
       return;
     }
@@ -544,9 +550,16 @@ public final class MessageListener extends ListenerAdapter {
   }
 
   private void handleBotMention(final MessageReceivedEvent event) {
+    handleBotMention(event, null);
+  }
+
+  
+  private void handleBotMention(final MessageReceivedEvent event, final String textOverride) {
     final String raw = getEffectiveContent(event.getMessage());
     final String selfId = event.getJDA().getSelfUser().getId();
-    final String mentionText = raw.replaceAll("<@!?" + selfId + ">", "").trim();
+    final String mentionText = textOverride != null
+        ? textOverride
+        : raw.replaceAll("<@!?" + selfId + ">", "").trim();
     logger.debug("Bot mention - raw: '{}', mentionText: '{}'", raw, mentionText);
 
     final Message referencedMessage = event.getMessage().getReferencedMessage();
@@ -808,11 +821,15 @@ public final class MessageListener extends ListenerAdapter {
         // answer even without a reply. Always taken (cleared) so it can't hijack later messages.
         final String askResume = com.projects.ai.ChatSessionStore.takePendingAsk(
             event.getChannel().getId(), userId);
-        final String resumeSessionId = replyResume != null ? replyResume : askResume;
+        final String channelResume = (replyResume == null && askResume == null)
+            ? com.projects.ai.ChatSessionStore.getRecentChannelSession(event.getChannel().getId())
+            : null;
+        final String resumeSessionId = replyResume != null ? replyResume
+            : askResume != null ? askResume : channelResume;
         if (resumeSessionId != null) {
           logger.info("[CHAT] Continuing claude session {} in #{} ({})",
               resumeSessionId, event.getChannel().getName(),
-              replyResume != null ? "reply chain" : "question answer");
+              replyResume != null ? "reply chain" : askResume != null ? "question answer" : "recent channel session");
         }
 
         String conversationContext = null;
@@ -832,8 +849,13 @@ public final class MessageListener extends ListenerAdapter {
           }
         }
 
-        final String finalPrompt = attachmentMeta.length() > 0
+        // Append attachment URL metadata to the prompt if present. Resumed sessions are
+        // multi-user (anyone in the channel can continue one), so tag who's speaking.
+        String finalPrompt = attachmentMeta.length() > 0
             ? prompt + attachmentMeta.toString() : prompt;
+        if (resumeSessionId != null) {
+          finalPrompt = "[from " + requesterName + "] " + finalPrompt;
+        }
 
         final String guildId = event.isFromGuild() ? event.getGuild().getId() : null;
         final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
@@ -842,6 +864,9 @@ public final class MessageListener extends ListenerAdapter {
             event.getChannel().getId(), guildId);
         final String response = turn.text();
         final String newSessionId = turn.sessionId();
+        // Track the channel's latest session so @/r messages can pick it up while fresh.
+        com.projects.ai.ChatSessionStore.putChannelSession(
+            event.getChannel().getId(), newSessionId);
 
         // Claude asked a blocking question — render it as a question embed (like the coding
         // flow). Replying to the embed resumes the same claude session with full context.

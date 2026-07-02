@@ -71,6 +71,7 @@ public final class ReactionListener extends ListenerAdapter {
             REROLL_NUDGE, "opus-high", AiConfig.getChatToolsFlag(userId), null, userId,
             sessionId, null, event.getChannel().getId(),
             event.isFromGuild() ? event.getGuild().getId() : null);
+        ChatSessionStore.putChannelSession(event.getChannel().getId(), turn.sessionId());
 
         final var result = DiscordCommandExecutor.parseAndExecute(
             turn.text(), event.getJDA(), event.getChannel().getId());

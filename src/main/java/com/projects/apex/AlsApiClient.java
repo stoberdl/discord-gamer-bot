@@ -73,6 +73,28 @@ public final class AlsApiClient {
   private static final int MAX_RETRIES = 3;
   private static final long RETRY_BASE_MS = 2_000L;
 
+  
+  private static final long MIN_CALL_INTERVAL_MS = 3_000L;
+
+  private static final Object CALL_GATE = new Object();
+  private static long lastCallAtMs = 0;
+
+  /** Blocks until at least MIN_CALL_INTERVAL_MS has passed since the previous ALS request. */
+  private static void awaitCallSlot() {
+    synchronized (CALL_GATE) {
+      final long now = System.currentTimeMillis();
+      final long waitMs = lastCallAtMs + MIN_CALL_INTERVAL_MS - now;
+      if (waitMs > 0) {
+        try {
+          Thread.sleep(waitMs);
+        } catch (final InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+      }
+      lastCallAtMs = System.currentTimeMillis();
+    }
+  }
+
   private static Optional<RankSnapshot> fetch(final String query, final String platform) {
     if (API_KEY.isBlank()) {
       logger.error("APEX_API_KEY not set - cannot query ALS API");
@@ -81,6 +103,7 @@ public final class AlsApiClient {
     final Request request =
         new Request.Builder().url(BASE + "?auth=" + API_KEY + "&" + query).get().build();
     for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      awaitCallSlot();
       try (Response response = HTTP.newCall(request).execute()) {
         final String raw = response.body() == null ? "" : response.body().string();
         if (response.code() == 429) {
