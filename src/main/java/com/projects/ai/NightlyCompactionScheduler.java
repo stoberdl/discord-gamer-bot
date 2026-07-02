@@ -202,8 +202,22 @@ public final class NightlyCompactionScheduler {
     }
 
     final String prompt = """
-[text kept private]
-""".formatted(date, date, date);
+        Read today's Discord conversation log at logs/conversations/%s.md \
+        and the master log at logs/master_log.md. Then do the following:
+
+        1. Extract meaningful new facts: who said what, relationships, game stats, server lore, \
+        preferences. Only log things actually said by Discord users - never invent or infer facts.
+
+        2. CORRECT any inaccuracies in the master log: if today's log shows a fact was wrong \
+        (e.g. someone was misidentified, an event was misattributed), update the master log \
+        to reflect what users actually said. Mark corrections clearly.
+
+        3. Add a new compaction section at the bottom for today's date with the \
+        compacted summary. Do not duplicate existing entries.
+
+        4. Update the "Last compacted" line at the bottom of master_log.md to today's date (%s). \
+        The line must look exactly like: *Last compacted: %s*
+        """.formatted(date, date, date);
 
     try {
       debugLog("Calling ClaudeCliRunner.runWaiting for " + date + "...");

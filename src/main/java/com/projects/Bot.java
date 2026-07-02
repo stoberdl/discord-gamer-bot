@@ -67,6 +67,7 @@ public final class Bot {
               .addEventListeners(new ButtonListener())
               .addEventListeners(new SelectionMenuListener())
               .addEventListeners(new MessageDeleteListener())
+              .addEventListeners(new ReactionListener())
               .addEventListeners(new ApexPresenceListener())
               .addEventListeners(new ApexCommandListener())
               .build();
@@ -77,6 +78,7 @@ public final class Bot {
 
       ReadyCheckManager.setJDA(jda);
       ClaudeSessionLimitManager.init(jda);
+      com.projects.ai.DiscordBridge.start(jda);
       ClaudeUsageMonitor.start(jda);
       ChannelRenameQueue.getInstance().init(jda);
       FlairWordList.loadFromDatabase();

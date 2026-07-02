@@ -1,9 +1,0 @@
-target/
-.git/
-.gitignore
-README.md
-*.md
-.env
-saved_ready_checks.json
-.DS_Store
-node_modules/

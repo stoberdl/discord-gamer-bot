@@ -17,7 +17,7 @@ import org.slf4j.LoggerFactory;
 public final class ClaudeCliRunner {
   private static final Logger logger = LoggerFactory.getLogger(ClaudeCliRunner.class);
   private static final int TIMEOUT_SECONDS = 1200;
-  
+  /** Working directory for the claude CLI process (repo root; see {@link com.projects.botconfig.AppPaths}). */
   private static final String PROJECT_DIR = com.projects.botconfig.AppPaths.PROJECT_DIR;
   
   private static final Semaphore GLOBAL_CLI_LOCK = new Semaphore(1);
@@ -337,6 +337,156 @@ public final class ClaudeCliRunner {
     }
   }
 
+  /** Result of one @-mention chat turn: the claude session id (for reply-chain resume) and text. */
+  public record ChatTurn(String sessionId, String text) {}
+
+  /**
+   * Runs one @-mention chat turn and captures the claude {@code session_id} so a reply chain can
+   * resume the same session on the next turn. Pass {@code resumeSessionId} (non-null) to continue
+   * an existing chain, or null to start fresh. Claude works the whole request agentically within
+   * this single invocation and ends when satisfied — we do not call it again per turn.
+   *
+   * @param systemPromptOverride optional replacement system prompt (e.g. flair override); null = default
+   * @param channelId invoking channel — scopes the Discord tool bridge token
+   * @param guildId invoking guild — scopes the Discord tool bridge token
+   */
+  public static ChatTurn runChatTurn(final String message, final String model,
+      final String allowedTools, final String conversationContext, final String userId,
+      final String resumeSessionId, final String systemPromptOverride,
+      final String channelId, final String guildId) {
+    final Semaphore lock = lockFor(userId);
+    if (!lock.tryAcquire()) {
+      return new ChatTurn(resumeSessionId, "[text kept private]");
+    }
+    try {
+      try {
+        if (!GLOBAL_CLI_LOCK.tryAcquire(30, TimeUnit.SECONDS)) {
+          logger.warn("Global CLI lock busy, another claude process is running");
+          return new ChatTurn(resumeSessionId, "[text kept private]");
+        }
+      } catch (final InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return new ChatTurn(resumeSessionId, "Interrupted waiting for CLI slot.");
+      }
+      try {
+        final ChatTurn turn = executeChatTurnInternal(message, model, allowedTools,
+            conversationContext, systemPromptOverride, resumeSessionId, userId, channelId, guildId);
+        ClaudeUsageMonitor.notifyClaudeUsed();
+        return turn;
+      } finally {
+        GLOBAL_CLI_LOCK.release();
+      }
+    } finally {
+      lock.release();
+    }
+  }
+
+  private static ChatTurn executeChatTurnInternal(final String message, final String model,
+      final String allowedTools, final String conversationContext,
+      final String systemPromptOverride, final String resumeSessionId,
+      final String userId, final String channelId, final String guildId) {
+    final List<String> command = buildCommand(
+        model, allowedTools, conversationContext, systemPromptOverride, resumeSessionId, true);
+    if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
+      logger.info("Running claude CLI (RESUME chat session {}): model={}, tools={}",
+          resumeSessionId, model, allowedTools);
+    } else {
+      logger.info("Running claude CLI (NEW chat session): model={}, tools={}", model, allowedTools);
+    }
+
+    // Hand this invocation a short-lived, scoped Discord tool bridge token so Claude can reach the
+    // live server through the `discord` helper. Revoked in finally when the turn ends.
+    final String bridgeToken = DiscordBridge.issueToken(
+        guildId, channelId, userId, com.projects.botconfig.AiConfig.isFullToolsUser(userId));
+    try {
+      final ProcessBuilder pb = new ProcessBuilder(command);
+      pb.directory(new File(PROJECT_DIR));
+      if (bridgeToken != null && DiscordBridge.baseUrl() != null) {
+        pb.environment().put("DISCORD_BRIDGE_URL", DiscordBridge.baseUrl());
+        pb.environment().put("DISCORD_BRIDGE_TOKEN", bridgeToken);
+        // Make the `discord` helper callable by bare name from Claude's Bash tool.
+        final String path = pb.environment().getOrDefault("PATH", System.getenv("PATH"));
+        pb.environment().put("PATH", PROJECT_DIR + "/scripts" + (path == null ? "" : ":" + path));
+      }
+      final Process process = pb.start();
+
+      final Thread stdinThread = Thread.startVirtualThread(() -> {
+        try (var os = process.getOutputStream()) {
+          os.write(message.getBytes(StandardCharsets.UTF_8));
+          os.flush();
+        } catch (final Exception ignored) {}
+      });
+
+      final StringBuilder stdout = new StringBuilder();
+      final StringBuilder stderr = new StringBuilder();
+      final Thread stdoutThread = Thread.startVirtualThread(() -> {
+        try (BufferedReader reader = new BufferedReader(
+            new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+          String line;
+          while ((line = reader.readLine()) != null) {
+            if (!stdout.isEmpty()) stdout.append("\n");
+            stdout.append(line);
+          }
+        } catch (final Exception ignored) {}
+      });
+      final Thread stderrThread = Thread.startVirtualThread(() -> {
+        try (BufferedReader reader = new BufferedReader(
+            new InputStreamReader(process.getErrorStream(), StandardCharsets.UTF_8))) {
+          String line;
+          while ((line = reader.readLine()) != null) {
+            if (!stderr.isEmpty()) stderr.append("\n");
+            stderr.append(line);
+          }
+        } catch (final Exception ignored) {}
+      });
+
+      final boolean finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+      if (!finished) {
+        process.destroyForcibly();
+        stdinThread.join(3000);
+        stdoutThread.join(3000);
+        stderrThread.join(3000);
+        logger.warn("Claude CLI (chat turn) timed out after {}s. stderr: {}", TIMEOUT_SECONDS, stderr);
+        return new ChatTurn(resumeSessionId, "Request timed out.");
+      }
+      stdinThread.join(5000);
+      stdoutThread.join(5000);
+      stderrThread.join(5000);
+
+      final String stderrStr = stderr.toString();
+      if (!stderrStr.isEmpty()) {
+        logger.warn("Claude CLI (chat turn) stderr: {}", stderrStr);
+        ClaudeSessionLimitManager.processStderr(stderrStr);
+      }
+      if (process.exitValue() != 0) {
+        logger.warn("Claude CLI (chat turn) exited {}: {}", process.exitValue(), stderrStr);
+        return new ChatTurn(resumeSessionId,
+            "[text kept private]");
+      }
+
+      // Parse the JSON envelope: recover session_id + the assistant's final text (result).
+      final String raw = stdout.toString().trim();
+      final int jsonStart = raw.indexOf('{');
+      if (jsonStart < 0) {
+        logger.warn("Claude CLI (chat turn) produced no JSON envelope");
+        return new ChatTurn(resumeSessionId, raw.isEmpty() ? "No response." : raw);
+      }
+      final com.google.gson.JsonObject env =
+          com.google.gson.JsonParser.parseString(raw.substring(jsonStart)).getAsJsonObject();
+      final String sessionId = env.has("session_id") && !env.get("session_id").isJsonNull()
+          ? env.get("session_id").getAsString() : resumeSessionId;
+      final String result = env.has("result") && !env.get("result").isJsonNull()
+          ? env.get("result").getAsString() : "";
+      return new ChatTurn(sessionId, result.isEmpty() ? "No response." : result);
+
+    } catch (final Exception e) {
+      logger.error("Failed to run claude CLI (chat turn)", e);
+      return new ChatTurn(resumeSessionId, "Failed to run Claude: " + e.getMessage());
+    } finally {
+      DiscordBridge.revoke(bridgeToken);
+    }
+  }
+
   private static String execute(final String message, final String model, final String allowedTools,
       final String conversationContext) {
     return execute(message, model, allowedTools, conversationContext, null);
@@ -579,6 +729,31 @@ public final class ClaudeCliRunner {
       + "user member2 loves tristana and all the yordle babes\n"
       + "[text kept private]"
       + "[text kept private]"
+      + "LIVE DISCORD TOOLS (via your Bash tool):\n"
+      + "When you have Bash, a `discord` helper lets you reach the live server and read results back, "
+      + "so you can work agentically in ONE turn - run a few tools, read the output, decide, run more, "
+      + "until you have your answer. Use `discord search`/`fetch`/`history` FREELY: whenever you are "
+      + "not sure about something from the conversation, want to verify a claim, name, or reference "
+      + "before answering, or the answer might live in older messages - just search, don't guess. "
+      + "[text kept private]"
+      + "[text kept private]"
+      + "  discord search \"<text>\" [limit]   - search recent conversation history for text\n"
+      + "  discord fetch <message_id>          - fetch one message by id (logs, else live)\n"
+      + "  discord history [limit]             - last N messages of this channel (default 20)\n"
+      + "  discord get-image <message_id|url>  - download an image to a local file, then Read the "
+      + "returned path to view it (for older images not attached to the current message)\n"
+      + "  discord run '<command-json>'        - run ANY Discord action from the list below "
+      + "(react, pin, roles, channels, moderation, ...) and read back its status, e.g. "
+      + "discord run '{\"action\":\"pin_message\",\"message_id\":\"123\"}'\n"
+      + "It returns JSON. Auth/scope are implicit (bound to the user + channel that pinged you); you "
+      + "cannot act as anyone else. If it says the bridge isn't available, just answer normally.\n"
+      + "PREFER `discord run` over emitting %%CMD blocks when the outcome matters: it executes NOW and "
+      + "tells you whether it worked, so you can verify and retry within the same turn. %%CMD blocks "
+      + "only run after your turn ends and you never see the result. The same confirmation rules for "
+      + "destructive actions apply either way.\n\n"
+      + "If your entire reply would be a question the user must answer before you can continue, emit "
+      + "ONLY %%ASK{\"question\":\"...\"}%% with the question under 15 words, in persona - no other "
+      + "text. Then wait; their reply comes back to you.\n\n"
       + "DISCORD ACTIONS:\n"
       + "You can manage the Discord server using %%CMD blocks. The server context (channels, roles, members with IDs) is provided to you.\n"
       + "Format: %%CMD{\"action\":\"action_name\",\"param\":\"value\"}%%\n"
@@ -885,21 +1060,57 @@ public final class ClaudeCliRunner {
 
   private static List<String> buildCommand(final String model,
       final String allowedTools, final String conversationContext) {
-    return buildCommand(model, allowedTools, conversationContext, null);
+    return buildCommand(model, allowedTools, conversationContext, null, null, false);
   }
 
   private static List<String> buildCommand(final String model,
       final String allowedTools, final String conversationContext, final String systemPromptOverride) {
+    return buildCommand(model, allowedTools, conversationContext, systemPromptOverride, null, false);
+  }
+
+  /**
+   * Builds the claude CLI command. When {@code resumeSessionId} is non-null the chat session is
+   * resumed (reply-chain continuity), and when {@code jsonOutput} is true the CLI emits a JSON
+   * envelope so the caller can recover the {@code session_id} for the next turn.
+   */
+  private static List<String> buildCommand(final String model,
+      final String allowedTools, final String conversationContext, final String systemPromptOverride,
+      final String resumeSessionId, final boolean jsonOutput) {
     final List<String> cmd = new ArrayList<>();
     cmd.add("claude");
     cmd.add("--print");
+    if (jsonOutput) {
+      cmd.add("--output-format");
+      cmd.add("json");
+      final File mcpConfig = new File(PROJECT_DIR, "mcp.json");
+      if (mcpConfig.exists()) {
+        cmd.add("--mcp-config");
+        cmd.add(mcpConfig.getAbsolutePath());
+      }
+    }
     cmd.add("--dangerously-skip-permissions");
+    // --resume goes early so it is never the flag immediately before a positional prompt.
+    if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
+      cmd.add("--resume");
+      cmd.add(resumeSessionId);
+    }
 
     final boolean ultrathink = model.endsWith("-ultrathink");
     final boolean think = !ultrathink && model.endsWith("-think");
-    final String baseModel = ultrathink
+    String baseModel = ultrathink
         ? model.substring(0, model.length() - "-ultrathink".length())
         : think ? model.substring(0, model.length() - "-think".length()) : model;
+    // Handle effort suffixes: "-low" / "-medium" / "-high" / "-max" map to --effort <level>.
+    String effort = null;
+    if (!ultrathink && !think) {
+      for (final String lvl : new String[] {"low", "medium", "high", "max"}) {
+        if (baseModel.endsWith("-" + lvl)) {
+          effort = lvl;
+          baseModel = baseModel.substring(0, baseModel.length() - lvl.length() - 1);
+          break;
+        }
+      }
+    }
     // Resolve short aliases to explicit model names
     final String actualModel = switch (baseModel) {
       case "opus" -> "claude-opus-4-6";
@@ -912,6 +1123,9 @@ public final class ClaudeCliRunner {
       cmd.add("--ultrathink");
     } else if (think) {
       cmd.add("--think");
+    } else if (effort != null) {
+      cmd.add("--effort");
+      cmd.add(effort);
     }
     final String sysPrompt = systemPromptOverride != null ? systemPromptOverride : SYSTEM_PROMPT;
     cmd.add("--system-prompt");

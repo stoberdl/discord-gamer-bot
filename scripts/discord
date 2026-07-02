@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Discord tool bridge helper.
+#
+# Claude runs this (via its Bash tool) to interact with the live Discord server through the running
+# bot. It is a real toolbox command: call it as many times as you need within a single turn until
+# you have what you need, then answer.
+#
+# Usage:
+#   discord search "<text>" [limit]     search recent conversation history for text
+#   discord fetch <message_id>          fetch one message by id (from logs, else live)
+#   discord history [limit]             last N messages of the current channel (default 20)
+#   discord get-image <message_id|url>  download an image to a local file (then Read it)
+#   discord run '<command-json>'        run any Discord action (react, pin, roles, moderation...)
+#   discord raw <action> '<json-args>'  low-level: any action + a JSON object of args
+#
+# Auth/scope are implicit: this invocation already carries a token bound to the user and channel that
+# pinged R. You cannot act as anyone else.
+
+set -euo pipefail
+
+if [[ -z "${DISCORD_BRIDGE_URL:-}" || -z "${DISCORD_BRIDGE_TOKEN:-}" ]]; then
+  echo "discord bridge is not available in this context (no token)" >&2
+  exit 3
+fi
+
+sub="${1:-}"
+shift || true
+
+python3 - "$sub" "$@" <<'PY'
+import json, os, sys, urllib.request, urllib.error
+
+sub = sys.argv[1] if len(sys.argv) > 1 else ""
+args = sys.argv[2:]
+payload = {}
+
+if sub == "search":
+    payload["action"] = "search_messages"
+    payload["query"] = args[0] if args else ""
+    if len(args) > 1:
+        payload["limit"] = int(args[1])
+elif sub == "fetch":
+    payload["action"] = "fetch_message"
+    payload["message_id"] = args[0] if args else ""
+elif sub == "history":
+    payload["action"] = "channel_history"
+    if args:
+        payload["limit"] = int(args[0])
+elif sub == "get-image":
+    payload["action"] = "get_image"
+    arg = args[0] if args else ""
+    payload["url" if arg.startswith("http") else "message_id"] = arg
+elif sub == "run":
+    payload["action"] = "run_command"
+    payload["command"] = json.loads(args[0]) if args else {}
+elif sub == "raw":
+    payload["action"] = args[0] if args else ""
+    if len(args) > 1:
+        payload.update(json.loads(args[1]))
+else:
+    sys.stderr.write("unknown subcommand '%s' (search|fetch|history|get-image|run|raw)\n" % sub)
+    sys.exit(2)
+
+req = urllib.request.Request(
+    os.environ["DISCORD_BRIDGE_URL"],
+    data=json.dumps(payload).encode("utf-8"),
+    headers={
+        "Content-Type": "application/json",
+        "X-Bridge-Token": os.environ["DISCORD_BRIDGE_TOKEN"],
+    },
+)
+try:
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        print(resp.read().decode("utf-8"))
+except urllib.error.HTTPError as e:
+    print(e.read().decode("utf-8"), file=sys.stderr)
+    sys.exit(1)
+PY

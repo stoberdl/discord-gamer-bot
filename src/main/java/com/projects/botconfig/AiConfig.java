@@ -63,12 +63,12 @@ public final class AiConfig {
   
   public static String getChatToolsFlag(final String userId) {
     if (TOOLS_FULL_USERS.contains(userId)) {
-      return "WebSearch,WebFetch,Read,Glob,Grep,Bash,Agent";
+      return "WebSearch,WebFetch,Read,Glob,Grep,Bash,Agent,mcp__duckduckgo";
     }
     if (TOOLS_READ_USERS.contains(userId)) {
-      return "WebSearch,WebFetch,Read,Glob,Grep";
+      return "WebSearch,WebFetch,Read,Glob,Grep,mcp__duckduckgo";
     }
-    return "WebSearch,WebFetch,Read,Glob,Grep";
+    return "WebSearch,WebFetch,Read,Glob,Grep,mcp__duckduckgo";
   }
 
   private static String parseGuild(final String envVarName) {

@@ -45,6 +45,10 @@ public final class MessageListener extends ListenerAdapter {
   private static final int MAX_DISCORD_LENGTH = 2000;
   private static final int MAX_CHUNKS = 5;
   private static final long LURKER_COOLDOWN_MS = 20 * 60 * 1000L;  private static final int LURKER_CONTEXT_MESSAGES = 5;
+  // Secondary context for @-mention chat: the @-message is primary context; we
+  // attach only the last few messages (text + attachment URLs, no image downloads)
+  // as background. Anything older is fetched on demand via the Discord tools.
+  private static final int SECONDARY_CONTEXT_MESSAGES = 5;
   private final AtomicLong lastLurkerTime = new AtomicLong(0);
   private final Map<String, Boolean> processedMessages = new ConcurrentHashMap<>();
 
@@ -124,6 +128,9 @@ public final class MessageListener extends ListenerAdapter {
 
   private static final Pattern DISCORD_MSG_LINK_PATTERN = Pattern.compile(
       "https://discord\\.com/channels/(\\d+)/(\\d+)/(\\d+)");
+
+  /** Claude asking the user a blocking question mid-chat: %%ASK{"question":"..."}%% */
+  private static final Pattern ASK_PATTERN = Pattern.compile("%%ASK(\\{.*?\\})%%", Pattern.DOTALL);
 
   private static final List<String> MEMBER9_LOSS_ROASTS = Arrays.asList(
       "Bredda... another loss? Your LP dropping faster than your metabolism. Go eat a salad and think about what you did.",
@@ -208,6 +215,24 @@ public final class MessageListener extends ListenerAdapter {
     if (messageContent.startsWith("!rename-channels")
         && "100000000000000001".equals(event.getAuthor().getId())) {
       handleRenameChannels(event, messageContent);
+      return;
+    }
+
+    // A plain reply (no @ needed) to an R message that belongs to a chat session continues
+    // that session — this is how reply chains stay one context.
+    final Message replyRef = event.getMessage().getReferencedMessage();
+    if (replyRef != null
+        && replyRef.getAuthor().getIdLong() == event.getJDA().getSelfUser().getIdLong()
+        && com.projects.ai.ChatSessionStore.get(replyRef.getId()) != null) {
+      handleBotMention(event);
+      return;
+    }
+
+    // R asked this user a question here just now — their next message IS the answer,
+    // no reply or @ needed.
+    if (com.projects.ai.ChatSessionStore.hasPendingAsk(
+        event.getChannel().getId(), event.getAuthor().getId())) {
+      handleBotMention(event);
       return;
     }
 
@@ -595,12 +620,12 @@ public final class MessageListener extends ListenerAdapter {
     }
 
     final boolean opusGuild = event.isFromGuild() && AiConfig.isOpusGuild(event.getGuild().getId());
-    final String defaultModel = opusGuild ? "opus" : "sonnet";
+    final String defaultModel = opusGuild ? "opus-medium" : "sonnet";
 
     String model = defaultModel;
     String message = workingText;
     if (workingText.startsWith("o ") || workingText.equals("o")) {
-      model = "opus";
+      model = "opus-medium";
       message = workingText.substring(1).trim();
     } else if (workingText.startsWith("f ") || workingText.equals("f")) {
       model = "fable";
@@ -772,27 +797,81 @@ public final class MessageListener extends ListenerAdapter {
 
         // Chat uses read-only tools — code changes go through start_coding_session CMD
         final String allowedTools = AiConfig.getChatToolsFlag(userId);
-        String conversationContext = buildConversationContext(event);
-        final String masterLog = loadMasterLog();
-        if (masterLog != null) {
-          conversationContext = masterLog + (conversationContext != null ? "\n\n" + conversationContext : "");
+
+        // Reply-chain continuity: if this message replies to one of R's own messages, resume the
+        // claude session that produced it so the whole chain stays one agent context.
+        final long selfIdLong = event.getJDA().getSelfUser().getIdLong();
+        final String replyResume = (referencedMessage != null
+            && referencedMessage.getAuthor().getIdLong() == selfIdLong)
+            ? com.projects.ai.ChatSessionStore.get(referencedMessage.getId()) : null;
+        // Pending question fallback: R asked this user something here — this message is the
+        // answer even without a reply. Always taken (cleared) so it can't hijack later messages.
+        final String askResume = com.projects.ai.ChatSessionStore.takePendingAsk(
+            event.getChannel().getId(), userId);
+        final String resumeSessionId = replyResume != null ? replyResume : askResume;
+        if (resumeSessionId != null) {
+          logger.info("[CHAT] Continuing claude session {} in #{} ({})",
+              resumeSessionId, event.getChannel().getName(),
+              replyResume != null ? "reply chain" : "question answer");
         }
-        // Inject server context so Claude knows channel/role/member IDs
-        if (event.isFromGuild() && event.getMember() != null) {
-          final String serverContext = ServerContextBuilder.build(
-              event.getGuild(), event.getMember());
-          conversationContext = (conversationContext == null || conversationContext.isEmpty())
-              ? serverContext
-              : conversationContext + "\n\n" + serverContext;
+
+        String conversationContext = null;
+        if (resumeSessionId == null) {
+          conversationContext = buildConversationContext(event);
+          final String masterLog = loadMasterLog();
+          if (masterLog != null) {
+            conversationContext = masterLog + (conversationContext != null ? "\n\n" + conversationContext : "");
+          }
+          // Inject server context so Claude knows channel/role/member IDs
+          if (event.isFromGuild() && event.getMember() != null) {
+            final String serverContext = ServerContextBuilder.build(
+                event.getGuild(), event.getMember());
+            conversationContext = (conversationContext == null || conversationContext.isEmpty())
+                ? serverContext
+                : conversationContext + "\n\n" + serverContext;
+          }
         }
 
         final String finalPrompt = attachmentMeta.length() > 0
             ? prompt + attachmentMeta.toString() : prompt;
 
-        final String response = finalFlairOverride
-            ? ClaudeCliRunner.runWithTrackingOverride(finalPrompt, finalModel, allowedTools,
-                conversationContext, userId, ClaudeCliRunner.FLAIR_OVERRIDE_PROMPT)
-            : ClaudeCliRunner.runWithTracking(finalPrompt, finalModel, allowedTools, conversationContext, userId);
+        final String guildId = event.isFromGuild() ? event.getGuild().getId() : null;
+        final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
+            finalPrompt, finalModel, allowedTools, conversationContext, userId, resumeSessionId,
+            finalFlairOverride ? ClaudeCliRunner.FLAIR_OVERRIDE_PROMPT : null,
+            event.getChannel().getId(), guildId);
+        final String response = turn.text();
+        final String newSessionId = turn.sessionId();
+
+        // Claude asked a blocking question — render it as a question embed (like the coding
+        // flow). Replying to the embed resumes the same claude session with full context.
+        final Matcher askMatcher = ASK_PATTERN.matcher(response);
+        if (askMatcher.find()) {
+          String question = null;
+          try {
+            final var askJson = com.google.gson.JsonParser
+                .parseString(askMatcher.group(1)).getAsJsonObject();
+            if (askJson.has("question")) {
+              question = askJson.get("question").getAsString().trim();
+            }
+          } catch (final Exception ignored) {}
+          if (question != null && !question.isEmpty()) {
+            ConversationLogger.logResponse("[ask] " + question, finalModel);
+            final var askEmbed = new net.dv8tion.jda.api.EmbedBuilder()
+                .setDescription("❓ " + question)
+                .setColor(0xE67E22)
+                .build();
+            // Their next message in this channel counts as the answer (no reply needed);
+            // replying to the embed also works.
+            com.projects.ai.ChatSessionStore.putPendingAsk(
+                event.getChannel().getId(), userId, newSessionId);
+            event.getChannel().sendMessageEmbeds(askEmbed)
+                .setMessageReference(event.getMessageId())
+                .mentionRepliedUser(false)
+                .queue(sent -> com.projects.ai.ChatSessionStore.put(sent.getId(), newSessionId));
+            return;
+          }
+        }
 
         final var result = DiscordCommandExecutor.parseAndExecute(
             response, event.getJDA(), event.getChannel().getId(),
@@ -821,7 +900,7 @@ public final class MessageListener extends ListenerAdapter {
           // Log with model metadata in header (no footer in body)
           final String logModel = finalFlairOverride ? finalModel + "/flair" : finalModel;
           ConversationLogger.logResponse(textToSend, logModel);
-          sendChunked(event, textToSend);
+          sendChunked(event, textToSend, newSessionId);
         }
       } finally {
         typingStop.set(true);
@@ -927,7 +1006,8 @@ public final class MessageListener extends ListenerAdapter {
     try {
       final long selfId = event.getJDA().getSelfUser().getIdLong();
       final String selfIdStr = event.getJDA().getSelfUser().getId();
-      final List<Message> history = event.getChannel().getHistory().retrievePast(50).complete();
+      final List<Message> history =
+          event.getChannel().getHistory().retrievePast(SECONDARY_CONTEXT_MESSAGES).complete();
 
       if (history == null || history.isEmpty()) {
         return null;
@@ -975,7 +1055,9 @@ public final class MessageListener extends ListenerAdapter {
         return null;
       }
 
-      return "Previous conversation in this channel:\n" + String.join("\n", turns);
+      return "[text kept private]"
+          + "[text kept private]"
+          + " or fetch anything older):\n" + String.join("\n", turns);
 
     } catch (final Exception e) {
       logger.debug("Failed to build conversation context: {}", e.getMessage());
@@ -1086,6 +1168,7 @@ public final class MessageListener extends ListenerAdapter {
           if (textToSend.length() <= MAX_DISCORD_LENGTH) {
             channel.sendMessage(textToSend)
                 .setMessageReference(originalMessage.getId())
+                .mentionRepliedUser(false)
                 .setSuppressEmbeds(true)
                 .queue();
           } else {
@@ -1102,6 +1185,7 @@ public final class MessageListener extends ListenerAdapter {
               if (first) {
                 channel.sendMessage(chunk)
                     .setMessageReference(originalMessage.getId())
+                    .mentionRepliedUser(false)
                     .setSuppressEmbeds(true)
                     .queue();
                 first = false;
@@ -1132,7 +1216,8 @@ public final class MessageListener extends ListenerAdapter {
     try {
       final long selfIdLong = jda.getSelfUser().getIdLong();
       final String selfIdStr = jda.getSelfUser().getId();
-      final List<Message> history = channel.getHistory().retrievePast(50).complete();
+      final List<Message> history =
+          channel.getHistory().retrievePast(SECONDARY_CONTEXT_MESSAGES).complete();
 
       if (history == null || history.isEmpty()) return null;
 
@@ -1171,7 +1256,9 @@ public final class MessageListener extends ListenerAdapter {
       }
 
       if (turns.isEmpty()) return null;
-      return "Previous conversation in this channel:\n" + String.join("\n", turns);
+      return "[text kept private]"
+          + "[text kept private]"
+          + " or fetch anything older):\n" + String.join("\n", turns);
     } catch (final Exception e) {
       logger.debug("Failed to build static conversation context: {}", e.getMessage());
       return null;
@@ -1215,9 +1302,18 @@ public final class MessageListener extends ListenerAdapter {
   }
 
 
-  private void sendChunked(final MessageReceivedEvent event, final String text) {
+  private void sendChunked(final MessageReceivedEvent event, final String text,
+      final String sessionId) {
+    // Reply to the message that pinged us, with the reply ping OFF, so the user
+    // sees the answer threaded under their message without getting notified.
+    // Map each sent message to the claude session so a reply to it resumes the chain.
+    final String triggerId = event.getMessageId();
     if (text.length() <= MAX_DISCORD_LENGTH) {
-      event.getChannel().sendMessage(text).setSuppressEmbeds(true).queue();
+      event.getChannel().sendMessage(text)
+          .setMessageReference(triggerId)
+          .mentionRepliedUser(false)
+          .setSuppressEmbeds(true)
+          .queue(sent -> com.projects.ai.ChatSessionStore.put(sent.getId(), sessionId));
       return;
     }
 
@@ -1231,7 +1327,12 @@ public final class MessageListener extends ListenerAdapter {
           end = newline;
         }
       }
-      event.getChannel().sendMessage(text.substring(offset, end)).setSuppressEmbeds(true).queue();
+      final var action = event.getChannel().sendMessage(text.substring(offset, end))
+          .setSuppressEmbeds(true);
+      if (sent == 0) {
+        action.setMessageReference(triggerId).mentionRepliedUser(false);
+      }
+      action.queue(m -> com.projects.ai.ChatSessionStore.put(m.getId(), sessionId));
       offset = end;
       sent++;
     }

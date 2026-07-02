@@ -12,7 +12,10 @@ import java.time.format.DateTimeFormatter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Logs Discord conversations to daily markdown files.
+ * Files are written to {PROJECT_DIR}/logs/conversations/YYYY-MM-DD.md
+ */
 public final class ConversationLogger {
 
   private static final Logger logger = LoggerFactory.getLogger(ConversationLogger.class);

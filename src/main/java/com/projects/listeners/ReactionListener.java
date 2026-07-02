@@ -1,0 +1,99 @@
+package com.projects.listeners;
+
+import com.projects.ai.ChatSessionStore;
+import com.projects.ai.ClaudeCliRunner;
+import com.projects.ai.ConversationLogger;
+import com.projects.ai.DiscordCommandExecutor;
+import com.projects.botconfig.AiConfig;
+import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.events.message.react.MessageReactionAddEvent;
+import net.dv8tion.jda.api.hooks.ListenerAdapter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+
+public final class ReactionListener extends ListenerAdapter {
+  private static final Logger logger = LoggerFactory.getLogger(ReactionListener.class);
+  private static final String DELETE_EMOJI = "❌";
+  private static final String REROLL_EMOJI = "🔄";
+  private static final int MAX_DISCORD_LENGTH = 2000;
+
+  private static final String REROLL_NUDGE =
+      "The user hit re-roll on your last answer - they were NOT satisfied with it. Rethink it: "
+          + "take a different angle, double-check your work, and verify anything uncertain with your "
+          + "tools (discord search/history, web search) before answering. Do not repeat the same "
+          + "answer. Give the improved answer directly.";
+
+  @Override
+  public void onMessageReactionAdd(final MessageReactionAddEvent event) {
+    if (!event.isFromGuild() || event.getUser() == null || event.getUser().isBot()) {
+      return;
+    }
+    final String emoji = event.getEmoji().getName();
+    final boolean isDelete = DELETE_EMOJI.equals(emoji);
+    final boolean isReroll = REROLL_EMOJI.equals(emoji);
+    if (!isDelete && !isReroll) {
+      return;
+    }
+
+    event.retrieveMessage().queue(message -> {
+      if (message.getAuthor().getIdLong() != event.getJDA().getSelfUser().getIdLong()) {
+        return;      }
+      if (isDelete) {
+        logger.info("[REACT] {} deleted R message {} in #{}",
+            event.getUser().getName(), message.getId(), event.getChannel().getName());
+        message.delete().queue();
+        return;
+      }
+      handleReroll(event, message);
+    }, err -> logger.debug("[REACT] could not retrieve message: {}", err.getMessage()));
+  }
+
+  private void handleReroll(final MessageReactionAddEvent event, final Message message) {
+    final String sessionId = ChatSessionStore.get(message.getId());
+    if (sessionId == null) {
+      return;    }
+    final String userId = event.getUserId();
+    final String userName = event.getUser() != null ? event.getUser().getName() : userId;
+    logger.info("[REACT] {} re-rolled R message {} in #{} (session {})",
+        userName, message.getId(), event.getChannel().getName(), sessionId);
+
+    Thread.startVirtualThread(() -> {
+      final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
+      Thread.startVirtualThread(() -> {
+        while (!typingStop.get()) {
+          event.getChannel().sendTyping().queue();
+          try { Thread.sleep(8000); } catch (final InterruptedException e) { break; }
+        }
+      });
+      try {
+        final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
+            REROLL_NUDGE, "opus-high", AiConfig.getChatToolsFlag(userId), null, userId,
+            sessionId, null, event.getChannel().getId(),
+            event.isFromGuild() ? event.getGuild().getId() : null);
+
+        final var result = DiscordCommandExecutor.parseAndExecute(
+            turn.text(), event.getJDA(), event.getChannel().getId());
+        if (result.hasGifs()) {
+          for (final String gifUrl : result.gifUrls()) {
+            event.getChannel().sendMessage(gifUrl).queue();
+          }
+        }
+        if (result.hasText() && !result.text().isBlank()) {
+          ConversationLogger.logResponse("[reroll] " + result.text(), "opus-high");
+          String text = result.text();
+          if (text.length() > MAX_DISCORD_LENGTH) {
+            text = text.substring(0, MAX_DISCORD_LENGTH);
+          }
+          event.getChannel().sendMessage(text)
+              .setMessageReference(message.getId())
+              .mentionRepliedUser(false)
+              .setSuppressEmbeds(true)
+              .queue(sent -> ChatSessionStore.put(sent.getId(), turn.sessionId()));
+        }
+      } finally {
+        typingStop.set(true);
+      }
+    });
+  }
+}
