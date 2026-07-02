@@ -185,6 +185,18 @@ public final class DiscordCommandExecutor {
           case "flair_list_words" -> resultText = executeFlairListWords();
 
           case "set_bot_avatar" -> resultText = executeSetBotAvatar(jda, cmd);
+          case "get_avatar" -> {
+            final String avatarUrl = resolveAvatarUrl(jda, cmd);
+            if (avatarUrl == null) {
+              resultText = "[get_avatar requires 'user_id']";
+            } else {
+              final JsonObject imgCmd = new JsonObject();
+              imgCmd.addProperty("url", avatarUrl);
+              final String imgPath = executeFetchImage(imgCmd);
+              if (imgPath != null) imagePaths.add(imgPath);
+              else resultText = "[get_avatar failed to download avatar]";
+            }
+          }
 
           // === LEAGUE DATA ===
           case "league_fetch" -> resultText = executeLeagueFetch();
@@ -1715,6 +1727,30 @@ public final class DiscordCommandExecutor {
     } finally {
       if (tmp != null && tmp.exists()) tmp.delete();
     }
+  }
+
+  /**
+   * Resolves a user's avatar URL via JDA. {@code user_id} of "self" returns the bot's own
+   * effective avatar. Returns null if {@code user_id} is missing or the user cannot be resolved.
+   */
+  private static String resolveAvatarUrl(final JDA jda, final JsonObject cmd) {
+    if (!cmd.has("user_id")) return null;
+    final String userId = cmd.get("user_id").getAsString();
+    int size = cmd.has("size") ? cmd.get("size").getAsInt() : 512;
+    if (size != 512 && size != 1024) size = 512;
+
+    final String baseUrl;
+    if ("self".equalsIgnoreCase(userId)) {
+      baseUrl = jda.getSelfUser().getEffectiveAvatarUrl();
+    } else {
+      try {
+        baseUrl = jda.retrieveUserById(userId).complete().getEffectiveAvatarUrl();
+      } catch (final Exception e) {
+        logger.error("get_avatar failed to resolve user {}", userId, e);
+        return null;
+      }
+    }
+    return baseUrl + "?size=" + size;
   }
 
   // ========== LEAGUE DATA ==========
