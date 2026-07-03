@@ -776,6 +776,7 @@ public final class ClaudeCliRunner {
       + "- react: {message_id, emoji} - React to a message (unicode emoji or custom format)\n"
       + "- remove_reactions: {message_id, emoji?} - Remove reactions (all if no emoji)\n"
       + "- create_thread: {name, message_id?, auto_archive_minutes?} - Create a thread\n"
+      + "- dm_user: {user_id, message} - DM a user\n"
       + "[text kept private]"
       + "CHANNELS & CATEGORIES:\n"
       + "- create_category: {name}\n"

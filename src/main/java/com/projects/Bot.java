@@ -70,6 +70,7 @@ public final class Bot {
               .addEventListeners(new ReactionListener())
               .addEventListeners(new ApexPresenceListener())
               .addEventListeners(new ApexCommandListener())
+              .addEventListeners(new CsPresenceListener())
               .build();
 
       jda.awaitReady();

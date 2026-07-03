@@ -27,6 +27,7 @@ import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.audit.ActionType;
 import net.dv8tion.jda.api.audit.AuditLogEntry;
+import net.dv8tion.jda.api.entities.Activity;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Icon;
 import net.dv8tion.jda.api.entities.Invite;
@@ -197,6 +198,9 @@ public final class DiscordCommandExecutor {
               else resultText = "[get_avatar failed to download avatar]";
             }
           }
+
+          // === PRESENCE ===
+          case "get_presence" -> resultText = executePresence(guild, cmd);
 
           // === LEAGUE DATA ===
           case "league_fetch" -> resultText = executeLeagueFetch();
@@ -1764,6 +1768,34 @@ public final class DiscordCommandExecutor {
       }
     });
     return "[league data fetch started - files will be saved to logs/league/]";
+  }
+
+  // ========== PRESENCE ==========
+
+  private static String executePresence(final Guild guild, final JsonObject cmd) {
+    final String err = requireGuild(guild);
+    if (err != null) return err;
+    if (!cmd.has("user_id")) return "[get_presence requires 'user_id']";
+
+    final String userId = cmd.get("user_id").getAsString();
+    final Member member = guild.getMemberById(userId);
+    if (member == null) return "[Member not found or not cached]";
+
+    final StringBuilder sb = new StringBuilder();
+    sb.append("[presence for ").append(member.getEffectiveName())
+        .append(": status=").append(member.getOnlineStatus().getKey());
+    final List<Activity> activities = member.getActivities();
+    if (activities.isEmpty()) {
+      sb.append(", no activities");
+    } else {
+      for (final Activity a : activities) {
+        sb.append("; ").append(a.getType().name().toLowerCase()).append("=").append(a.getName());
+        if (a.getState() != null && !a.getState().isBlank()) {
+          sb.append(" (").append(a.getState()).append(")");
+        }
+      }
+    }
+    return sb.append("]").toString();
   }
 
   public record Result(String text, List<MessageEmbed> embeds, List<String> imagePaths, List<String> gifUrls) {
