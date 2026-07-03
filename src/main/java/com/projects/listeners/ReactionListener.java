@@ -90,7 +90,10 @@ public final class ReactionListener extends ListenerAdapter {
               .setMessageReference(message.getId())
               .mentionRepliedUser(false)
               .setSuppressEmbeds(true)
-              .queue(sent -> ChatSessionStore.put(sent.getId(), turn.sessionId()));
+              .queue(sent -> {
+                ChatSessionStore.put(sent.getId(), turn.sessionId());
+                MessageListener.seedReactions(sent);
+              });
         }
       } finally {
         typingStop.set(true);

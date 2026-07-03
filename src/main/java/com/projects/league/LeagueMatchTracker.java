@@ -59,6 +59,11 @@ public final class LeagueMatchTracker {
   private static final Set<String> seenMatchIds = new LinkedHashSet<>();
   /** Whether the initial baseline has been completed (persisted to state file). */
   private static boolean baselined = false;
+  /**
+   * Persistent per-PUUID absolute-LP snapshot (rung*100 + LP) for tracked players, used to
+   * compute LP gained/lost per ranked-solo match. Survives restarts via the state file.
+   */
+  private static final Map<String, Integer> rankSnapshots = new HashMap<>();
 
   private LeagueMatchTracker() {}
 
@@ -365,6 +370,9 @@ public final class LeagueMatchTracker {
         }
       }
 
+      // LP delta only makes sense for ranked solo (420); a normal game never moves solo rank.
+      final boolean rankedSolo = info.has("queueId") && info.get("queueId").getAsInt() == 420;
+
       final JsonArray participants = info.getAsJsonArray("participants");
       final List<Integer> allRungs = new ArrayList<>();
       final List<String> trackedParts = new ArrayList<>();
@@ -375,16 +383,20 @@ public final class LeagueMatchTracker {
         if (puuid.isEmpty()) {
           continue;
         }
-        final Optional<LeagueRank.Rank> rank = lookupRank(puuid);
+        final boolean tracked = trackedPuuids.contains(puuid);
+        final Optional<LeagueRank.Rank> rank = tracked ? lookupRankFresh(puuid) : lookupRank(puuid);
         rank.ifPresent(r -> allRungs.add(r.rung()));
 
-        if (trackedPuuids.contains(puuid)) {
+        if (tracked) {
           final String name = p.has("riotIdGameName")
               ? p.get("riotIdGameName").getAsString() : "Unknown";
           final String champ = p.has("championName")
               ? p.get("championName").getAsString() : "?";
           final String rankStr = rank.map(LeagueRank.Rank::pretty).orElse("Unranked");
-          trackedParts.add("**" + name + "** " + champ + " · " + rankStr);
+          final boolean win = p.has("win") && p.get("win").getAsBoolean();
+          final String lp = rankedSolo ? lpDelta(puuid, rank.orElse(null)) : "";
+          trackedParts.add("**" + name + "** " + champ + " · " + rankStr
+              + " · " + (win ? "W" : "L") + lp);
         }
       }
 
@@ -423,11 +435,34 @@ public final class LeagueMatchTracker {
     if (cached != null && System.currentTimeMillis() - cached.fetchedAt() < RANK_TTL_MS) {
       return Optional.ofNullable(cached.rank());
     }
+    return lookupRankFresh(puuid);
+  }
+
+  /** Always fetches a player's solo rank (bypassing the TTL) and refreshes the cache. */
+  private static Optional<LeagueRank.Rank> lookupRankFresh(final String puuid) {
     final Optional<String> json = RiotApiClient.getLeagueEntriesByPuuid(puuid);
     RiotApiClient.pause();
     final LeagueRank.Rank rank = json.flatMap(LeagueRank::parseSolo).orElse(null);
     RANK_CACHE.put(puuid, new CachedRank(rank, System.currentTimeMillis()));
     return Optional.ofNullable(rank);
+  }
+
+  /**
+   * Returns the LP change string (e.g. " +18 LP") for a tracked player by diffing the current
+   * rank against the persisted snapshot, then updates the snapshot to the current value.
+   * Returns "" when there is no prior snapshot or the player is unranked.
+   */
+  private static String lpDelta(final String puuid, final LeagueRank.Rank current) {
+    if (current == null) {
+      return "";
+    }
+    final int cur = current.rung() * 100 + current.leaguePoints();
+    final Integer prev = rankSnapshots.put(puuid, cur);
+    if (prev == null) {
+      return "";
+    }
+    final int delta = cur - prev;
+    return " " + (delta >= 0 ? "+" : "-") + Math.abs(delta) + " LP";
   }
 
   /** Maps a queueId to a readable label, falling back to the title-cased game mode. */
@@ -533,6 +568,11 @@ public final class LeagueMatchTracker {
         if (state.has("baselined")) {
           baselined = state.get("baselined").getAsBoolean();
         }
+        if (state.has("rankSnapshots")) {
+          final JsonObject snaps = state.getAsJsonObject("rankSnapshots");
+          snaps.entrySet().forEach(e ->
+              rankSnapshots.put(e.getKey(), e.getValue().getAsInt()));
+        }
         logger.info("League tracker: loaded state - {} seen IDs, {} cached PUUIDs",
             seenMatchIds.size(), puuidCache.size());
       }
@@ -552,6 +592,9 @@ public final class LeagueMatchTracker {
       puuidCache.forEach(cache::addProperty);
       state.add("puuidCache", cache);
       state.addProperty("baselined", baselined);
+      final JsonObject snaps = new JsonObject();
+      rankSnapshots.forEach(snaps::addProperty);
+      state.add("rankSnapshots", snaps);
       Files.writeString(STATE_FILE, GSON.toJson(state), StandardCharsets.UTF_8);
     } catch (final IOException e) {
       logger.error("League tracker: failed to save state", e);

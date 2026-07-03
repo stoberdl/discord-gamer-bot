@@ -832,9 +832,12 @@ public final class MessageListener extends ListenerAdapter {
               replyResume != null ? "reply chain" : askResume != null ? "question answer" : "recent channel session");
         }
 
-        String conversationContext = null;
+        // A resumed session already carries the master log and server context from its first
+        // turn — re-injecting those burns tokens. But recent channel messages CHANGE between
+        // turns (someone may have posted since), so that slice is always included; without it
+        // a resumed turn is blind to anything sent after the session started.
+        String conversationContext = buildConversationContext(event);
         if (resumeSessionId == null) {
-          conversationContext = buildConversationContext(event);
           final String masterLog = loadMasterLog();
           if (masterLog != null) {
             conversationContext = masterLog + (conversationContext != null ? "\n\n" + conversationContext : "");
@@ -1327,6 +1330,12 @@ public final class MessageListener extends ListenerAdapter {
   }
 
 
+  
+  static void seedReactions(final Message botMessage) {
+    botMessage.addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("🔄")).queue();
+    botMessage.addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("❌")).queue();
+  }
+
   private void sendChunked(final MessageReceivedEvent event, final String text,
       final String sessionId) {
     // Reply to the message that pinged us, with the reply ping OFF, so the user
@@ -1338,7 +1347,10 @@ public final class MessageListener extends ListenerAdapter {
           .setMessageReference(triggerId)
           .mentionRepliedUser(false)
           .setSuppressEmbeds(true)
-          .queue(sent -> com.projects.ai.ChatSessionStore.put(sent.getId(), sessionId));
+          .queue(sent -> {
+            com.projects.ai.ChatSessionStore.put(sent.getId(), sessionId);
+            seedReactions(sent);
+          });
       return;
     }
 
@@ -1352,12 +1364,19 @@ public final class MessageListener extends ListenerAdapter {
           end = newline;
         }
       }
+      // Only the first chunk references the triggering message; only the last gets reactions.
+      final boolean isLast = end >= text.length() || sent + 1 >= MAX_CHUNKS;
       final var action = event.getChannel().sendMessage(text.substring(offset, end))
           .setSuppressEmbeds(true);
       if (sent == 0) {
         action.setMessageReference(triggerId).mentionRepliedUser(false);
       }
-      action.queue(m -> com.projects.ai.ChatSessionStore.put(m.getId(), sessionId));
+      action.queue(m -> {
+        com.projects.ai.ChatSessionStore.put(m.getId(), sessionId);
+        if (isLast) {
+          seedReactions(m);
+        }
+      });
       offset = end;
       sent++;
     }
