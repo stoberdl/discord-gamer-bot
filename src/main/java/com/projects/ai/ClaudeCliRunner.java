@@ -27,7 +27,7 @@ public final class ClaudeCliRunner {
   private static final Semaphore SYSTEM_LOCK = new Semaphore(1);
 
   /** At/above this session usage %, opus model requests are downgraded to sonnet. */
-  private static final int USAGE_DOWNGRADE_THRESHOLD = 80;
+  private static final int USAGE_DOWNGRADE_THRESHOLD = 70;
 
   private static Semaphore lockFor(final String userId) {
     return USER_LOCKS.computeIfAbsent(userId, k -> new Semaphore(1));
