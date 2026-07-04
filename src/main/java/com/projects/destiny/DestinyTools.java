@@ -51,8 +51,7 @@ public final class DestinyTools {
   
   private static JsonObject resolveMembership(final JsonObject req) {
     final String raw = str(req, "id").replaceAll("\\s*#\\s*", "#").trim();
-    final int hash = raw.lastIndexOf('#');
-    if (hash <= 0 || hash == raw.length() - 1) {
+    if (raw.isEmpty()) {
       return null;
     }
     final String cacheKey = raw.toLowerCase(Locale.US);
@@ -60,22 +59,31 @@ public final class DestinyTools {
     if (cached != null) {
       return cached;
     }
-    final int code;
-    try {
-      code = Integer.parseInt(raw.substring(hash + 1).trim());
-    } catch (final NumberFormatException e) {
+    final int hash = raw.lastIndexOf('#');
+    JsonArray memberships;
+    if (hash > 0 && hash < raw.length() - 1) {
+      final int code;
+      try {
+        code = Integer.parseInt(raw.substring(hash + 1).trim());
+      } catch (final NumberFormatException e) {
+        return null;
+      }
+      final JsonObject body = new JsonObject();
+      body.addProperty("displayName", raw.substring(0, hash).trim());
+      body.addProperty("displayNameCode", code);
+      memberships = BungieApiClient
+          .postArray("/Destiny2/SearchDestinyPlayerByBungieName/-1/", body).orElse(null);
+      if (memberships == null || memberships.isEmpty()) {
+        memberships = searchByNamePrefix(raw.substring(0, hash).trim(), code);
+      }
+    } else {
+      memberships = searchByNamePrefix(raw, -1);
+    }
+    if (memberships == null || memberships.isEmpty()) {
       return null;
     }
-    final JsonObject body = new JsonObject();
-    body.addProperty("displayName", raw.substring(0, hash).trim());
-    body.addProperty("displayNameCode", code);
-    final Optional<JsonArray> results =
-        BungieApiClient.postArray("/Destiny2/SearchDestinyPlayerByBungieName/-1/", body);
-    if (results.isEmpty() || results.get().isEmpty()) {
-      return null;
-    }
-    JsonObject pick = results.get().get(0).getAsJsonObject();
-    for (final JsonElement el : results.get()) {
+    JsonObject pick = memberships.get(0).getAsJsonObject();
+    for (final JsonElement el : memberships) {
       final JsonObject m = el.getAsJsonObject();
       final int override = m.has("crossSaveOverride") ? m.get("crossSaveOverride").getAsInt() : 0;
       if (override != 0 && m.get("membershipType").getAsInt() == override) {
@@ -90,6 +98,41 @@ public final class DestinyTools {
         str(pick, "bungieGlobalDisplayName") + "#" + pick.get("bungieGlobalDisplayNameCode"));
     MEMBERSHIP_CACHE.put(cacheKey, membership);
     return membership;
+  }
+
+  
+  private static JsonArray searchByNamePrefix(final String name, final int code) {
+    final JsonObject body = new JsonObject();
+    body.addProperty("displayNamePrefix", name);
+    final JsonObject resp =
+        BungieApiClient.post("/User/Search/GlobalName/0/", body).orElse(null);
+    if (resp == null || !resp.has("searchResults")) {
+      return null;
+    }
+    JsonArray fallback = null;
+    for (final JsonElement el : resp.getAsJsonArray("searchResults")) {
+      final JsonObject result = el.getAsJsonObject();
+      final JsonArray dms = result.has("destinyMemberships")
+          ? result.getAsJsonArray("destinyMemberships") : null;
+      if (dms == null || dms.isEmpty()) {
+        continue;
+      }
+      final boolean nameMatches = name.equalsIgnoreCase(str(result, "bungieGlobalDisplayName"));
+      if (code >= 0) {
+        if (nameMatches && result.has("bungieGlobalDisplayNameCode")
+            && result.get("bungieGlobalDisplayNameCode").getAsInt() == code) {
+          return dms;
+        }
+        continue;
+      }
+      if (nameMatches) {
+        return dms;
+      }
+      if (fallback == null) {
+        fallback = dms;
+      }
+    }
+    return fallback;
   }
 
   

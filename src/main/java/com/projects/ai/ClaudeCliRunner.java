@@ -898,6 +898,7 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
+      + "[text kept private]"
       + "BOT AVATAR:\n"
       + "- set_bot_avatar: {url} - Set the bot's profile picture from a direct image URL. ANYONE can use this - no permission required.\n\n"
       + "[text kept private]"
