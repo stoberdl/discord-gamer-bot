@@ -93,6 +93,7 @@ public final class Bot {
       WorldCupScheduler.start(jda);
       StartupMessageQueue.processOnStartup(jda);
       ApexSessionManager.start(jda);
+      com.projects.overwatch.OverwatchTracker.start(jda);
       LetterboxdTracker.start(jda);
       LeagueMatchTracker.start(jda);
       ThreadCleanupScheduler.start(jda);

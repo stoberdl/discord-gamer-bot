@@ -38,7 +38,11 @@ public final class OverwatchTools {
         case "player" -> player(req);
         case "stats" -> stats(req);
         case "check" -> check(req);
-        default -> err("unknown op '" + op + "'. available: player, stats, check");
+        case "track" -> track(req);
+        case "untrack" -> untrack(req);
+        case "roster" -> roster();
+        default -> err("unknown op '" + op
+            + "'. available: player, stats, check, track, untrack, roster");
       };
     } catch (final Exception e) {
       logger.warn("[OW-TOOL] op '{}' failed: {}", op, e.getMessage());
@@ -205,6 +209,42 @@ public final class OverwatchTools {
       out.addProperty("note", "no finished matches since last check (data can lag a few "
           + "minutes after a match ends)");
     }
+    return out;
+  }
+
+  
+  private static JsonObject track(final JsonObject req) {
+    final JsonObject found = OverFastClient.searchPlayer(str(req, "name"));
+    if (found == null) {
+      return err("no public Overwatch profile found for '" + str(req, "name")
+          + "' - can't track an invisible profile");
+    }
+    final String canonical = str(found, "name");
+    if (!OverwatchTracker.track(canonical)) {
+      return err(canonical + " is already tracked");
+    }
+    final JsonObject out = ok();
+    out.addProperty("tracked", canonical);
+    out.addProperty("note", "match-finish embeds will post to #overwatch (first poll just sets "
+        + "a baseline)");
+    return out;
+  }
+
+  private static JsonObject untrack(final JsonObject req) {
+    final String name = str(req, "name");
+    if (!OverwatchTracker.untrack(name)) {
+      return err("'" + name + "' is not on the tracked roster");
+    }
+    final JsonObject out = ok();
+    out.addProperty("untracked", name);
+    return out;
+  }
+
+  private static JsonObject roster() {
+    final JsonObject out = ok();
+    final JsonArray players = new JsonArray();
+    OverwatchTracker.roster().forEach(players::add);
+    out.add("tracked_players", players);
     return out;
   }
 
