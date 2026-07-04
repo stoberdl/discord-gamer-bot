@@ -47,7 +47,7 @@ public final class OverwatchTools {
   private OverwatchTools() {}
 
   /** Dispatches one overwatch op. Never throws; errors come back as {@code {ok:false,error}}. */
-  public static JsonObject handle(final JsonObject req) {
+  public static JsonObject handle(final JsonObject req, final String channelId) {
     final String op = req.has("op") ? req.get("op").getAsString().trim().toLowerCase(Locale.US) : "";
     try {
       return switch (op) {
@@ -55,7 +55,7 @@ public final class OverwatchTools {
         case "player" -> player(req);
         case "stats" -> stats(req);
         case "check" -> check(req);
-        case "track" -> track(req);
+        case "track" -> track(req, channelId);
         case "untrack" -> untrack(req);
         case "roster" -> roster();
         default -> err("unknown op '" + op
@@ -146,6 +146,9 @@ public final class OverwatchTools {
       row.addProperty("public", c.get("is_public").getAsBoolean());
       if (!str(c, "title").isEmpty()) {
         row.addProperty("title", str(c, "title"));
+      }
+      if (!str(c, "avatar").isEmpty()) {
+        row.addProperty("avatar", str(c, "avatar"));
       }
       final long updated = c.has("last_updated_at") ? c.get("last_updated_at").getAsLong() : 0;
       if (updated > 0) {
@@ -346,8 +349,38 @@ public final class OverwatchTools {
     return out;
   }
 
-  
-  private static JsonObject track(final JsonObject req) {
+  /**
+   * Adds a player to the auto-tracker roster. Preferred: {@code id} (player_id from op=search)
+   * + {@code label} (what the embed calls them). A bare name works too: unambiguous names
+   * track directly, ambiguous ones post a first-time picker embed (pfp + fingerprint per
+   * candidate, numbered buttons) in the channel so the user chooses the right account.
+   */
+  private static JsonObject track(final JsonObject req, final String channelId) {
+    if (!str(req, "id").contains("%7C") && !str(req, "id").contains("|")) {
+      final String name = !str(req, "name").isEmpty() ? str(req, "name") : str(req, "id");
+      if (!name.isEmpty()) {
+        final JsonArray candidates = OverFastClient.accountSearch(name);
+        final JsonArray exact = new JsonArray();
+        for (final JsonElement el : candidates) {
+          if (name.equalsIgnoreCase(str(el.getAsJsonObject(), "name"))) {
+            exact.add(el);
+          }
+        }
+        final JsonArray pool = exact.isEmpty() ? candidates : exact;
+        if (pool.size() > 1 && channelId != null && !channelId.isBlank()) {
+          final JsonArray rows = candidateRows(pool, 5);
+          if (OverwatchTracker.postPicker(channelId, name, rows)) {
+            final JsonObject out = ok();
+            out.addProperty("picker_posted", true);
+            out.addProperty("note", pool.size() + " accounts are named '" + name + "' - a "
+                + "picker embed with each account's pfp + top-hero fingerprint was just posted "
+                + "in this channel. The USER clicks the right button; do NOT re-run track and "
+                + "do not pick for them. Just tell them to hit the button for their account.");
+            return out;
+          }
+        }
+      }
+    }
     final JsonObject who = resolve(req);
     if (!who.has("player_id")) {
       return who;

@@ -180,6 +180,109 @@ public final class OverwatchTracker {
     }
   }
 
+  // --- first-time account picker --------------------------------------------
+
+  /** messageId -> candidate rows of a pending "which account is yours" picker. */
+  private static final Map<String, JsonArray> PENDING_PICKS = new ConcurrentHashMap<>();
+  public static final String PICK_PREFIX = "owpick:";
+
+  /**
+   * Posts the first-time disambiguation embed: one card per same-name account with its pfp,
+   * fingerprint (top heroes, games, title) and a numbered button. Whoever clicks pins that
+   * account into the tracker roster. Returns false if the channel is unavailable.
+   */
+  public static boolean postPicker(final String channelId, final String name,
+      final JsonArray candidates) {
+    final JDA j = jda;
+    if (j == null) {
+      return false;
+    }
+    final TextChannel channel = j.getTextChannelById(channelId);
+    if (channel == null) {
+      return false;
+    }
+    final int count = Math.min(candidates.size(), 9);
+    final List<net.dv8tion.jda.api.entities.MessageEmbed> embeds = new ArrayList<>();
+    final List<net.dv8tion.jda.api.interactions.components.buttons.Button> buttons =
+        new ArrayList<>();
+    for (int i = 0; i < count; i++) {
+      final JsonObject c = candidates.get(i).getAsJsonObject();
+      final boolean isPublic = c.has("public") && c.get("public").getAsBoolean();
+      final EmbedBuilder eb = new EmbedBuilder()
+          .setTitle((i + 1) + ". " + str(c, "name")
+              + (str(c, "title").isEmpty() ? "" : " — " + str(c, "title")))
+          .setColor(isPublic ? new Color(0x5865F2) : new Color(0x99AAB5));
+      if (!str(c, "avatar").isEmpty()) {
+        eb.setThumbnail(str(c, "avatar"));
+      }
+      final StringBuilder desc = new StringBuilder();
+      desc.append(isPublic ? "✅ public" : "🔒 PRIVATE - can't track until flipped public");
+      if (c.has("total_games")) {
+        desc.append("\n").append(String.format(Locale.US, "%,d", c.get("total_games").getAsLong()))
+            .append(" games");
+      }
+      if (c.has("top_heroes") && !c.getAsJsonArray("top_heroes").isEmpty()) {
+        final List<String> tops = new ArrayList<>();
+        c.getAsJsonArray("top_heroes").forEach(h -> tops.add(prettyHero(h.getAsString())));
+        desc.append("\nmains: ").append(String.join(", ", tops));
+      }
+      if (c.has("profile_age_days")) {
+        desc.append("\nprofile snapshot ").append(c.get("profile_age_days").getAsLong())
+            .append("d old");
+      }
+      eb.setDescription(desc.toString());
+      embeds.add(eb.build());
+      buttons.add(net.dv8tion.jda.api.interactions.components.buttons.Button
+          .primary(PICK_PREFIX + i, String.valueOf(i + 1)).withDisabled(!isPublic));
+    }
+    buttons.add(net.dv8tion.jda.api.interactions.components.buttons.Button
+        .danger(PICK_PREFIX + "x", "none of these"));
+    final List<net.dv8tion.jda.api.interactions.components.ActionRow> rows = new ArrayList<>();
+    for (int i = 0; i < buttons.size(); i += 5) {
+      rows.add(net.dv8tion.jda.api.interactions.components.ActionRow.of(
+          buttons.subList(i, Math.min(i + 5, buttons.size()))));
+    }
+    channel.sendMessage("which **" + name + "** is the right one? pick by mains/pfp:")
+        .setEmbeds(embeds)
+        .setComponents(rows)
+        .queue(msg -> {
+          PENDING_PICKS.put(msg.getId(), candidates);
+          logger.info("[OW] posted account picker for '{}' ({} candidates)", name, count);
+        }, err -> logger.warn("[OW] picker post failed: {}", err.getMessage()));
+    return true;
+  }
+
+  /** Button handler for {@link #PICK_PREFIX} clicks (routed from ButtonListener). */
+  public static void handlePickButton(
+      final net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent event) {
+    final JsonArray candidates = PENDING_PICKS.get(event.getMessageId());
+    if (candidates == null) {
+      event.reply("this picker expired (bot restarted) - ask to track again")
+          .setEphemeral(true).queue();
+      return;
+    }
+    final String which = event.getComponentId().substring(PICK_PREFIX.length());
+    if ("x".equals(which)) {
+      PENDING_PICKS.remove(event.getMessageId());
+      event.editMessage("picker cancelled - if the right account is missing, their career "
+          + "profile is probably private (Options > Social > Career Profile Visibility)")
+          .setEmbeds().setComponents().queue();
+      return;
+    }
+    final JsonObject c = candidates.get(Integer.parseInt(which)).getAsJsonObject();
+    final String label = str(c, "name");
+    final boolean added = track(c.get("player_id").getAsString(), label);
+    PENDING_PICKS.remove(event.getMessageId());
+    final String by = event.getUser() != null ? event.getUser().getName() : "?";
+    logger.info("[OW] picker: {} chose {} ({})", by, label,
+        c.get("player_id").getAsString());
+    event.editMessage(added
+            ? "✅ locked in - tracking **" + label + "**, match embeds will hit #overwatch"
+            : "**" + label + "** was already tracked - nothing changed")
+        .setEmbeds(event.getMessage().getEmbeds().get(Integer.parseInt(which)))
+        .setComponents().queue();
+  }
+
   // --- polling --------------------------------------------------------------
 
   private static void pollSafely() {
