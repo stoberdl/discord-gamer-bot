@@ -2,11 +2,14 @@ package com.projects.listeners;
 
 import com.projects.ai.ChatSessionStore;
 import com.projects.ai.ClaudeCliRunner;
+import com.projects.ai.ClaudeUsageMonitor;
 import com.projects.ai.ConversationLogger;
 import com.projects.ai.DiscordCommandExecutor;
+import com.projects.ai.QueueEmoji;
 import com.projects.botconfig.AiConfig;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.events.message.react.MessageReactionAddEvent;
+import net.dv8tion.jda.api.events.message.react.MessageReactionRemoveEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,6 +50,20 @@ public final class ReactionListener extends ListenerAdapter {
       }
       handleReroll(event, message);
     }, err -> logger.debug("[REACT] could not retrieve message: {}", err.getMessage()));
+  }
+
+  @Override
+  public void onMessageReactionRemove(final MessageReactionRemoveEvent event) {
+    if (!event.isFromGuild()
+        || event.getUserIdLong() == event.getJDA().getSelfUser().getIdLong()) {
+      return;    }
+    if (!QueueEmoji.NAME.equalsIgnoreCase(event.getEmoji().getName())) {
+      return;
+    }
+    if (ClaudeUsageMonitor.cancel(event.getMessageId())) {
+      logger.info("[REACT] :{}: removed on {} - queued reply cancelled",
+          QueueEmoji.NAME, event.getMessageId());
+    }
   }
 
   private void handleReroll(final MessageReactionAddEvent event, final Message message) {

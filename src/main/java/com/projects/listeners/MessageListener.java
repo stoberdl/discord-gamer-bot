@@ -1149,14 +1149,32 @@ public final class MessageListener extends ListenerAdapter {
     return true;
   }
 
-  
+  /**
+   * Queues a live mention into {@link ClaudeUsageMonitor}'s retry queue (answered for real via
+   * {@link #processQueuedMention} once usage recovers) and marks it with the :patrick: reaction.
+   */
   private static void queueMentionForRetry(final MessageReceivedEvent event, final String reset) {
     final JDA jda = event.getJDA();
     final TextChannel channel = event.getChannel().asTextChannel();
     final Message original = event.getMessage();
     logger.info("[USAGE] limit maxed - queueing mention from {} for post-reset reply",
         event.getAuthor().getName());
-    ClaudeUsageMonitor.enqueueRetry(() -> processQueuedMention(jda, channel, original));
+    ClaudeUsageMonitor.enqueueRetry(
+        original.getId(), () -> processQueuedMention(jda, channel, original));
+    markQueued(channel, original, reset);
+  }
+
+  /**
+   * Marks a usage-queued mention with the :patrick: server emoji (static png, no nitro).
+   * Removing the reaction cancels the queued reply (see ReactionListener). Falls back to a
+   * text ack if the emoji can't be found or created.
+   */
+  static void markQueued(final TextChannel channel, final Message original, final String reset) {
+    final var patrick = com.projects.ai.QueueEmoji.ensure(channel.getGuild());
+    if (patrick != null) {
+      original.addReaction(patrick).queue(s -> {}, f -> {});
+      return;
+    }
     final String when = reset != null && !reset.isBlank() ? " (" + reset.trim() + ")" : "";
     channel.sendMessage("claude limit maxed - ur message is queued, ill answer after reset" + when)
         .setMessageReference(original.getId())
@@ -1181,7 +1199,10 @@ public final class MessageListener extends ListenerAdapter {
     if (usage != null && !usage.hasHeadroom()) {
       logger.info("[QUEUE] usage exhausted (session {}%) - deferring reply to {}",
           usage.sessionPercent(), userName);
-      ClaudeUsageMonitor.enqueueRetry(() -> processQueuedMention(jda, channel, originalMessage));
+      ClaudeUsageMonitor.enqueueRetry(originalMessage.getId(),
+          () -> processQueuedMention(jda, channel, originalMessage));
+      markQueued(channel, originalMessage,
+          usage.sessionMaxed() ? usage.sessionReset() : usage.weeklyReset());
       return;
     }
 
@@ -1229,7 +1250,9 @@ public final class MessageListener extends ListenerAdapter {
         // Usage exhausted / CLI error -> defer for retry instead of posting the fallback gif
         if (response == null || response.contains("patrick-star")) {
           logger.warn("[QUEUE] got usage fallback for {} - deferring reply for retry", userName);
-          ClaudeUsageMonitor.enqueueRetry(() -> processQueuedMention(jda, channel, originalMessage));
+          ClaudeUsageMonitor.enqueueRetry(originalMessage.getId(),
+              () -> processQueuedMention(jda, channel, originalMessage));
+          markQueued(channel, originalMessage, null);
           return;
         }
 
@@ -1280,6 +1303,11 @@ public final class MessageListener extends ListenerAdapter {
         }
         if (result.hasEmbeds()) {
           channel.sendMessageEmbeds(result.embeds()).queue();
+        }
+        // Answered for real - clear the :patrick: queued marker if it was set.
+        final var patrick = com.projects.ai.QueueEmoji.find(channel.getGuild());
+        if (patrick != null) {
+          originalMessage.removeReaction(patrick).queue(s -> {}, f -> {});
         }
       } finally {
         typingStop.set(true);

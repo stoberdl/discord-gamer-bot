@@ -18,7 +18,10 @@ public final class ClaudeUsageMonitor {
   private static final Logger logger = LoggerFactory.getLogger(ClaudeUsageMonitor.class);
 
   private static final long TICK_SECONDS = 120;  private static final long PERIODIC_REFRESH_MS = 5 * 60 * 1000L;  private static final long POST_CALL_DELAY_SEC = 8;
-  private static final Queue<Runnable> PENDING = new ConcurrentLinkedQueue<>();
+  /** One deferred retry; {@code key} (message id) makes it cancellable/replaceable, null = anonymous. */
+  private record Pending(String key, Runnable retry) {}
+
+  private static final Queue<Pending> PENDING = new ConcurrentLinkedQueue<>();
   private static final AtomicBoolean refreshScheduled = new AtomicBoolean(false);
   private static final ScheduledExecutorService SCHED =
       Executors.newSingleThreadScheduledExecutor(r -> {
@@ -65,8 +68,33 @@ public final class ClaudeUsageMonitor {
    * re-enqueue itself if usage is still exhausted when it runs.
    */
   public static void enqueueRetry(final Runnable retry) {
-    PENDING.offer(retry);
+    enqueueRetry(null, retry);
+  }
+
+  /**
+   * Keyed variant: {@code key} (the queued message id) lets the entry be cancelled via
+   * {@link #cancel} and deduplicates - re-enqueueing the same key replaces the old entry,
+   * so defer loops and repeat pings never double-answer one message.
+   */
+  public static void enqueueRetry(final String key, final Runnable retry) {
+    if (key != null) {
+      PENDING.removeIf(p -> key.equals(p.key()));
+    }
+    PENDING.offer(new Pending(key, retry));
     logger.info("[USAGE] queued a deferred reply for retry ({} pending)", PENDING.size());
+  }
+
+  /** Cancels a queued retry by key. Returns true if an entry was actually removed. */
+  public static boolean cancel(final String key) {
+    if (key == null) {
+      return false;
+    }
+    final boolean removed = PENDING.removeIf(p -> key.equals(p.key()));
+    if (removed) {
+      logger.info("[USAGE] unqueued deferred reply for message {} ({} pending)",
+          key, PENDING.size());
+    }
+    return removed;
   }
 
   private static void tick() {
@@ -103,12 +131,12 @@ public final class ClaudeUsageMonitor {
     final int batch = PENDING.size();
     logger.info("[USAGE] usage recovered - draining {} deferred repl(ies)", batch);
     for (int i = 0; i < batch; i++) {
-      final Runnable r = PENDING.poll();
-      if (r == null) {
+      final Pending p = PENDING.poll();
+      if (p == null) {
         break;
       }
       try {
-        r.run();
+        p.retry().run();
       } catch (final Exception e) {
         logger.warn("[USAGE] deferred retry failed: {}", e.getMessage());
       }
