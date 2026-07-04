@@ -57,6 +57,10 @@ public final class LeagueAnalyzer {
       + "[text kept private]"
       + "[text kept private]"
       + "outdated and wrong for current items.\n"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "slips through anywhere, 100 = blue, 200 = red; in timeline events participantId 1-5 "
+      + "is blue and 6-10 is red.\n"
       + "Repeat the Coaching section for each tracked player.\n\n"
       + "Voice: Member9. lowercase, blunt, crude, funny. "
       + "Roast bad plays hard. Praise grudgingly. 'really' as intensifier. "
@@ -111,7 +115,7 @@ public final class LeagueAnalyzer {
 
   
   private static final Set<String> KEEP_FIELDS = Set.of(
-      "puuid", "participantId", "riotIdGameName", "riotIdTagline", "championName", "teamId",
+      "puuid", "participantId", "riotIdGameName", "riotIdTagline", "championName",
       "kills", "deaths", "assists", "totalDamageDealtToChampions",
       "totalDamageTaken", "goldEarned", "totalMinionsKilled", "neutralMinionsKilled",
       "visionScore", "wardsPlaced", "wardsKilled", "win",
@@ -151,6 +155,9 @@ public final class LeagueAnalyzer {
           }
           tp.add(field, val);
         }
+        if (p.has("teamId")) {
+          tp.addProperty("team", p.get("teamId").getAsInt() == 100 ? "blue" : "red");
+        }
         final JsonArray items = new JsonArray();
         for (int slot = 0; slot <= 6; slot++) {
           final String key = "item" + slot;
@@ -166,7 +173,16 @@ public final class LeagueAnalyzer {
       trimmedInfo.add("participants", trimmedParticipants);
 
       if (info.has("teams")) {
-        trimmedInfo.add("teams", info.getAsJsonArray("teams"));
+        final JsonArray teams = new JsonArray();
+        for (final var tEl : info.getAsJsonArray("teams")) {
+          final JsonObject team = tEl.getAsJsonObject().deepCopy();
+          if (team.has("teamId")) {
+            team.addProperty("team", team.get("teamId").getAsInt() == 100 ? "blue" : "red");
+            team.remove("teamId");
+          }
+          teams.add(team);
+        }
+        trimmedInfo.add("teams", teams);
       }
 
       trimmed.add("info", trimmedInfo);
