@@ -4,9 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -14,7 +12,19 @@ import okhttp3.Response;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Fetches current-patch optimal build data from lolalytics' internal JSON API
+ * ({@code a1.lolalytics.com/mega/}) and formats it as a text block for injection
+ * into the {@link LeagueAnalyzer} coaching prompt.
+ *
+ * <p>Two endpoints are used per champion+role:
+ * <ul>
+ *   <li>{@code build-itemset} - completed/core items as {@code [itemId, games, wins]}</li>
+ *   <li>{@code build-earlyset} - early/starting item sequences as
+ *       {@code [ "id_id_id", winrate%, pickrate%, games ]}</li>
+ * </ul>
+ * Item ids are resolved to names via {@link DataDragon} (TTL-cached, current patch).
+ */
 public final class LolalyticsClient {
   private static final Logger logger = LoggerFactory.getLogger(LolalyticsClient.class);
 
@@ -204,62 +214,9 @@ public final class LolalyticsClient {
     return sb.toString();
   }
 
-
-  private static volatile Map<String, String> itemNames;
+  // ── Data Dragon item name resolution (shared TTL-cached catalog) ──────
 
   private static String itemName(final String id) {
-    final Map<String, String> names = items();
-    final String name = names.get(id);
-    return name != null ? name : "Item#" + id;
-  }
-
-  private static Map<String, String> items() {
-    Map<String, String> local = itemNames;
-    if (local != null) {
-      return local;
-    }
-    synchronized (LolalyticsClient.class) {
-      if (itemNames != null) {
-        return itemNames;
-      }
-      local = loadItemNames();
-      itemNames = local;
-      return local;
-    }
-  }
-
-  private static Map<String, String> loadItemNames() {
-    final Map<String, String> map = new HashMap<>();
-    try {
-      final String version = ddragonVersion();
-      final Request req = new Request.Builder()
-          .url("https://ddragon.leagueoflegends.com/cdn/" + version + "/data/en_US/item.json")
-          .get().build();
-      try (Response resp = HTTP.newCall(req).execute()) {
-        final String body = resp.body() != null ? resp.body().string() : "";
-        final JsonObject data = JsonParser.parseString(body).getAsJsonObject()
-            .getAsJsonObject("data");
-        for (final String id : data.keySet()) {
-          map.put(id, data.getAsJsonObject(id).get("name").getAsString());
-        }
-      }
-      logger.info("[LOLALYTICS] loaded {} item names from ddragon {}", map.size(), version);
-    } catch (final Exception e) {
-      logger.warn("[LOLALYTICS] could not load ddragon item names: {}", e.getMessage());
-    }
-    return map;
-  }
-
-  private static String ddragonVersion() {
-    try {
-      final Request req = new Request.Builder()
-          .url("https://ddragon.leagueoflegends.com/api/versions.json").get().build();
-      try (Response resp = HTTP.newCall(req).execute()) {
-        final String body = resp.body() != null ? resp.body().string() : "";
-        return JsonParser.parseString(body).getAsJsonArray().get(0).getAsString();
-      }
-    } catch (final Exception e) {
-      return "16.13.1";
-    }
+    return DataDragon.itemName(id);
   }
 }

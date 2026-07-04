@@ -21,6 +21,7 @@ public final class ClaudeSessionLimitManager {
   private static final Logger logger = LoggerFactory.getLogger(ClaudeSessionLimitManager.class);
   private static JDA jda;
   private static String lastSessionLimit;
+  private static volatile long lastLimitCaptureMs;
 
   private ClaudeSessionLimitManager() {}
 
@@ -45,6 +46,7 @@ public final class ClaudeSessionLimitManager {
     }
 
     lastSessionLimit = resetTime;
+    lastLimitCaptureMs = System.currentTimeMillis();
     logger.info("Captured Claude session limit: {}", resetTime);
 
     // Only attempt to update JDA presence if JDA was initialized
@@ -114,5 +116,13 @@ public final class ClaudeSessionLimitManager {
   /** Get the last captured session limit reset time. */
   public static String getLastSessionLimit() {
     return lastSessionLimit;
+  }
+
+  /**
+   * True if a session-limit message was captured from CLI stderr within the last minute -
+   * used to tell "CLI failed because usage is maxed" apart from a generic CLI crash.
+   */
+  public static boolean wasLimitedRecently() {
+    return System.currentTimeMillis() - lastLimitCaptureMs < 60_000L;
   }
 }

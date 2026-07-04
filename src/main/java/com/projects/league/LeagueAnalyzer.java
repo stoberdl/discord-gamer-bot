@@ -52,6 +52,11 @@ public final class LeagueAnalyzer {
       + "split, engage?) and whether their build actually addressed the game state.\n"
       + "[text kept private]"
       + "low-sample individual items have already been dropped from the blocks.\n"
+      + "[text kept private]"
+      + "patch (participants have an 'items' array; ITEM_PURCHASED events have 'itemName'; "
+      + "[text kept private]"
+      + "[text kept private]"
+      + "outdated and wrong for current items.\n"
       + "Repeat the Coaching section for each tracked player.\n\n"
       + "Voice: Member9. lowercase, blunt, crude, funny. "
       + "Roast bad plays hard. Praise grudgingly. 'really' as intensifier. "
@@ -82,8 +87,9 @@ public final class LeagueAnalyzer {
     final String events = extractTimelineEvents(timelineJson);
     logger.debug("[LEAGUE] Step 2/5 done: extracted events block is {} chars", events.length());
 
-    logger.debug("[LEAGUE] Step 3/5: lolalytics build fetch DISABLED (skipping)");
-    final String builds = "";
+    logger.debug("[LEAGUE] Step 3/5: fetching lolalytics builds");
+    final String builds = fetchLolalyticsBuilds(matchDataJson, trackedPlayerNames);
+
     logger.debug("[LEAGUE] Step 4/5: building analysis prompt");
     final String prompt = buildPrompt(trimmedMatch, events, trackedPlayerNames, builds);
     logger.info("[LEAGUE] Step 4/5 done: prompt built ({} chars)", prompt.length());
@@ -110,7 +116,6 @@ public final class LeagueAnalyzer {
       "totalDamageTaken", "goldEarned", "totalMinionsKilled", "neutralMinionsKilled",
       "visionScore", "wardsPlaced", "wardsKilled", "win",
       "teamPosition", "role", "lane", "champLevel",
-      "item0", "item1", "item2", "item3", "item4", "item5", "item6",
       "summoner1Id", "summoner2Id", "firstBloodKill", "firstBloodAssist",
       "doubleKills", "tripleKills", "quadraKills", "pentaKills",
       "totalHealsOnTeammates", "damageDealtToObjectives", "dragonKills",
@@ -145,6 +150,16 @@ public final class LeagueAnalyzer {
             continue;
           }
           tp.add(field, val);
+        }
+        final JsonArray items = new JsonArray();
+        for (int slot = 0; slot <= 6; slot++) {
+          final String key = "item" + slot;
+          if (p.has(key) && p.get(key).getAsInt() > 0) {
+            items.add(DataDragon.itemName(p.get(key).getAsString()));
+          }
+        }
+        if (!items.isEmpty()) {
+          tp.add("items", items);
         }
         trimmedParticipants.add(tp);
       }
@@ -262,6 +277,9 @@ public final class LeagueAnalyzer {
             event.remove("victimTeamfightDamageReceived");
             filtered.add(event);
           } else if (BUILD_EVENTS.contains(type)) {
+            if (event.has("itemId")) {
+              event.addProperty("itemName", DataDragon.itemName(event.get("itemId").getAsString()));
+            }
             filtered.add(event);
           }
         }

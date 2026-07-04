@@ -102,6 +102,17 @@ public final class RiotApiClient {
     return fetchJson(NA1 + "/lol/league/v4/entries/by-puuid/" + enc(puuid));
   }
 
+  /** Returns the live game a PUUID is currently in (spectator-v5), or empty if not in game. */
+  public static Optional<String> getActiveGame(final String puuid) {
+    return fetchJson(NA1 + "/lol/spectator/v5/active-games/by-summoner/" + enc(puuid));
+  }
+
+  /** Returns top champion mastery entries for a PUUID. */
+  public static Optional<String> getChampionMastery(final String puuid, final int count) {
+    return fetchJson(NA1 + "/lol/champion-mastery/v4/champion-masteries/by-puuid/"
+        + enc(puuid) + "/top?count=" + count);
+  }
+
   /** Pauses between API calls to respect rate limits (20 req/1s, 100 req/2min). */
   public static void pause() {
     try {

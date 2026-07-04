@@ -11,6 +11,8 @@
 #   discord history [limit]             last N messages of the current channel (default 20)
 #   discord get-image <message_id|url>  download an image to a local file (then Read it)
 #   discord run '<command-json>'        run any Discord action (react, pin, roles, moderation...)
+#   discord lol <op> ['<json-args>']    live League lookups (Riot API / ddragon / lolalytics)
+#                                       ops: account rank matches match timeline build item champion active mastery
 #   discord raw <action> '<json-args>'  low-level: any action + a JSON object of args
 #
 # Auth/scope are implicit: this invocation already carries a token bound to the user and channel that
@@ -52,12 +54,17 @@ elif sub == "get-image":
 elif sub == "run":
     payload["action"] = "run_command"
     payload["command"] = json.loads(args[0]) if args else {}
+elif sub == "lol":
+    payload["action"] = "league"
+    payload["op"] = args[0] if args else ""
+    if len(args) > 1:
+        payload.update(json.loads(args[1]))
 elif sub == "raw":
     payload["action"] = args[0] if args else ""
     if len(args) > 1:
         payload.update(json.loads(args[1]))
 else:
-    sys.stderr.write("unknown subcommand '%s' (search|fetch|history|get-image|run|raw)\n" % sub)
+    sys.stderr.write("unknown subcommand '%s' (search|fetch|history|get-image|run|lol|raw)\n" % sub)
     sys.exit(2)
 
 req = urllib.request.Request(

@@ -3,6 +3,7 @@ package com.projects.listeners;
 import com.projects.ReadyCheckManager;
 import com.projects.ai.CcquotaTracker;
 import com.projects.ai.ClaudeCliRunner;
+import com.projects.ai.ClaudeSessionLimitManager;
 import com.projects.ai.ClaudeUsageMonitor;
 import com.projects.ai.ConversationLogger;
 import com.projects.ai.RebuildSummaryReporter;
@@ -675,6 +676,10 @@ public final class MessageListener extends ListenerAdapter {
     final String requesterName = event.getAuthor().getName();
 
     Thread.startVirtualThread(() -> {
+      if (deferMentionIfUsageMaxed(event)) {
+        return;
+      }
+
       // If the message (or a replied-to message) contains an X/Twitter link,
       // wait 5s so Discord has time to parse the embed, then re-fetch the message to read it.
       final boolean hasXLink = finalMessage.contains("x.com/") || finalMessage.contains("twitter.com/")
@@ -867,6 +872,16 @@ public final class MessageListener extends ListenerAdapter {
             event.getChannel().getId(), guildId);
         final String response = turn.text();
         final String newSessionId = turn.sessionId();
+
+        // The CLI failed because the session limit hit mid-flight - queue the mention for a
+        // real reply after reset instead of posting the fallback gif.
+        if (response != null && response.contains("patrick-star")
+            && ClaudeSessionLimitManager.wasLimitedRecently()
+            && event.getChannelType() == net.dv8tion.jda.api.entities.channel.ChannelType.TEXT) {
+          queueMentionForRetry(event, ClaudeSessionLimitManager.getLastSessionLimit());
+          return;
+        }
+
         // Track the channel's latest session so @/r messages can pick it up while fresh.
         com.projects.ai.ChatSessionStore.putChannelSession(
             event.getChannel().getId(), newSessionId);
@@ -1118,6 +1133,37 @@ public final class MessageListener extends ListenerAdapter {
     return false;
   }
 
+  /**
+   * Pre-flight check for a live @-mention: if the last known Claude usage reading is maxed
+   * (session or weekly at 100%), don't spend the call - queue the mention for a real reply
+   * once usage frees up and tell the user it's queued. Returns true if the mention was deferred.
+   */
+  private static boolean deferMentionIfUsageMaxed(final MessageReceivedEvent event) {
+    final CcquotaTracker.Usage usage = CcquotaTracker.getCached();
+    if (usage == null || usage.hasHeadroom()
+        || event.getChannelType() != net.dv8tion.jda.api.entities.channel.ChannelType.TEXT) {
+      return false;
+    }
+    final String reset = usage.sessionMaxed() ? usage.sessionReset() : usage.weeklyReset();
+    queueMentionForRetry(event, reset);
+    return true;
+  }
+
+  
+  private static void queueMentionForRetry(final MessageReceivedEvent event, final String reset) {
+    final JDA jda = event.getJDA();
+    final TextChannel channel = event.getChannel().asTextChannel();
+    final Message original = event.getMessage();
+    logger.info("[USAGE] limit maxed - queueing mention from {} for post-reset reply",
+        event.getAuthor().getName());
+    ClaudeUsageMonitor.enqueueRetry(() -> processQueuedMention(jda, channel, original));
+    final String when = reset != null && !reset.isBlank() ? " (" + reset.trim() + ")" : "";
+    channel.sendMessage("claude limit maxed - ur message is queued, ill answer after reset" + when)
+        .setMessageReference(original.getId())
+        .mentionRepliedUser(false)
+        .queue();
+  }
+
   
   public static void processQueuedMention(final JDA jda, final TextChannel channel,
       final Message originalMessage) {
@@ -1168,7 +1214,9 @@ public final class MessageListener extends ListenerAdapter {
               ? serverCtx : conversationContext + "\n\n" + serverCtx;
         }
 
-        final String queueNote = "[text kept private]";
+        // Let Claude know this message was queued (bot offline, or usage limit was maxed)
+        final String queueNote = "Note: This message was sent earlier while you were unavailable "
+            + "(offline or usage-limited) and was queued. You are responding to it now.";
         conversationContext = (conversationContext == null || conversationContext.isEmpty())
             ? queueNote : conversationContext + "\n\n" + queueNote;
 
