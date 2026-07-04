@@ -55,9 +55,12 @@ public final class ApexSessionManager {
   private static final Duration GRACE = Duration.ofMinutes(5);
   private static final long UPDATE_MINUTES = 1;
   private static final long DAILY_LOG_MINUTES = 24 * 60;
+  // ALS calls run in batches of 4 with a multi-second breather between batches. The free-tier
+  // key only allows ~2 req/sec, so calls inside a batch must ALSO stay >=600ms apart - the old
+  // 300ms spacing burst at ~3.3/sec and tripped their limiter on every in-session sweep.
   private static final int API_BATCH_SIZE = 4;
   private static final long API_BATCH_PAUSE_MS = 5_000;
-  private static final long API_INTRA_BATCH_MS = 300;
+  private static final long API_INTRA_BATCH_MS = 600;
   private static final long STARTUP_SCAN_DELAY_SEC = 15;
   private static final Path LOG_FILE = Paths.get(AppPaths.PROJECT_DIR, "logs/apex_sessions.log");
   private static final Path HISTORY = Paths.get(AppPaths.PROJECT_DIR, "logs/apex_sessions.json");
@@ -238,7 +241,7 @@ public final class ApexSessionManager {
         UPDATE_MINUTES, UPDATE_MINUTES, TimeUnit.MINUTES);
   }
 
-  
+  /** Every UPDATE_MINUTES: re-snapshot RP and edit the live embed in place. */
   private static synchronized void sessionUpdate() {
     if (active == null) {
       return;

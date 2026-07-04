@@ -79,7 +79,7 @@ public final class AlsApiClient {
    * back-to-back. The main pacing is ApexSessionManager's batch-and-pause sweeps; this gate
    * only smooths out cross-thread interleaving.
    */
-  private static final long MIN_CALL_INTERVAL_MS = 300L;
+  private static final long MIN_CALL_INTERVAL_MS = 600L; // free-tier key allows ~2 req/sec
 
   private static final Object CALL_GATE = new Object();
   private static long lastCallAtMs = 0;
@@ -114,7 +114,9 @@ public final class AlsApiClient {
         if (response.code() == 429) {
           if (attempt < MAX_RETRIES) {
             final long delay = RETRY_BASE_MS * (1L << attempt);
-            logger.warn("ALS rate limited - retry {}/{} in {}ms", attempt + 1, MAX_RETRIES, delay);
+            // debug, not warn: intermediate retries are routine and warn-level spams the
+            // #logs mirror every time a 429 slips through during a session sweep.
+            logger.debug("ALS rate limited - retry {}/{} in {}ms", attempt + 1, MAX_RETRIES, delay);
             Thread.sleep(delay);
             continue;
           }

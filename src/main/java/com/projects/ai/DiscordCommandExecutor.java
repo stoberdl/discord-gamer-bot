@@ -215,8 +215,24 @@ public final class DiscordCommandExecutor {
             }
           }
 
+          // === EMOJI & STICKER MANAGEMENT ===
           case "create_emoji" -> resultText = executeCreateEmoji(guild, cmd, requestingUser);
           case "delete_emoji" -> resultText = executeDeleteEmoji(guild, cmd, requestingUser);
+          case "create_sticker" -> resultText = executeCreateSticker(guild, cmd, requestingUser);
+          case "delete_sticker" -> resultText = executeDeleteSticker(guild, cmd, requestingUser);
+
+          // === MORE MESSAGE TOOLS ===
+          case "edit_message" -> resultText = executeEditMessage(jda, channelId, cmd);
+          case "send_poll" -> resultText = executeSendPoll(jda, channelId, cmd);
+          case "list_pins" -> resultText = executeListPins(jda, channelId, cmd);
+          case "get_reactions" -> resultText = executeGetReactions(jda, channelId, cmd);
+          case "send_webhook" -> resultText = executeSendWebhook(jda, channelId, cmd, requestingUser);
+
+          // === THREADS / EVENTS / VOICE EXTRAS ===
+          case "manage_thread" -> resultText = executeManageThread(guild, cmd, requestingUser);
+          case "list_events" -> resultText = executeListEvents(guild);
+          case "edit_event" -> resultText = executeEditEvent(guild, cmd, requestingUser);
+          case "set_voice_status" -> resultText = executeSetVoiceStatus(guild, cmd, requestingUser);
 
           default -> logger.warn("Unknown command action: {}", action);
         }
@@ -1694,6 +1710,279 @@ public final class DiscordCommandExecutor {
       return "[Failed to delete emoji: " + e.getMessage() + "]";
     }
     return null;
+  }
+
+  // ========== STICKERS ==========
+
+  private static String executeCreateSticker(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_GUILD_EXPRESSIONS);
+    if (err != null) return err;
+    if (!cmd.has("name") || !cmd.has("url") || !cmd.has("tag")) {
+      return "[create_sticker requires 'name', 'url' (png/apng, 320x320 recommended) and 'tag' "
+          + "(one related unicode emoji, e.g. \"😭\")]";
+    }
+    final String name = cmd.get("name").getAsString();
+    final String description = cmd.has("description") ? cmd.get("description").getAsString() : "";
+    try {
+      final java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+          .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+          .build();
+      final java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder()
+          .uri(java.net.URI.create(cmd.get("url").getAsString()))
+          .header("User-Agent", "Mozilla/5.0 (compatible; DiscordBot)")
+          .build();
+      final java.net.http.HttpResponse<byte[]> resp =
+          client.send(req, java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+      if (resp.statusCode() != 200) {
+        return "[Failed to download sticker image: HTTP " + resp.statusCode() + "]";
+      }
+      if (resp.body().length > 512_000) {
+        return "[Sticker image too large (" + (resp.body().length / 1024) + "KB) - max 512KB]";
+      }
+      final var sticker = guild.createSticker(name, description,
+          net.dv8tion.jda.api.utils.FileUpload.fromData(resp.body(), "sticker.png"),
+          List.of(cmd.get("tag").getAsString())).complete();
+      logger.info("Created sticker '{}' (id: {})", name, sticker.getId());
+      return null;
+    } catch (final Exception e) {
+      logger.error("Failed to create sticker '{}'", name, e);
+      return "[Failed to create sticker: " + e.getMessage() + "]";
+    }
+  }
+
+  private static String executeDeleteSticker(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_GUILD_EXPRESSIONS);
+    if (err != null) return err;
+    if (!cmd.has("sticker_id")) return "[delete_sticker requires 'sticker_id']";
+    try {
+      guild.deleteSticker(net.dv8tion.jda.api.entities.sticker.StickerSnowflake.fromId(
+          cmd.get("sticker_id").getAsString())).complete();
+      return null;
+    } catch (final Exception e) {
+      return "[Failed to delete sticker: " + e.getMessage() + "]";
+    }
+  }
+
+  // ========== MORE MESSAGE TOOLS ==========
+
+  /** Edits one of R's own previous messages in place. */
+  private static String executeEditMessage(final JDA jda, final String channelId,
+      final JsonObject cmd) {
+    final TextChannel channel = jda.getTextChannelById(channelId);
+    if (channel == null) return null;
+    if (!cmd.has("message_id") || !cmd.has("content")) {
+      return "[text kept private]";
+    }
+    try {
+      final Message msg =
+          channel.retrieveMessageById(cmd.get("message_id").getAsString()).complete();
+      if (msg.getAuthor().getIdLong() != jda.getSelfUser().getIdLong()) {
+        return "[edit_message can only edit the bot's own messages]";
+      }
+      msg.editMessage(cmd.get("content").getAsString()).complete();
+      return null;
+    } catch (final Exception e) {
+      return "[Failed to edit message: " + e.getMessage() + "]";
+    }
+  }
+
+  /** Posts a native Discord poll in the current channel. */
+  private static String executeSendPoll(final JDA jda, final String channelId,
+      final JsonObject cmd) {
+    final TextChannel channel = jda.getTextChannelById(channelId);
+    if (channel == null) return null;
+    if (!cmd.has("question") || !cmd.has("answers")
+        || !cmd.get("answers").isJsonArray()) {
+      return "[send_poll requires 'question' and 'answers' (array of 2-10 strings)]";
+    }
+    final JsonArray answers = cmd.getAsJsonArray("answers");
+    if (answers.size() < 2 || answers.size() > 10) {
+      return "[send_poll needs 2-10 answers, got " + answers.size() + "]";
+    }
+    try {
+      final var poll = net.dv8tion.jda.api.utils.messages.MessagePollData
+          .builder(cmd.get("question").getAsString());
+      for (final JsonElement a : answers) {
+        poll.addAnswer(a.getAsString());
+      }
+      final long hours = cmd.has("duration_hours") ? cmd.get("duration_hours").getAsLong() : 24;
+      poll.setDuration(Duration.ofHours(Math.max(1, Math.min(hours, 7 * 24))));
+      poll.setMultiAnswer(cmd.has("multi") && cmd.get("multi").getAsBoolean());
+      channel.sendMessagePoll(poll.build()).complete();
+      return null;
+    } catch (final Exception e) {
+      return "[Failed to send poll: " + e.getMessage() + "]";
+    }
+  }
+
+  /** Lists the pinned messages of the current (or given) channel. */
+  private static String executeListPins(final JDA jda, final String channelId,
+      final JsonObject cmd) {
+    final String targetId = cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId;
+    final TextChannel channel = jda.getTextChannelById(targetId);
+    if (channel == null) return "[Channel not found]";
+    try {
+      final List<Message> pins = channel.retrievePinnedMessages().complete();
+      if (pins.isEmpty()) return "[No pinned messages in #" + channel.getName() + "]";
+      final StringBuilder sb = new StringBuilder("[Pins in #" + channel.getName() + ":");
+      for (int i = 0; i < pins.size() && i < 25; i++) {
+        final Message m = pins.get(i);
+        final String snippet = m.getContentDisplay().length() > 80
+            ? m.getContentDisplay().substring(0, 80) + "..." : m.getContentDisplay();
+        sb.append("\n").append(m.getId()).append(" | ").append(m.getAuthor().getName())
+            .append(": ").append(snippet.isBlank() ? "(attachment/embed)" : snippet);
+      }
+      return sb.append("]").toString();
+    } catch (final Exception e) {
+      return "[Failed to list pins: " + e.getMessage() + "]";
+    }
+  }
+
+  /** Reports who reacted with what on a message. */
+  private static String executeGetReactions(final JDA jda, final String channelId,
+      final JsonObject cmd) {
+    final TextChannel channel = jda.getTextChannelById(channelId);
+    if (channel == null) return null;
+    if (!cmd.has("message_id")) return "[get_reactions requires 'message_id']";
+    try {
+      final Message msg =
+          channel.retrieveMessageById(cmd.get("message_id").getAsString()).complete();
+      if (msg.getReactions().isEmpty()) return "[No reactions on that message]";
+      final StringBuilder sb = new StringBuilder("[Reactions:");
+      for (final var reaction : msg.getReactions()) {
+        final String users = reaction.retrieveUsers().complete().stream()
+            .limit(20).map(u -> u.getName()).collect(Collectors.joining(", "));
+        sb.append("\n").append(reaction.getEmoji().getFormatted())
+            .append(" x").append(reaction.getCount()).append(" - ").append(users);
+      }
+      return sb.append("]").toString();
+    } catch (final Exception e) {
+      return "[Failed to get reactions: " + e.getMessage() + "]";
+    }
+  }
+
+  
+  private static String executeSendWebhook(final JDA jda, final String channelId,
+      final JsonObject cmd, final Member requester) {
+    final String err = requirePermission(requester, Permission.MANAGE_WEBHOOKS);
+    if (err != null) return err;
+    if (!cmd.has("name") || !cmd.has("message")) {
+      return "[send_webhook requires 'name' (display name) and 'message'; "
+          + "optional 'avatar_url' and 'channel_id']";
+    }
+    final String targetId = cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId;
+    final TextChannel channel = jda.getTextChannelById(targetId);
+    if (channel == null) return "[Channel not found]";
+    try {
+      final var hook = channel.retrieveWebhooks().complete().stream()
+          .filter(w -> "R-hook".equals(w.getName()))
+          .findFirst()
+          .orElseGet(() -> channel.createWebhook("R-hook").complete());
+      final var client = net.dv8tion.jda.api.entities.WebhookClient.createClient(jda, hook.getUrl());
+      final var send = client.sendMessage(cmd.get("message").getAsString())
+          .setUsername(cmd.get("name").getAsString());
+      if (cmd.has("avatar_url")) {
+        send.setAvatarUrl(cmd.get("avatar_url").getAsString());
+      }
+      send.complete();
+      return null;
+    } catch (final Exception e) {
+      return "[Failed to send webhook message: " + e.getMessage() + "]";
+    }
+  }
+
+  // ========== THREADS / EVENTS / VOICE EXTRAS ==========
+
+  /** archive / unarchive / lock / unlock / delete a thread. */
+  private static String executeManageThread(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_THREADS);
+    if (err != null) return err;
+    if (!cmd.has("thread_id") || !cmd.has("op")) {
+      return "[manage_thread requires 'thread_id' and 'op' (archive/unarchive/lock/unlock/delete)]";
+    }
+    final var thread = guild.getThreadChannelById(cmd.get("thread_id").getAsString());
+    if (thread == null) return "[Thread not found]";
+    try {
+      switch (cmd.get("op").getAsString().toLowerCase()) {
+        case "archive" -> thread.getManager().setArchived(true).complete();
+        case "unarchive" -> thread.getManager().setArchived(false).complete();
+        case "lock" -> thread.getManager().setLocked(true).complete();
+        case "unlock" -> thread.getManager().setLocked(false).complete();
+        case "delete" -> thread.delete().complete();
+        default -> {
+          return "[Unknown thread op - use archive/unarchive/lock/unlock/delete]";
+        }
+      }
+      return null;
+    } catch (final Exception e) {
+      return "[Failed to manage thread: " + e.getMessage() + "]";
+    }
+  }
+
+  /** Lists the guild's scheduled events. */
+  private static String executeListEvents(final Guild guild) {
+    final String err = requireGuild(guild);
+    if (err != null) return err;
+    final List<ScheduledEvent> events = guild.getScheduledEvents();
+    if (events.isEmpty()) return "[No scheduled events]";
+    final StringBuilder sb = new StringBuilder("[Scheduled events:");
+    for (final ScheduledEvent e : events) {
+      sb.append("\n").append(e.getId()).append(" | ").append(e.getName())
+          .append(" | ").append(e.getStartTime())
+          .append(" | ").append(e.getStatus());
+    }
+    return sb.append("]").toString();
+  }
+
+  /** Edits an existing scheduled event's name/description/times/location. */
+  private static String executeEditEvent(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_EVENTS);
+    if (err != null) return err;
+    if (!cmd.has("event_id")) return "[edit_event requires 'event_id']";
+    final ScheduledEvent event = guild.getScheduledEventById(cmd.get("event_id").getAsString());
+    if (event == null) return "[Event not found]";
+    try {
+      final var mgr = event.getManager();
+      if (cmd.has("name")) mgr.setName(cmd.get("name").getAsString());
+      if (cmd.has("description")) mgr.setDescription(cmd.get("description").getAsString());
+      if (cmd.has("start_time")) mgr.setStartTime(OffsetDateTime.parse(cmd.get("start_time").getAsString()));
+      if (cmd.has("end_time")) mgr.setEndTime(OffsetDateTime.parse(cmd.get("end_time").getAsString()));
+      if (cmd.has("location")) mgr.setLocation(cmd.get("location").getAsString());
+      mgr.complete();
+      return null;
+    } catch (final DateTimeParseException e) {
+      return "[Invalid time format - use ISO 8601 with offset, e.g. 2026-07-04T20:00:00-04:00]";
+    } catch (final Exception e) {
+      return "[Failed to edit event: " + e.getMessage() + "]";
+    }
+  }
+
+  /** Sets the little status line on a voice channel. */
+  private static String executeSetVoiceStatus(final Guild guild, final JsonObject cmd,
+      final Member requester) {
+    final String err = requireGuild(guild);
+    if (err != null) return err;
+    if (!cmd.has("channel_id")) return "[set_voice_status requires 'channel_id' and 'status']";
+    final VoiceChannel vc = guild.getVoiceChannelById(cmd.get("channel_id").getAsString());
+    if (vc == null) return "[Voice channel not found]";
+    try {
+      vc.modifyStatus(cmd.has("status") ? cmd.get("status").getAsString() : "").complete();
+      return null;
+    } catch (final Exception e) {
+      return "[Failed to set voice status: " + e.getMessage() + "]";
+    }
   }
 
   // ========== BOT AVATAR ==========
