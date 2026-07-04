@@ -54,7 +54,12 @@ public final class OverwatchTracker {
       Paths.get(AppPaths.PROJECT_DIR, "logs/overwatch_snapshots.json");
   private static final String CHANNEL_NAME = "overwatch";
   private static final long POLL_SECONDS = 180;
-  private static final List<String> SEED_PLAYERS = List.of("Player7", "Member4");
+
+  
+  private static final List<String[]> SEED_PLAYERS = List.of(
+      new String[] {"c151a4c7e220cff4b1%7C1d9def2d56933a84b0ceeeb4a2521d0d", "Player7"},
+      new String[] {"c457be8bbf5994bdece33aa1d506a10f%7C898a9f89a7cb79fd1fb181a8b2687427",
+          "Member4"});
 
   /** Career-total counters worth snapshotting - monotonic within a season, so diffable. */
   private static final Set<String> SNAP_KEYS = Set.of(
@@ -82,8 +87,15 @@ public final class OverwatchTracker {
     jda = jdaInstance;
     loadSnapshots();
     if (roster().isEmpty()) {
-      saveRoster(new ArrayList<>(SEED_PLAYERS));
-      logger.info("[OW] seeded roster with {}", SEED_PLAYERS);
+      final List<JsonObject> seeds = new ArrayList<>();
+      for (final String[] seed : SEED_PLAYERS) {
+        final JsonObject entry = new JsonObject();
+        entry.addProperty("id", seed[0]);
+        entry.addProperty("label", seed[1]);
+        seeds.add(entry);
+      }
+      saveRoster(seeds);
+      logger.info("[OW] seeded roster with {} pinned accounts", seeds.size());
     }
     SCHEDULER.scheduleWithFixedDelay(OverwatchTracker::pollSafely,
         30, POLL_SECONDS, TimeUnit.SECONDS);
@@ -93,14 +105,25 @@ public final class OverwatchTracker {
 
   // --- roster (used by OverwatchTools ops too) ------------------------------
 
-  public static synchronized List<String> roster() {
+  /** Roster entries as {id, label}. Legacy name-only entries are dropped (they were resolved
+   * by display name, which picks wrong same-name accounts - re-track via op=search). */
+  public static synchronized List<JsonObject> roster() {
     try {
       if (Files.exists(ROSTER_FILE)) {
         final JsonObject o = JsonParser
             .parseString(Files.readString(ROSTER_FILE, StandardCharsets.UTF_8)).getAsJsonObject();
-        final List<String> players = new ArrayList<>();
+        final List<JsonObject> players = new ArrayList<>();
+        boolean legacyDropped = false;
         for (final JsonElement el : o.getAsJsonArray("players")) {
-          players.add(el.getAsString());
+          if (el.isJsonObject() && el.getAsJsonObject().has("id")) {
+            players.add(el.getAsJsonObject());
+          } else {
+            legacyDropped = true;
+          }
+        }
+        if (legacyDropped) {
+          logger.warn("[OW] dropped legacy name-only roster entries - re-track by player_id");
+          saveRoster(players);
         }
         return players;
       }
@@ -110,29 +133,41 @@ public final class OverwatchTracker {
     return List.of();
   }
 
-  
-  public static synchronized boolean track(final String name) {
-    final List<String> players = new ArrayList<>(roster());
-    if (players.stream().anyMatch(p -> p.equalsIgnoreCase(name))) {
-      return false;
+  /** Adds a pinned account. Returns false if the id or label is already tracked. */
+  public static synchronized boolean track(final String playerId, final String label) {
+    final List<JsonObject> players = new ArrayList<>(roster());
+    for (final JsonObject p : players) {
+      if (p.get("id").getAsString().equals(playerId)
+          || p.get("label").getAsString().equalsIgnoreCase(label)) {
+        return false;
+      }
     }
-    players.add(name);
+    final JsonObject entry = new JsonObject();
+    entry.addProperty("id", playerId);
+    entry.addProperty("label", label);
+    players.add(entry);
     saveRoster(players);
     return true;
   }
 
-  
-  public static synchronized boolean untrack(final String name) {
-    final List<String> players = new ArrayList<>(roster());
-    final boolean removed = players.removeIf(p -> p.equalsIgnoreCase(name));
+  /** Removes by label or player_id (case-insensitive). Returns false if not tracked. */
+  public static synchronized boolean untrack(final String key) {
+    final List<JsonObject> players = new ArrayList<>(roster());
+    final boolean removed = players.removeIf(p -> {
+      final boolean match = p.get("label").getAsString().equalsIgnoreCase(key)
+          || p.get("id").getAsString().equalsIgnoreCase(key.replace("|", "%7C"));
+      if (match) {
+        SNAPSHOTS.remove(p.get("id").getAsString());
+      }
+      return match;
+    });
     if (removed) {
       saveRoster(players);
-      SNAPSHOTS.remove(name.toLowerCase(Locale.US));
     }
     return removed;
   }
 
-  private static void saveRoster(final List<String> players) {
+  private static void saveRoster(final List<JsonObject> players) {
     try {
       final JsonObject o = new JsonObject();
       final JsonArray arr = new JsonArray();
@@ -157,14 +192,15 @@ public final class OverwatchTracker {
 
   private static void poll() throws Exception {
     final List<JsonObject> reports = new ArrayList<>();
-    for (final String name : roster()) {
+    for (final JsonObject entry : roster()) {
       try {
-        final JsonObject report = pollPlayer(name);
+        final JsonObject report = pollPlayer(
+            entry.get("id").getAsString(), entry.get("label").getAsString());
         if (report != null) {
           reports.add(report);
         }
       } catch (final Exception e) {
-        logger.debug("[OW] poll of {} failed: {}", name, e.getMessage());
+        logger.debug("[OW] poll of {} failed: {}", str(entry, "label"), e.getMessage());
       }
       Thread.sleep(500);
     }
@@ -176,21 +212,14 @@ public final class OverwatchTracker {
     }
   }
 
-  
-  private static JsonObject pollPlayer(final String name) {
-    final JsonObject found = OverFastClient.searchPlayer(name);
-    if (found == null) {
-      return null;
-    }
-    final String playerId = found.get("player_id").getAsString();
+  /** Returns a finished-match report for this pinned account, or null if nothing new. */
+  private static JsonObject pollPlayer(final String playerId, final String label) {
     final JsonObject summary = OverFastClient.summary(playerId).orElse(null);
     if (summary == null) {
-      return null;
-    }
-    final String key = str(found, "name").toLowerCase(Locale.US);
+      return null;    }
     final long updatedAt = summary.has("last_updated_at") && !summary.get("last_updated_at").isJsonNull()
         ? summary.get("last_updated_at").getAsLong() : 0;
-    final JsonObject prev = SNAPSHOTS.get(key);
+    final JsonObject prev = SNAPSHOTS.get(playerId);
     if (prev != null && prev.get("updated").getAsLong() == updatedAt) {
       return null;    }
 
@@ -206,12 +235,12 @@ public final class OverwatchTracker {
     }
     cur.add("modes", modes);
     cur.addProperty("checked_at", Instant.now().toString());
-    SNAPSHOTS.put(key, cur);
+    SNAPSHOTS.put(playerId, cur);
     if (prev == null) {
-      logger.info("[OW] baseline saved for {}", name);
+      logger.info("[OW] baseline saved for {}", label);
       return null;
     }
-    return diff(str(found, "name"), prev, cur);
+    return diff(label, prev, cur);
   }
 
   /** Keeps only the diffable counters: all-heroes + per played hero. */

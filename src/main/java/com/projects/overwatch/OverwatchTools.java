@@ -17,10 +17,26 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Read-only Overwatch 2 lookup toolbox exposed to the chat Claude process through the
+ * {@link com.projects.ai.DiscordBridge} (action {@code overwatch}, helper {@code discord ow}).
+ * Backed by Blizzard's career search (account discovery) + the OverFast API (data).
+ *
+ * <p>IDENTITY: battletag digits (#12345) are not searchable in ANY Overwatch API anymore -
+ * Blizzard removed them platform-wide. Same-name accounts can only be told apart by
+ * fingerprint: title, top heroes, games played. The {@code search} op surfaces those
+ * fingerprints; every other op then accepts the chosen {@code player_id} (an opaque, stable
+ * Blizzard id) so the right account stays pinned forever.
+ *
+ * <p>Overwatch also has NO live-match API: career profiles only update a few minutes after a
+ * match ends. The {@code check} op diffs the games played / won counters and ranks against the
+ * previous check (persisted in {@code logs/overwatch_track.json}), so "did we just finish /
+ * did we win" is answerable even though "are we in a match right now" is not.
+ */
 public final class OverwatchTools {
   private static final Logger logger = LoggerFactory.getLogger(OverwatchTools.class);
   private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -35,6 +51,7 @@ public final class OverwatchTools {
     final String op = req.has("op") ? req.get("op").getAsString().trim().toLowerCase(Locale.US) : "";
     try {
       return switch (op) {
+        case "search" -> search(req);
         case "player" -> player(req);
         case "stats" -> stats(req);
         case "check" -> check(req);
@@ -42,7 +59,7 @@ public final class OverwatchTools {
         case "untrack" -> untrack(req);
         case "roster" -> roster();
         default -> err("unknown op '" + op
-            + "'. available: player, stats, check, track, untrack, roster");
+            + "'. available: search, player, stats, check, track, untrack, roster");
       };
     } catch (final Exception e) {
       logger.warn("[OW-TOOL] op '{}' failed: {}", op, e.getMessage());
@@ -50,20 +67,136 @@ public final class OverwatchTools {
     }
   }
 
-  /** Profile summary: ranks per platform/role, endorsement, title. */
-  private static JsonObject player(final JsonObject req) {
-    final JsonObject found = OverFastClient.searchPlayer(str(req, "name"));
-    if (found == null) {
-      return err("no public Overwatch profile found for '" + str(req, "name")
-          + "' (private profiles are invisible to every OW API)");
+  /**
+   * Resolves the request to {@code {player_id, name[, is_public]}}. An explicit 'id' always
+   * wins; otherwise the display name must match exactly one account, else the error lists all
+   * candidates so the caller can fingerprint via op=search and retry with a player_id.
+   */
+  private static JsonObject resolve(final JsonObject req) {
+    final String id = str(req, "id");
+    if (id.contains("%7C") || id.contains("|")) {
+      final JsonObject who = new JsonObject();
+      who.addProperty("player_id", id.replace("|", "%7C"));
+      final String label = !str(req, "label").isEmpty() ? str(req, "label") : str(req, "name");
+      who.addProperty("name", label.isEmpty() ? "player" : label);
+      return who;
     }
-    final String playerId = found.get("player_id").getAsString();
-    final JsonObject summary = OverFastClient.summary(playerId).orElse(null);
-    if (summary == null) {
-      return err("profile summary fetch failed for " + str(found, "name"));
+    final String name = !str(req, "name").isEmpty() ? str(req, "name") : id;
+    if (name.isEmpty()) {
+      return err("need 'name' (display name, no #digits - they are not searchable) or 'id' "
+          + "(player_id from op=search)");
+    }
+    final JsonArray candidates = OverFastClient.accountSearch(name);
+    final JsonArray exact = new JsonArray();
+    for (final JsonElement el : candidates) {
+      if (name.equalsIgnoreCase(str(el.getAsJsonObject(), "name"))) {
+        exact.add(el);
+      }
+    }
+    final JsonArray pool = exact.isEmpty() ? candidates : exact;
+    if (pool.isEmpty()) {
+      return err("no Overwatch account named '" + name + "' found");
+    }
+    if (pool.size() == 1) {
+      final JsonObject c = pool.get(0).getAsJsonObject();
+      final JsonObject who = new JsonObject();
+      who.addProperty("player_id", c.get("player_id").getAsString());
+      who.addProperty("name", str(c, "name"));
+      who.addProperty("is_public", c.get("is_public").getAsBoolean());
+      return who;
+    }
+    final JsonObject out = err(pool.size() + " different accounts are named '" + name
+        + "' and battletag digits are not searchable in any OW api. Run op=search for top-hero "
+        + "fingerprints, pick the right one, then retry with its player_id");
+    out.add("candidates", candidateRows(pool, 0));
+    return out;
+  }
+
+  /**
+   * Account disambiguation: every account with this display name (private ones included),
+   * public ones fingerprinted with games played + top heroes so the right person is
+   * identifiable without battletag digits.
+   */
+  private static JsonObject search(final JsonObject req) {
+    final String name = str(req, "name");
+    if (name.isEmpty()) {
+      return err("search needs 'name' (display name only - #digits don't exist in the api)");
+    }
+    final JsonArray candidates = OverFastClient.accountSearch(name);
+    if (candidates.isEmpty()) {
+      return err("no Overwatch account named '" + name + "' found (any region, any platform)");
     }
     final JsonObject out = ok();
-    out.addProperty("name", str(found, "name"));
+    out.add("candidates", candidateRows(candidates, 5));
+    out.addProperty("note", "pick by top_heroes/title (ask the person their mains if unsure), "
+        + "then use the player_id in other ops or op=track. Private profiles have no "
+        + "fingerprint and can't be tracked until flipped public in-game (Options > Social)");
+    return out;
+  }
+
+  /** Candidate list rows; fingerprints (top heroes) for up to {@code fingerprints} public ones. */
+  private static JsonArray candidateRows(final JsonArray candidates, final int fingerprints) {
+    final JsonArray rows = new JsonArray();
+    int fetched = 0;
+    for (final JsonElement el : candidates) {
+      final JsonObject c = el.getAsJsonObject();
+      final JsonObject row = new JsonObject();
+      row.addProperty("name", str(c, "name"));
+      row.addProperty("player_id", c.get("player_id").getAsString());
+      row.addProperty("public", c.get("is_public").getAsBoolean());
+      if (!str(c, "title").isEmpty()) {
+        row.addProperty("title", str(c, "title"));
+      }
+      final long updated = c.has("last_updated_at") ? c.get("last_updated_at").getAsLong() : 0;
+      if (updated > 0) {
+        row.addProperty("profile_age_days",
+            (Instant.now().getEpochSecond() - updated) / 86400);
+      }
+      if (c.get("is_public").getAsBoolean() && fetched < fingerprints) {
+        fetched++;
+        final JsonObject stats =
+            OverFastClient.statsSummary(c.get("player_id").getAsString()).orElse(null);
+        if (stats != null && stats.has("general") && stats.get("general").isJsonObject()) {
+          row.addProperty("total_games",
+              stats.getAsJsonObject("general").get("games_played").getAsLong());
+          final JsonArray top = new JsonArray();
+          if (stats.has("heroes") && stats.get("heroes").isJsonObject()) {
+            final List<Map.Entry<String, JsonElement>> heroes =
+                new ArrayList<>(stats.getAsJsonObject("heroes").entrySet());
+            heroes.sort(Comparator.comparingLong(h ->
+                -h.getValue().getAsJsonObject().get("time_played").getAsLong()));
+            for (final Map.Entry<String, JsonElement> h : heroes.subList(0,
+                Math.min(4, heroes.size()))) {
+              top.add(h.getKey());
+            }
+          }
+          row.add("top_heroes", top);
+        }
+      }
+      rows.add(row);
+    }
+    return rows;
+  }
+
+  /** Profile summary: ranks per platform/role, endorsement, title. */
+  private static JsonObject player(final JsonObject req) {
+    final JsonObject who = resolve(req);
+    if (!who.has("player_id")) {
+      return who;
+    }
+    if (who.has("is_public") && !who.get("is_public").getAsBoolean()) {
+      return err(str(who, "name") + "'s career profile is PRIVATE - no api can see their data "
+          + "until they flip it public in-game (Options > Social > Career Profile Visibility)");
+    }
+    final String playerId = who.get("player_id").getAsString();
+    final JsonObject summary = OverFastClient.summary(playerId).orElse(null);
+    if (summary == null) {
+      return err("profile summary fetch failed for " + str(who, "name")
+          + " (private profile, or bad player_id)");
+    }
+    final JsonObject out = ok();
+    out.addProperty("name", !str(summary, "username").isEmpty()
+        ? str(summary, "username") : str(who, "name"));
     out.addProperty("player_id", playerId);
     out.addProperty("title", str(summary, "title"));
     if (summary.has("endorsement") && summary.get("endorsement").isJsonObject()) {
@@ -81,19 +214,20 @@ public final class OverwatchTools {
    * the filtered career stats, hero block flattened.
    */
   private static JsonObject stats(final JsonObject req) throws Exception {
-    final JsonObject found = OverFastClient.searchPlayer(str(req, "name"));
-    if (found == null) {
-      return err("no public Overwatch profile found for '" + str(req, "name") + "'");
+    final JsonObject who = resolve(req);
+    if (!who.has("player_id")) {
+      return who;
     }
-    final String playerId = found.get("player_id").getAsString();
+    final String playerId = who.get("player_id").getAsString();
     final String gamemode = str(req, "gamemode").toLowerCase(Locale.US);
     final JsonObject out = ok();
-    out.addProperty("name", str(found, "name"));
+    out.addProperty("name", str(who, "name"));
 
     if (gamemode.isEmpty()) {
       final JsonObject stats = OverFastClient.statsSummary(playerId).orElse(null);
       if (stats == null || !stats.has("general")) {
-        return err("no career stats available for " + str(found, "name"));
+        return err("no career stats available for " + str(who, "name")
+            + " (private profile?)");
       }
       out.add("general", stats.get("general"));
       out.add("roles", condenseMap(stats, "roles", 4));
@@ -107,7 +241,7 @@ public final class OverwatchTools {
     final JsonObject stats =
         OverFastClient.stats(playerId, gamemode, str(req, "platform")).orElse(null);
     if (stats == null || stats.entrySet().isEmpty()) {
-      return err("no " + gamemode + " career stats for " + str(found, "name")
+      return err("no " + gamemode + " career stats for " + str(who, "name")
           + " (comp stats on the career page cover the CURRENT season only)");
     }
     final String hero = str(req, "hero").toLowerCase(Locale.US).replace(" ", "-");
@@ -130,15 +264,15 @@ public final class OverwatchTools {
    * First call just sets the baseline.
    */
   private static JsonObject check(final JsonObject req) throws Exception {
-    final JsonObject found = OverFastClient.searchPlayer(str(req, "name"));
-    if (found == null) {
-      return err("no public Overwatch profile found for '" + str(req, "name") + "'");
+    final JsonObject who = resolve(req);
+    if (!who.has("player_id")) {
+      return who;
     }
-    final String playerId = found.get("player_id").getAsString();
+    final String playerId = who.get("player_id").getAsString();
     final JsonObject summary = OverFastClient.summary(playerId).orElse(null);
     final JsonObject stats = OverFastClient.statsSummary(playerId).orElse(null);
     if (summary == null) {
-      return err("profile fetch failed for " + str(found, "name"));
+      return err("profile fetch failed for " + str(who, "name") + " (private profile?)");
     }
     long games = 0;
     long wins = 0;
@@ -158,21 +292,21 @@ public final class OverwatchTools {
             ? summary.get("last_updated_at").getAsLong() : 0);
     current.addProperty("checked_at", Instant.now().toString());
 
-    final String trackKey = str(found, "name").toLowerCase(Locale.US);
     final JsonObject previous;
     synchronized (TRACK_LOCK) {
       final JsonObject all = Files.exists(TRACK_FILE)
           ? JsonParser.parseString(Files.readString(TRACK_FILE, StandardCharsets.UTF_8))
               .getAsJsonObject()
           : new JsonObject();
-      previous = all.has(trackKey) ? all.getAsJsonObject(trackKey) : null;
-      all.add(trackKey, current);
+      previous = all.has(playerId) ? all.getAsJsonObject(playerId) : null;
+      all.add(playerId, current);
       Files.createDirectories(TRACK_FILE.getParent());
       Files.writeString(TRACK_FILE, GSON.toJson(all), StandardCharsets.UTF_8);
     }
 
     final JsonObject out = ok();
-    out.addProperty("name", str(found, "name"));
+    out.addProperty("name", !str(summary, "username").isEmpty()
+        ? str(summary, "username") : str(who, "name"));
     out.addProperty("total_games", games);
     out.addProperty("total_wins", wins);
     out.add("ranks", ranks);
@@ -214,36 +348,53 @@ public final class OverwatchTools {
 
   
   private static JsonObject track(final JsonObject req) {
-    final JsonObject found = OverFastClient.searchPlayer(str(req, "name"));
-    if (found == null) {
-      return err("no public Overwatch profile found for '" + str(req, "name")
-          + "' - can't track an invisible profile");
+    final JsonObject who = resolve(req);
+    if (!who.has("player_id")) {
+      return who;
     }
-    final String canonical = str(found, "name");
-    if (!OverwatchTracker.track(canonical)) {
-      return err(canonical + " is already tracked");
+    if (who.has("is_public") && !who.get("is_public").getAsBoolean()) {
+      return err(str(who, "name") + "'s career profile is PRIVATE - tracking is pointless until "
+          + "they flip it public in-game (Options > Social > Career Profile Visibility)");
+    }
+    final String playerId = who.get("player_id").getAsString();
+    String label = str(who, "name");
+    if (label.isEmpty() || "player".equals(label)) {
+      final JsonObject summary = OverFastClient.summary(playerId).orElse(null);
+      if (summary == null) {
+        return err("player_id did not resolve to a readable profile - private or wrong id");
+      }
+      label = str(summary, "username");
+    }
+    if (!OverwatchTracker.track(playerId, label)) {
+      return err(label + " is already tracked");
     }
     final JsonObject out = ok();
-    out.addProperty("tracked", canonical);
+    out.addProperty("tracked", label);
+    out.addProperty("player_id", playerId);
     out.addProperty("note", "match-finish embeds will post to #overwatch (first poll just sets "
         + "a baseline)");
     return out;
   }
 
   private static JsonObject untrack(final JsonObject req) {
-    final String name = str(req, "name");
-    if (!OverwatchTracker.untrack(name)) {
-      return err("'" + name + "' is not on the tracked roster");
+    final String key = !str(req, "name").isEmpty() ? str(req, "name") : str(req, "id");
+    if (!OverwatchTracker.untrack(key)) {
+      return err("'" + key + "' is not on the tracked roster (try op=roster to see labels)");
     }
     final JsonObject out = ok();
-    out.addProperty("untracked", name);
+    out.addProperty("untracked", key);
     return out;
   }
 
   private static JsonObject roster() {
     final JsonObject out = ok();
     final JsonArray players = new JsonArray();
-    OverwatchTracker.roster().forEach(players::add);
+    for (final JsonObject entry : OverwatchTracker.roster()) {
+      final JsonObject row = new JsonObject();
+      row.addProperty("label", str(entry, "label"));
+      row.addProperty("player_id", str(entry, "id"));
+      players.add(row);
+    }
     out.add("tracked_players", players);
     return out;
   }
