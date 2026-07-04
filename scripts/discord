@@ -15,6 +15,8 @@
 #                                       ops: account rank matches match timeline build item champion active mastery
 #   discord destiny <op> ['<json-args>'] live Destiny 2 lookups (Bungie API)
 #                                       ops: player loadout raids
+#   discord ow <op> ['<json-args>']     live Overwatch 2 lookups (OverFast, public profiles)
+#                                       ops: player stats check
 #   discord raw <action> '<json-args>'  low-level: any action + a JSON object of args
 #
 # Auth/scope are implicit: this invocation already carries a token bound to the user and channel that
@@ -66,12 +68,17 @@ elif sub == "destiny":
     payload["op"] = args[0] if args else ""
     if len(args) > 1:
         payload.update(json.loads(args[1]))
+elif sub == "ow":
+    payload["action"] = "overwatch"
+    payload["op"] = args[0] if args else ""
+    if len(args) > 1:
+        payload.update(json.loads(args[1]))
 elif sub == "raw":
     payload["action"] = args[0] if args else ""
     if len(args) > 1:
         payload.update(json.loads(args[1]))
 else:
-    sys.stderr.write("unknown subcommand '%s' (search|fetch|history|get-image|run|lol|destiny|raw)\n" % sub)
+    sys.stderr.write("unknown subcommand '%s' (search|fetch|history|get-image|run|lol|destiny|ow|raw)\n" % sub)
     sys.exit(2)
 
 req = urllib.request.Request(

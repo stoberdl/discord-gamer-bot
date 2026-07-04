@@ -131,9 +131,10 @@ public final class DiscordBridge {
       // Read-only Riot/ddragon/lolalytics lookups - safe for any scope, no key exposure.
       case "league" -> com.projects.league.LeagueTools.handle(req);
       case "destiny" -> com.projects.destiny.DestinyTools.handle(req);
+      case "overwatch" -> com.projects.overwatch.OverwatchTools.handle(req);
       default -> err("unknown action '" + action
           + "'. available: search_messages, fetch_message, channel_history, get_image, "
-          + "run_command, league, destiny");
+          + "run_command, league, destiny, overwatch");
     };
   }
 
