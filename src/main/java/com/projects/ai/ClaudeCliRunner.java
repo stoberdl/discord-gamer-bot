@@ -864,7 +864,7 @@ public final class ClaudeCliRunner {
       + "magicDamage, physicalDamage, trueDamage, type}. Sum/group these by spellName or by phase (use the event "
       + "timestamp, in ms; lane phase is roughly the first 14 min / 840000 ms) to answer. "
       + "Use this data instead of web searching op.gg. "
-      + "[text kept private]"
+      + "Tracked summoners: Player7#Soe (Island4/owner), Member5#na1 (Member9/member5), Player6#7676, Player5#NA2, Member4#NA1 (Zion/member4), Player4#1111 (Island3/member3).\n"
       + "- league_fetch: {} - Trigger a fresh fetch of all tracked summoner profiles and recent matches from the Riot API. "
       + "Runs in background. Use when data might be stale or user requests a refresh.\n\n"
       + "LIVE LEAGUE LOOKUPS (via your Bash tool, same bridge as `discord`):\n"
