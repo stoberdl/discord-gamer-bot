@@ -161,6 +161,20 @@ public final class DiscordCommandExecutor {
           case "rename_server" -> resultText = executeRenameServer(guild, cmd, requestingUser);
           case "set_server_icon" -> resultText = executeSetServerIcon(guild, cmd, requestingUser);
           case "set_server_banner" -> resultText = executeSetServerBanner(guild, cmd, requestingUser);
+          case "get_server_icon", "get_server_banner" -> {
+            final boolean wantIcon = "get_server_icon".equals(action);
+            final String label = wantIcon ? "icon" : "banner";
+            final String imgUrl = guild == null ? null
+                : wantIcon ? guild.getIconUrl() : guild.getBannerUrl();
+            if (imgUrl == null) {
+              resultText = "[server has no " + label + " set]";
+            } else {
+              final ImageDownload dl = downloadImage(imgUrl + "?size=1024");
+              if (dl.file() != null) imagePaths.add(dl.file().getAbsolutePath());
+              else resultText = "[failed to download server " + label + ": " + dl.error() + "]";
+            }
+          }
+          case "propose_server_icons" -> resultText = ServerIconPicker.propose(jda, channelId, cmd);
           case "set_server_description" -> resultText = executeSetServerDescription(guild, cmd, requestingUser);
           case "set_verification_level" -> resultText = executeSetVerificationLevel(guild, cmd, requestingUser);
           case "set_default_notifications" -> resultText = executeSetDefaultNotifications(guild, cmd, requestingUser);
@@ -1146,13 +1160,25 @@ public final class DiscordCommandExecutor {
     err = requirePermission(requester, Permission.MANAGE_SERVER);
     if (err != null) return err;
 
+    if (!cmd.has("url")) {
+      return "[set_server_icon requires 'url'. If the user didn't give or clearly imply one "
+          + "specific image, do NOT pick one yourself: find 2-4 candidate images and run "
+          + "propose_server_icons {\"urls\":[...]} so they can pick with buttons]";
+    }
     final String url = cmd.get("url").getAsString();
+    final ImageDownload dl = downloadImage(url);
+    if (dl.file() == null) {
+      return "[Failed to download icon image (" + dl.error() + ") - try an image from a "
+          + "different host]";
+    }
     try {
-      final Icon icon = Icon.from(new java.net.URL(url).openStream());
+      final Icon icon = Icon.from(dl.file());
       guild.getManager().setIcon(icon).complete();
       logger.info("Updated server icon from {}", url);
     } catch (final Exception e) {
       return "[Failed to set server icon: " + e.getMessage() + "]";
+    } finally {
+      dl.file().delete();
     }
     return null;
   }
@@ -1164,13 +1190,21 @@ public final class DiscordCommandExecutor {
     err = requirePermission(requester, Permission.MANAGE_SERVER);
     if (err != null) return err;
 
+    if (!cmd.has("url")) return "[set_server_banner requires 'url']";
     final String url = cmd.get("url").getAsString();
+    final ImageDownload dl = downloadImage(url);
+    if (dl.file() == null) {
+      return "[Failed to download banner image (" + dl.error() + ") - try an image from a "
+          + "different host]";
+    }
     try {
-      final Icon banner = Icon.from(new java.net.URL(url).openStream());
+      final Icon banner = Icon.from(dl.file());
       guild.getManager().setBanner(banner).complete();
       logger.info("Updated server banner from {}", url);
     } catch (final Exception e) {
       return "[Failed to set server banner: " + e.getMessage() + "]";
+    } finally {
+      dl.file().delete();
     }
     return null;
   }
@@ -1575,41 +1609,72 @@ public final class DiscordCommandExecutor {
       return null;
     }
     final String url = cmd.get("url").getAsString();
-    try {
-      final java.net.URL imageUrl = new java.net.URL(url);
-      final java.net.HttpURLConnection conn = (java.net.HttpURLConnection) imageUrl.openConnection();
-      conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
-      conn.setRequestProperty("Referer", imageUrl.getProtocol() + "://" + imageUrl.getHost() + "/");
-      conn.setConnectTimeout(10000);
-      conn.setReadTimeout(20000);
-      conn.setInstanceFollowRedirects(true);
-
-      String ext = "jpg";
-      final String contentType = conn.getContentType();
-      if (contentType != null) {
-        if (contentType.contains("png")) ext = "png";
-        else if (contentType.contains("gif")) ext = "gif";
-        else if (contentType.contains("webp")) ext = "webp";
-      } else {
-        final String path = imageUrl.getPath().toLowerCase();
-        if (path.endsWith(".png")) ext = "png";
-        else if (path.endsWith(".gif")) ext = "gif";
-        else if (path.endsWith(".webp")) ext = "webp";
-      }
-
-      final File tmpFile = File.createTempFile("fanart_", "." + ext);
-      try (final java.io.InputStream in = conn.getInputStream();
-           final java.io.FileOutputStream out = new java.io.FileOutputStream(tmpFile)) {
-        in.transferTo(out);
-      }
-
-      logger.info("Fetched image from {} to {}", url, tmpFile.getAbsolutePath());
-      return tmpFile.getAbsolutePath();
-
-    } catch (final Exception e) {
-      logger.error("[text kept private]", url, e);
+    final ImageDownload dl = downloadImage(url);
+    if (dl.file() == null) {
+      logger.error("Failed to fetch image from URL: {} ({})", url, dl.error());
       return null;
     }
+    logger.info("Fetched image from {} to {}", url, dl.file().getAbsolutePath());
+    return dl.file().getAbsolutePath();
+  }
+
+  /** Result of an image download: {@code file} is null on failure and {@code error} says why. */
+  public record ImageDownload(File file, String error) {}
+
+  
+  public static ImageDownload downloadImage(final String url) {
+    try {
+      final java.net.URI uri = java.net.URI.create(url);
+      ImageDownload result =
+          attemptImageDownload(uri, "Mozilla/5.0 (compatible; GamerBot/1.0)", null);
+      if (result.file() == null && result.error() != null && result.error().startsWith("HTTP 403")) {
+        result = attemptImageDownload(uri,
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                + "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+            uri.getScheme() + "://" + uri.getHost() + "/");
+      }
+      return result;
+    } catch (final Exception e) {
+      return new ImageDownload(null, e.getMessage());
+    }
+  }
+
+  private static ImageDownload attemptImageDownload(final java.net.URI uri, final String userAgent,
+      final String referer) throws Exception {
+    final java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+        .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+        .connectTimeout(Duration.ofSeconds(10))
+        .build();
+    final java.net.http.HttpRequest.Builder rb = java.net.http.HttpRequest.newBuilder()
+        .uri(uri)
+        .timeout(Duration.ofSeconds(25))
+        .header("User-Agent", userAgent)
+        .header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.9,*/*;q=0.8")
+        .header("Accept-Language", "en-US,en;q=0.9");
+    if (referer != null) rb.header("Referer", referer);
+    final java.net.http.HttpResponse<byte[]> resp =
+        client.send(rb.build(), java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+    if (resp.statusCode() >= 400) {
+      return new ImageDownload(null, "HTTP " + resp.statusCode() + " from " + uri.getHost());
+    }
+
+    String ext = "jpg";
+    final String contentType = resp.headers().firstValue("content-type").orElse("");
+    if (contentType.contains("png")) ext = "png";
+    else if (contentType.contains("gif")) ext = "gif";
+    else if (contentType.contains("webp")) ext = "webp";
+    else if (contentType.isEmpty() || !contentType.contains("jpeg")) {
+      final String path = uri.getPath().toLowerCase();
+      if (path.endsWith(".png")) ext = "png";
+      else if (path.endsWith(".gif")) ext = "gif";
+      else if (path.endsWith(".webp")) ext = "webp";
+    }
+
+    final File tmpFile = File.createTempFile("fetched_", "." + ext);
+    try (final java.io.FileOutputStream out = new java.io.FileOutputStream(tmpFile)) {
+      out.write(resp.body());
+    }
+    return new ImageDownload(tmpFile, null);
   }
 
   private static MessageEmbed buildEmbed(final JsonObject cmd) {

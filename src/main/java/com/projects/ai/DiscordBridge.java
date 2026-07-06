@@ -290,29 +290,14 @@ public final class DiscordBridge {
         return err("could not fetch message " + messageId + ": " + e.getMessage());
       }
     }
-    try {
-      final String lower = url.toLowerCase();
-      final String ext = lower.contains(".png") ? ".png"
-          : lower.contains(".gif") ? ".gif"
-          : lower.contains(".webp") ? ".webp" : ".jpg";
-      final Path tmp = Files.createTempFile("bridge_img_", ext);
-      final java.net.http.HttpClient client = java.net.http.HttpClient.newHttpClient();
-      final java.net.http.HttpRequest httpReq = java.net.http.HttpRequest.newBuilder()
-          .uri(java.net.URI.create(url))
-          .header("User-Agent", "Mozilla/5.0 (compatible; DiscordBot)")
-          .build();
-      final var resp = client.send(httpReq, java.net.http.HttpResponse.BodyHandlers.ofFile(tmp));
-      if (resp.statusCode() >= 400) {
-        Files.deleteIfExists(tmp);
-        return err("image download failed with HTTP " + resp.statusCode());
-      }
-      final JsonObject out = ok();
-      out.addProperty("path", tmp.toAbsolutePath().toString());
-      out.addProperty("note", "read this file to view the image");
-      return out;
-    } catch (final Exception e) {
-      return err("image download failed: " + e.getMessage());
+    final DiscordCommandExecutor.ImageDownload dl = DiscordCommandExecutor.downloadImage(url);
+    if (dl.file() == null) {
+      return err("image download failed: " + dl.error());
     }
+    final JsonObject out = ok();
+    out.addProperty("path", dl.file().getAbsolutePath());
+    out.addProperty("note", "read this file to view the image");
+    return out;
   }
 
   /**
