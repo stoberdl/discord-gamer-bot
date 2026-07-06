@@ -88,7 +88,6 @@ public final class Bot {
       reportTestFailure();
       RebuildSummaryReporter.report(jda);
       NightlyCompactionScheduler.start(jda);
-      DailyMessageScheduler.start(jda);
       ReminderScheduler.start(jda);
       WorldCupScheduler.start(jda);
       StartupMessageQueue.processOnStartup(jda);
