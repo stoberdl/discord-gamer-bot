@@ -77,6 +77,25 @@ public final class MatchDigest {
     }
   }
 
+  /**
+   * Header + player table only - the game-context block for the on-demand build
+   * analysis, which doesn't need the full event log.
+   */
+  public static String roster(final String matchDataJson) {
+    try {
+      final JsonObject info = JsonParser.parseString(matchDataJson)
+          .getAsJsonObject().getAsJsonObject("info");
+      final Map<Integer, JsonObject> byId = participantsById(matchDataJson);
+      final StringBuilder sb = new StringBuilder();
+      appendHeader(sb, info);
+      appendPlayerTable(sb, info, byId);
+      return sb.toString();
+    } catch (final RuntimeException e) {
+      logger.warn("[LEAGUE] roster build failed", e);
+      return "";
+    }
+  }
+
   // ── header + player table ────────────────────────────────────────────────
 
   private static void appendHeader(final StringBuilder sb, final JsonObject info) {

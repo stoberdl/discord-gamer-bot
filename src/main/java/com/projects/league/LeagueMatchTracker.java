@@ -29,6 +29,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
+import net.dv8tion.jda.api.entities.emoji.Emoji;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -64,6 +66,16 @@ public final class LeagueMatchTracker {
    * compute LP gained/lost per ranked-solo match. Survives restarts via the state file.
    */
   private static final Map<String, Integer> rankSnapshots = new HashMap<>();
+
+  /** ⚔️ - reacting with this on a posted analysis triggers the build + skills deep dive. */
+  public static final String BUILD_EMOJI = "⚔️";
+  private static final int MAX_PENDING_BUILDS = 50;
+  /** Analysis messageId -> match that can still get a ⚔️ build analysis. Persisted. */
+  private static final Map<String, PendingBuild> pendingBuilds = new LinkedHashMap<>();
+  /** Message IDs whose build analysis is currently running (double-click guard). */
+  private static final Set<String> buildInFlight = ConcurrentHashMap.newKeySet();
+
+  private record PendingBuild(String matchId, Set<String> riotIds) {}
 
   private LeagueMatchTracker() {}
 
@@ -293,7 +305,8 @@ public final class LeagueMatchTracker {
       logger.debug("League tracker: building title for match {}", matchId);
       final String title = buildTitle(matchId, matchJson, trackedRiotIds);
       logger.debug("League tracker: posting analysis for match {} to channel", matchId);
-      postToChannel(title != null ? title + "\n\n" + analysis : analysis, trackedRiotIds.size());
+      postToChannel(title != null ? title + "\n\n" + analysis : analysis,
+          trackedRiotIds.size(), matchId, trackedRiotIds);
       logger.info("League tracker: posted analysis for match {}", matchId);
       return true;
     } catch (final RuntimeException e) {

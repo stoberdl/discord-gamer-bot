@@ -1,11 +1,14 @@
 package com.projects.league;
 
-import com.google.gson.Gson;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.projects.ai.ClaudeCliRunner;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,17 +19,13 @@ public final class LeagueAnalyzer {
 
   private static final int CLI_WAIT_SECONDS = 180;
 
-  
-  private static final Set<String> IMPORTANT_EVENTS = Set.of(
-      "CHAMPION_KILL", "BUILDING_KILL", "ELITE_MONSTER_KILL",
-      "GAME_END", "CHAMPION_SPECIAL_KILL", "TURRET_PLATE_DESTROYED");
-
-  
-  private static final Set<String> BUILD_EVENTS = Set.of(
-      "ITEM_PURCHASED", "SKILL_LEVEL_UP");
-
   private static final String SYSTEM_PROMPT =
       "You are Member9 analyzing a League match your friends just played.\n\n"
+      + "You get a MATCH DIGEST that was programmatically extracted from the Riot API: "
+      + "player stat lines, lane gold/xp/cs diffs at 10 and 14 min, minute-by-minute "
+      + "jungle pathing zones, and a full kill/objective log with map zones and SOLO-kill "
+      + "[text kept private]"
+      + "trust it as ground truth and mine it hard.\n\n"
       + "Output a Summary section, then one Coaching section per tracked player.\n\n"
       + "**Summary**\n"
       + "4-6 sentences. Cover: winner, game length, early/mid/late flow, "
@@ -39,28 +38,20 @@ public final class LeagueAnalyzer {
       + "is an emerald-ish lobby. Name names. No bullet points.\n\n"
       + "**[Player Name] - Coaching**\n"
       + "[text kept private]"
+      + "coach reviewing a VOD:\n"
       + "[text kept private]"
-      + "LOLALYTICS OPTIMAL BUILD blocks provided for that player's champion+role:\n"
+      + "and did the midgame follow from it\n"
       + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "what the matchup wanted.\n"
+      + "getting collapsed on, deaths right before dragons/baron, overextensions deep "
+      + "in enemy jungle without their team\n"
       + "[text kept private]"
       + "[text kept private]"
-      + "split, engage?) and whether their build actually addressed the game state.\n"
+      + "timers, camps per minute\n"
+      + "- kill participation, damage share, vision score vs their role's job\n"
       + "[text kept private]"
-      + "low-sample individual items have already been dropped from the blocks.\n"
+      + "(e.g. 'that 16:07 death in red botside jungle').\n"
+      + "Do NOT analyze item builds or skill orders here - that's a separate analysis "
       + "[text kept private]"
-      + "patch (participants have an 'items' array; ITEM_PURCHASED events have 'itemName'; "
-      + "[text kept private]"
-      + "[text kept private]"
-      + "outdated and wrong for current items.\n"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "slips through anywhere, 100 = blue, 200 = red; in timeline events participantId 1-5 "
-      + "is blue and 6-10 is red.\n"
       + "Repeat the Coaching section for each tracked player.\n\n"
       + "Voice: Member9. lowercase, blunt, crude, funny. "
       + "Roast bad plays hard. Praise grudgingly. 'really' as intensifier. "
@@ -73,33 +64,65 @@ public final class LeagueAnalyzer {
       + "[text kept private]"
       + "each section must be. Never exceed 2000 characters.";
 
+  private static final String BUILD_SYSTEM_PROMPT =
+      "You are Member9 doing an on-demand BUILD + SKILLS review of a League match your "
+      + "friends just played (they clicked the ⚔️ reaction for this).\n\n"
+      + "Output one **[Player Name] - Build & Skills** section per tracked player. "
+      + "No match summary - this is purely about itemization and skilling.\n"
+      + "For each tracked player, using their ACTUAL BUILD block and the LOLALYTICS "
+      + "OPTIMAL BUILD block for their champion+role:\n"
+      + "- Compare their purchase order and final items against the lolalytics optimal "
+      + "core and starting items. Call out off-meta or troll items, and good calls.\n"
+      + "- Analyze their EARLY/LANE item order and resulting power spikes: what they rushed, "
+      + "when their first big spike landed (purchase timestamps are given), and whether that "
+      + "order was right for the matchup.\n"
+      + "- Analyze their SKILL ORDER (Q/W/E/R sequence given) vs what the matchup wanted.\n"
+      + "- Make it CONTEXTUAL: weigh their choices against the enemy comp in the PLAYERS "
+      + "table and the job they had that game (kill tanks, burst a fed carry, peel, split, "
+      + "engage) and whether the build actually addressed the game state.\n"
+      + "- Respect sample size: if a lolalytics block is flagged LOW SAMPLE, hedge your "
+      + "build claims; low-sample individual items were already dropped.\n"
+      + "- ITEM NAMES: every item is given BY NAME, already resolved from the current patch. "
+      + "Use those names EXACTLY as written. NEVER identify an item from a numeric id using "
+      + "your own knowledge - your item id/name knowledge is outdated and wrong.\n"
+      + "- TEAMS: say blue team / red side. NEVER team 100 or team 200.\n\n"
+      + "Voice: Member9. lowercase, blunt, crude, funny. Roast troll builds hard, praise "
+      + "good ones grudgingly. 'really' as intensifier. NEVER use em dashes - use regular "
+      + "dashes or restructure. Discord markdown for headers. "
+      + "HARD LENGTH LIMIT: your ENTIRE response must be 2000 characters or fewer - it is "
+      + "posted as a single Discord message and anything past 2000 chars is lost. Fit ALL "
+      + "tracked players' sections inside that budget. Never exceed 2000 characters.";
+
   private LeagueAnalyzer() {}
 
-  
+  /**
+   * Default post-match macro analysis (no build/skill content).
+   *
+   * @param matchDataJson      full match data JSON from the Riot API
+   * @param timelineJson       match timeline JSON (nullable)
+   * @param trackedPlayerNames display names of tracked players in the match
+   * @return analysis text, or null if the CLI call failed
+   */
   public static String analyze(final String matchDataJson, final String timelineJson,
       final List<String> trackedPlayerNames) {
     logger.info("[LEAGUE] Analysis START - tracked players: {}",
         String.join(", ", trackedPlayerNames));
 
-    logger.debug("[LEAGUE] Step 1/5: trimming match data ({} chars raw)",
-        matchDataJson != null ? matchDataJson.length() : 0);
-    final String trimmedMatch = trimMatchData(matchDataJson);
-    logger.debug("[LEAGUE] Step 1/5 done: trimmed match data is {} chars", trimmedMatch.length());
-
-    logger.debug("[LEAGUE] Step 2/5: extracting timeline events ({} chars raw)",
+    logger.debug("[LEAGUE] building digest (match {} chars, timeline {} chars raw)",
+        matchDataJson != null ? matchDataJson.length() : 0,
         timelineJson != null ? timelineJson.length() : 0);
-    final String events = extractTimelineEvents(timelineJson);
-    logger.debug("[LEAGUE] Step 2/5 done: extracted events block is {} chars", events.length());
+    final String digest = MatchDigest.build(matchDataJson, timelineJson);
+    logger.info("[LEAGUE] digest built ({} chars)", digest.length());
 
-    logger.debug("[LEAGUE] Step 3/5: fetching lolalytics builds");
-    final String builds = fetchLolalyticsBuilds(matchDataJson, trackedPlayerNames);
+    final StringBuilder sb = new StringBuilder();
+    appendLengthBudget(sb, trackedPlayerNames);
+    sb.append("\nMATCH DIGEST (programmatically extracted from the Riot API, "
+        + "times are mm:ss):\n");
+    sb.append(digest);
+    final String prompt = sb.toString();
+    logger.info("[LEAGUE] prompt built ({} chars), sending to Opus (timeout {}s)",
+        prompt.length(), CLI_WAIT_SECONDS);
 
-    logger.debug("[LEAGUE] Step 4/5: building analysis prompt");
-    final String prompt = buildPrompt(trimmedMatch, events, trackedPlayerNames, builds);
-    logger.info("[LEAGUE] Step 4/5 done: prompt built ({} chars)", prompt.length());
-
-    logger.info("[LEAGUE] Step 5/5: sending match to Opus for analysis (timeout {}s)",
-        CLI_WAIT_SECONDS);
     final String result = ClaudeCliRunner.runWaiting(
         prompt, "opus", null, null, CLI_WAIT_SECONDS, SYSTEM_PROMPT);
 
@@ -113,107 +136,165 @@ public final class LeagueAnalyzer {
     return result;
   }
 
-  
-  private static final Set<String> KEEP_FIELDS = Set.of(
-      "puuid", "participantId", "riotIdGameName", "riotIdTagline", "championName",
-      "kills", "deaths", "assists", "totalDamageDealtToChampions",
-      "totalDamageTaken", "goldEarned", "totalMinionsKilled", "neutralMinionsKilled",
-      "visionScore", "wardsPlaced", "wardsKilled", "win",
-      "teamPosition", "role", "lane", "champLevel",
-      "summoner1Id", "summoner2Id", "firstBloodKill", "firstBloodAssist",
-      "doubleKills", "tripleKills", "quadraKills", "pentaKills",
-      "totalHealsOnTeammates", "damageDealtToObjectives", "dragonKills",
-      "baronKills", "turretKills", "inhibitorKills"
-  );
+  /**
+   * On-demand build + skill-order analysis for the tracked players, triggered by
+   * the ⚔️ reaction on a posted match analysis.
+   *
+   * @return analysis text, or null if the CLI call failed
+   */
+  public static String analyzeBuild(final String matchDataJson, final String timelineJson,
+      final List<String> trackedPlayerNames) {
+    logger.info("[LEAGUE] Build analysis START - tracked players: {}",
+        String.join(", ", trackedPlayerNames));
 
-  
-  static String trimMatchData(final String matchDataJson) {
+    final String roster = MatchDigest.roster(matchDataJson);
+    final String builds = buildOrders(matchDataJson, timelineJson, trackedPlayerNames);
+    final String lolalytics = fetchLolalyticsBuilds(matchDataJson, trackedPlayerNames);
+
+    final StringBuilder sb = new StringBuilder();
+    appendLengthBudget(sb, trackedPlayerNames);
+    sb.append("\nPLAYERS (game context - comps, who was fed):\n").append(roster);
+    sb.append("\nACTUAL BUILDS of tracked players (purchase times mm:ss; undone "
+        + "purchases already removed):\n").append(builds);
+    if (lolalytics != null && !lolalytics.isBlank()) {
+      sb.append("\nLOLALYTICS OPTIMAL BUILDS (current patch, for the tracked players' "
+          + "champion+role):\n").append(lolalytics);
+    }
+    final String prompt = sb.toString();
+    logger.info("[LEAGUE] build prompt built ({} chars), sending to Opus (timeout {}s)",
+        prompt.length(), CLI_WAIT_SECONDS);
+
+    final String result = ClaudeCliRunner.runWaiting(
+        prompt, "opus", null, null, CLI_WAIT_SECONDS, BUILD_SYSTEM_PROMPT);
+
+    if (result == null || result.isBlank()) {
+      logger.warn("[LEAGUE] Opus returned empty build analysis");
+      return null;
+    }
+    logger.info("[LEAGUE] Build analysis COMPLETE - Opus returned {} chars:\n{}",
+        result.length(), result);
+    return result;
+  }
+
+  private static void appendLengthBudget(final StringBuilder sb, final List<String> tracked) {
+    final int count = Math.max(1, tracked.size());
+    sb.append("Analyze this League match. Tracked: ").append(String.join(", ", tracked));
+    sb.append("\nThere are ").append(count).append(" tracked player(s) in this match. ");
+    sb.append("HARD LIMIT: your entire reply must be 2000 characters or fewer (single Discord ");
+    sb.append("message). Fit all ").append(count);
+    sb.append(" section(s) inside 2000 chars total - with ").append(count);
+    sb.append(" tracked player(s) you must be that much more concise per section. ");
+    sb.append("Do not exceed 2000 characters.\n");
+  }
+
+  // ── build/skill extraction ────────────────────────────────────────────────
+
+  /** Skill slot -> key. Slot 1=Q 2=W 3=E 4=R. */
+  private static final String[] SKILL_KEYS = {"?", "Q", "W", "E", "R"};
+
+  /**
+   * Extracts each tracked player's item purchase order (with timestamps, undo-corrected),
+   * skill level order, and final items as a compact text block.
+   */
+  static String buildOrders(final String matchDataJson, final String timelineJson,
+      final List<String> trackedPlayerNames) {
     try {
-      final JsonObject root = JsonParser.parseString(matchDataJson).getAsJsonObject();
-      final JsonObject info = root.getAsJsonObject("info");
-      final JsonObject trimmed = new JsonObject();
+      final Map<Integer, JsonObject> byId = MatchDigest.participantsById(matchDataJson);
+      final Set<String> trackedGameNames = trackedGameNames(trackedPlayerNames);
+      final StringBuilder sb = new StringBuilder();
 
-      final JsonObject trimmedInfo = new JsonObject();
-      if (info.has("gameMode")) trimmedInfo.addProperty("gameMode", info.get("gameMode").getAsString());
-      if (info.has("gameDuration")) trimmedInfo.addProperty("gameDuration", info.get("gameDuration").getAsInt());
-      if (info.has("gameVersion")) trimmedInfo.addProperty("gameVersion", info.get("gameVersion").getAsString());
-      if (info.has("queueId")) trimmedInfo.addProperty("queueId", info.get("queueId").getAsInt());
+      for (final Map.Entry<Integer, JsonObject> entry : byId.entrySet()) {
+        final JsonObject p = entry.getValue();
+        final String name = p.has("riotIdGameName") ? p.get("riotIdGameName").getAsString() : "";
+        if (!trackedGameNames.contains(name)) {
+          continue;
+        }
+        final int pid = entry.getKey();
+        final String champ = p.has("championName") ? p.get("championName").getAsString() : "?";
+        final String pos = p.has("teamPosition") ? p.get("teamPosition").getAsString() : "?";
+        sb.append("BUILD - ").append(champ).append(" \"").append(name).append("\" (")
+            .append(pos).append(", ")
+            .append(MatchDigest.teamName(p.has("teamId") ? p.get("teamId").getAsInt() : 0))
+            .append(")\n");
 
-      final JsonArray participants = info.getAsJsonArray("participants");
-      final JsonArray trimmedParticipants = new JsonArray();
-      for (int i = 0; i < participants.size(); i++) {
-        final JsonObject p = participants.get(i).getAsJsonObject();
-        final JsonObject tp = new JsonObject();
-        for (final String field : KEEP_FIELDS) {
-          if (!p.has(field)) {
-            continue;
+        final List<String[]> purchases = new ArrayList<>();        final List<String> skills = new ArrayList<>();
+        final JsonArray frames = MatchDigest.timelineFrames(timelineJson);
+        if (frames != null) {
+          for (final JsonElement frameEl : frames) {
+            final JsonArray events = frameEl.getAsJsonObject().getAsJsonArray("events");
+            if (events == null) {
+              continue;
+            }
+            for (final JsonElement el : events) {
+              final JsonObject e = el.getAsJsonObject();
+              if (!e.has("participantId") || e.get("participantId").getAsInt() != pid) {
+                continue;
+              }
+              switch (e.has("type") ? e.get("type").getAsString() : "") {
+                case "ITEM_PURCHASED": {
+                  final String itemId = e.get("itemId").getAsString();
+                  purchases.add(new String[] {itemId,
+                      MatchDigest.mmss(e.get("timestamp").getAsLong()) + " "
+                          + DataDragon.itemName(itemId)});
+                  break;
+                }
+                case "ITEM_UNDO": {
+                  // Undoing a purchase: drop the most recent purchase of beforeId.
+                  final String undone = e.has("beforeId") ? e.get("beforeId").getAsString() : "";
+                  for (int i = purchases.size() - 1; i >= 0; i--) {
+                    if (purchases.get(i)[0].equals(undone)) {
+                      purchases.remove(i);
+                      break;
+                    }
+                  }
+                  break;
+                }
+                case "SKILL_LEVEL_UP": {
+                  final int slot = e.has("skillSlot") ? e.get("skillSlot").getAsInt() : 0;
+                  skills.add(slot >= 1 && slot <= 4 ? SKILL_KEYS[slot] : "?");
+                  break;
+                }
+                default:
+                  break;
+              }
+            }
           }
-          final var val = p.get(field);
-          if (val.isJsonPrimitive() && val.getAsJsonPrimitive().isNumber()
-              && val.getAsInt() == 0) {
-            continue;
-          }
-          tp.add(field, val);
         }
-        if (p.has("teamId")) {
-          tp.addProperty("team", p.get("teamId").getAsInt() == 100 ? "blue" : "red");
+        if (!purchases.isEmpty()) {
+          final List<String> lines = new ArrayList<>();
+          purchases.forEach(pu -> lines.add(pu[1]));
+          sb.append("items: ").append(String.join(", ", lines)).append('\n');
         }
-        final JsonArray items = new JsonArray();
+        if (!skills.isEmpty()) {
+          sb.append("skill order: ").append(String.join(" ", skills)).append('\n');
+        }
+        final List<String> finals = new ArrayList<>();
         for (int slot = 0; slot <= 6; slot++) {
           final String key = "item" + slot;
           if (p.has(key) && p.get(key).getAsInt() > 0) {
-            items.add(DataDragon.itemName(p.get(key).getAsString()));
+            finals.add(DataDragon.itemName(p.get(key).getAsString()));
           }
         }
-        if (!items.isEmpty()) {
-          tp.add("items", items);
+        if (!finals.isEmpty()) {
+          sb.append("final items: ").append(String.join(", ", finals)).append('\n');
         }
-        trimmedParticipants.add(tp);
+        sb.append('\n');
       }
-      trimmedInfo.add("participants", trimmedParticipants);
-
-      if (info.has("teams")) {
-        final JsonArray teams = new JsonArray();
-        for (final var tEl : info.getAsJsonArray("teams")) {
-          final JsonObject team = tEl.getAsJsonObject().deepCopy();
-          if (team.has("teamId")) {
-            team.addProperty("team", team.get("teamId").getAsInt() == 100 ? "blue" : "red");
-            team.remove("teamId");
-          }
-          teams.add(team);
-        }
-        trimmedInfo.add("teams", teams);
-      }
-
-      trimmed.add("info", trimmedInfo);
-      return new Gson().toJson(trimmed);
+      return sb.toString();
     } catch (final RuntimeException e) {
-      logger.warn("Failed to trim match data, using original", e);
-      return matchDataJson;
+      logger.warn("[LEAGUE] failed to extract build orders", e);
+      return "";
     }
   }
 
-  private static String buildPrompt(final String matchData, final String events,
-      final List<String> trackedNames, final String builds) {
-    final StringBuilder sb = new StringBuilder();
-    final int trackedCount = Math.max(1, trackedNames.size());
-    sb.append("Analyze this League match. Tracked: ");
-    sb.append(String.join(", ", trackedNames));
-    sb.append("\nThere are ").append(trackedCount).append(" tracked player(s) in this match. ");
-    sb.append("HARD LIMIT: your entire reply must be 2000 characters or fewer (single Discord ");
-    sb.append("message). Fit the Summary plus all ").append(trackedCount);
-    sb.append(" coaching section(s) inside 2000 chars total - with ").append(trackedCount);
-    sb.append("[text kept private]");
-    sb.append("\nMATCH:\n");
-    sb.append(matchData);
-    sb.append("\nEVENTS (includes ITEM_PURCHASED + SKILL_LEVEL_UP per participantId):\n");
-    sb.append(events);
-    if (builds != null && !builds.isBlank()) {
-      sb.append("\nLOLALYTICS OPTIMAL BUILDS (current patch, for the tracked players' "
-          + "champion+role - use these for the build analysis):\n");
-      sb.append(builds);
+  /** Strips "Name (Champion)" display names down to the bare game names. */
+  private static Set<String> trackedGameNames(final List<String> trackedPlayerNames) {
+    final Set<String> names = new HashSet<>();
+    for (final String n : trackedPlayerNames) {
+      final int paren = n.indexOf(" (");
+      names.add((paren > 0 ? n.substring(0, paren) : n).trim());
     }
-    return sb.toString();
+    return names;
   }
 
   /**
@@ -224,12 +305,7 @@ public final class LeagueAnalyzer {
   private static String fetchLolalyticsBuilds(final String matchDataJson,
       final List<String> trackedPlayerNames) {
     try {
-      final Set<String> trackedGameNames = new java.util.HashSet<>();
-      for (final String n : trackedPlayerNames) {
-        final int paren = n.indexOf(" (");
-        trackedGameNames.add((paren > 0 ? n.substring(0, paren) : n).trim());
-      }
-
+      final Set<String> trackedGameNames = trackedGameNames(trackedPlayerNames);
       final JsonObject info = JsonParser.parseString(matchDataJson)
           .getAsJsonObject().getAsJsonObject("info");
       final JsonArray participants = info.getAsJsonArray("participants");
@@ -261,49 +337,6 @@ public final class LeagueAnalyzer {
     } catch (final RuntimeException e) {
       logger.warn("[LEAGUE] failed to fetch lolalytics builds", e);
       return "";
-    }
-  }
-
-  
-  static String extractTimelineEvents(final String timelineJson) {
-    if (timelineJson == null || timelineJson.isBlank()) {
-      return "[]";
-    }
-    try {
-      final JsonObject root = JsonParser.parseString(timelineJson).getAsJsonObject();
-      final JsonArray frames = root.getAsJsonObject("info").getAsJsonArray("frames");
-      final JsonArray filtered = new JsonArray();
-      for (int i = 0; i < frames.size(); i++) {
-        final JsonArray events = frames.get(i).getAsJsonObject().getAsJsonArray("events");
-        if (events == null) {
-          continue;
-        }
-        for (int j = 0; j < events.size(); j++) {
-          final JsonObject event = events.get(j).getAsJsonObject();
-          final String type = event.has("type") ? event.get("type").getAsString() : "";
-          if (IMPORTANT_EVENTS.contains(type)) {
-            event.remove("position");
-            event.remove("bounty");
-            event.remove("shutdownBounty");
-            event.remove("killStreakLength");
-            event.remove("realTimestamp");
-            event.remove("victimDamageDealt");
-            event.remove("victimDamageReceived");
-            event.remove("victimTeamfightDamageDealt");
-            event.remove("victimTeamfightDamageReceived");
-            filtered.add(event);
-          } else if (BUILD_EVENTS.contains(type)) {
-            if (event.has("itemId")) {
-              event.addProperty("itemName", DataDragon.itemName(event.get("itemId").getAsString()));
-            }
-            filtered.add(event);
-          }
-        }
-      }
-      return new Gson().toJson(filtered);
-    } catch (final RuntimeException e) {
-      logger.warn("Failed to extract timeline events", e);
-      return "[]";
     }
   }
 }

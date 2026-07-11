@@ -175,6 +175,40 @@ public final class LeagueDataStore {
     }
   }
 
+  /**
+   * Loads a previously saved match by ID from any tracked summoner's directory.
+   * Returns the combined JSON object ({@code matchData} + optional {@code timeline}),
+   * or empty if no saved file contains this match.
+   */
+  public static Optional<JsonObject> loadMatchData(final String matchId) {
+    try {
+      if (!Files.exists(BASE_DIR)) {
+        return Optional.empty();
+      }
+      try (Stream<Path> summonerDirs = Files.list(BASE_DIR)) {
+        for (final Path dir : summonerDirs.toList()) {
+          final Path matchDir = dir.resolve("matches");
+          if (!Files.isDirectory(matchDir)) {
+            continue;
+          }
+          try (Stream<Path> files = Files.list(matchDir)) {
+            final Optional<Path> hit = files
+                .filter(f -> f.getFileName().toString().contains(matchId))
+                .findFirst();
+            if (hit.isPresent()) {
+              return Optional.of(JsonParser.parseString(
+                  Files.readString(hit.get(), StandardCharsets.UTF_8)).getAsJsonObject());
+            }
+          }
+        }
+      }
+      return Optional.empty();
+    } catch (final IOException | RuntimeException e) {
+      logger.warn("[LEAGUE-DS] Failed to load match {}", matchId, e);
+      return Optional.empty();
+    }
+  }
+
   // ── bulk fetch ─────────────────────────────────────────────────────────
 
   /**

@@ -89,25 +89,24 @@ public final class LeagueOnDemand {
       final Optional<String> timeline = RiotApiClient.getMatchTimeline(matchIds.get(0));
       RiotApiClient.pause();
 
-      final String trimmedMatch = LeagueAnalyzer.trimMatchData(matchData.get());
-      final String events = LeagueAnalyzer.extractTimelineEvents(timeline.orElse(null));
+      // 5. Digest and format
+      final String digest = MatchDigest.build(matchData.get(), timeline.orElse(null));
 
       logger.info("[LEAGUE-OD] Fetched match {} for {} (ranked={})",
           matchIds.get(0), summoner.riotId(), rankedOnly);
 
-      return buildContext(trimmedMatch, events, summoner.riotId());
+      return buildContext(digest, summoner.riotId());
     } catch (final RuntimeException e) {
       logger.error("[LEAGUE-OD] Failed to fetch match data", e);
       return null;
     }
   }
 
-  private static String buildContext(final String matchData, final String events,
-      final String riotId) {
+  private static String buildContext(final String digest, final String riotId) {
     return "Analyze this League match. Tracked: " + riotId + "\n"
         + "Two sections: Summary (3-5 sentences, who won, who inted, who carried) "
         + "then Coaching (stats + concrete tips). No length limit, be as thorough as the data warrants.\n"
-        + "MATCH:\n" + matchData + "\n"
-        + "EVENTS:\n" + events;
+        + "MATCH DIGEST (programmatically extracted from the Riot API, times are mm:ss):\n"
+        + digest;
   }
 }
