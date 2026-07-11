@@ -303,10 +303,13 @@ public final class LeagueMatchTracker {
         return false;
       }
 
+      final String body = ImpactScore.decorate(
+          analysis, matchData.get(), timeline.orElse(null), trackedNames);
+
       logger.debug("League tracker: building title for match {}", matchId);
       final String title = buildTitle(matchId, matchJson, trackedRiotIds);
       logger.debug("League tracker: posting analysis for match {} to channel", matchId);
-      postToChannel(title != null ? title + "\n\n" + analysis : analysis,
+      postToChannel(title != null ? title + "\n\n" + body : body,
           trackedRiotIds.size(), matchId, trackedRiotIds);
       logger.info("League tracker: posted analysis for match {}", matchId);
       return true;
