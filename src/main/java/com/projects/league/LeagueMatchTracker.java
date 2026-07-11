@@ -71,7 +71,8 @@ public final class LeagueMatchTracker {
   public static final String BUILD_EMOJI = "⚔️";
   private static final int MAX_PENDING_BUILDS = 50;
   /** Analysis messageId -> match that can still get a ⚔️ build analysis. Persisted. */
-  private static final Map<String, PendingBuild> pendingBuilds = new LinkedHashMap<>();
+  private static final Map<String, PendingBuild> pendingBuilds =
+      new java.util.LinkedHashMap<>();
   /** Message IDs whose build analysis is currently running (double-click guard). */
   private static final Set<String> buildInFlight = ConcurrentHashMap.newKeySet();
 
@@ -502,7 +503,8 @@ public final class LeagueMatchTracker {
   /** Delay between successive Discord sends to avoid hitting rate limits. */
   private static final long POST_DELAY_MS = 1200;
 
-  private static void postToChannel(final String analysis, final int trackedCount) {
+  private static void postToChannel(final String analysis, final int trackedCount,
+      final String matchId, final Set<String> trackedRiotIds) {
     if (jda == null) {
       return;
     }
@@ -511,15 +513,18 @@ public final class LeagueMatchTracker {
       logger.warn("League tracker: channel {} not found", LeagueConfig.getChannelId());
       return;
     }
+    // The build/skills deep dive runs on demand: the last message gets a ⚔️ reaction
+    // and a footer hint, and the messageId -> matchId mapping is remembered.
+    final String text = matchId != null
+        ? analysis + "\n-# react ⚔️ for the build + skills breakdown" : analysis;
     // No programmatic trimming: the 2000-char limit is enforced in the Claude prompt instead.
     // Split into Discord's 2000-char messages, pacing sends to dodge rate limits.
-    final List<String> chunks = splitForDiscord(analysis, 2000);
+    final List<String> chunks = splitForDiscord(text, 2000);
     logger.info(
         "League tracker: posting analysis ({} chars, {} tracked player(s)) as {} Discord message(s)",
         analysis.length(), trackedCount, chunks.size());
-    boolean first = true;
-    for (final String chunk : chunks) {
-      if (!first) {
+    for (int i = 0; i < chunks.size(); i++) {
+      if (i > 0) {
         try {
           Thread.sleep(POST_DELAY_MS);
         } catch (final InterruptedException ie) {
@@ -527,11 +532,133 @@ public final class LeagueMatchTracker {
           return;
         }
       }
-      first = false;
-      channel.sendMessage(chunk).queue(
-          null,
+      final boolean last = i == chunks.size() - 1;
+      channel.sendMessage(chunks.get(i)).queue(
+          sent -> {
+            if (last && matchId != null) {
+              sent.addReaction(Emoji.fromUnicode(BUILD_EMOJI)).queue(null,
+                  err -> logger.warn("League tracker: could not add ⚔️: {}", err.getMessage()));
+              registerPendingBuild(sent.getId(), matchId, trackedRiotIds);
+            }
+          },
           err -> logger.warn("League tracker: failed to post analysis: {}", err.getMessage()));
     }
+  }
+
+  // ── on-demand build analysis (⚔️ reaction) ─────────────────────────────
+
+  private static synchronized void registerPendingBuild(final String messageId,
+      final String matchId, final Set<String> trackedRiotIds) {
+    pendingBuilds.put(messageId, new PendingBuild(matchId, new HashSet<>(trackedRiotIds)));
+    while (pendingBuilds.size() > MAX_PENDING_BUILDS) {
+      final var it = pendingBuilds.keySet().iterator();
+      it.next();
+      it.remove();
+    }
+    saveState();
+    logger.info("League tracker: ⚔️ armed on message {} for match {}", messageId, matchId);
+  }
+
+  /**
+   * Handles a ⚔️ reaction on one of the tracker's analysis messages: reloads the match
+   * (from disk, else re-fetches from the Riot API) and posts the build + skills analysis.
+   * The mapping is consumed on success, so the deep dive runs once per match.
+   *
+   * @return true if the message was a pending analysis message (reaction handled)
+   */
+  public static boolean handleBuildReaction(final String messageId,
+      final MessageChannel channel, final String userName) {
+    final PendingBuild pending;
+    synchronized (LeagueMatchTracker.class) {
+      pending = pendingBuilds.get(messageId);
+    }
+    if (pending == null) {
+      return false;
+    }
+    if (!buildInFlight.add(messageId)) {
+      logger.debug("League tracker: build analysis already running for message {}", messageId);
+      return true;
+    }
+    logger.info("League tracker: {} triggered ⚔️ build analysis for match {} (message {})",
+        userName, pending.matchId(), messageId);
+
+    Thread.startVirtualThread(() -> {
+      final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
+      Thread.startVirtualThread(() -> {
+        while (!typingStop.get()) {
+          channel.sendTyping().queue();
+          try {
+            Thread.sleep(8000);
+          } catch (final InterruptedException e) {
+            break;
+          }
+        }
+      });
+      try {
+        String matchData = null;
+        String timeline = null;
+        final Optional<JsonObject> saved = LeagueDataStore.loadMatchData(pending.matchId());
+        if (saved.isPresent()) {
+          matchData = saved.get().get("matchData").toString();
+          timeline = saved.get().has("timeline") ? saved.get().get("timeline").toString() : null;
+          logger.debug("League tracker: loaded match {} from disk for build analysis",
+              pending.matchId());
+        } else {
+          logger.info("League tracker: match {} not on disk, re-fetching for build analysis",
+              pending.matchId());
+          matchData = RiotApiClient.getMatchData(pending.matchId()).orElse(null);
+          RiotApiClient.pause();
+          timeline = RiotApiClient.getMatchTimeline(pending.matchId()).orElse(null);
+        }
+        if (matchData == null) {
+          channel.sendMessage("couldn't pull that match back up, riot api is being a flair")
+              .queue();
+          return;
+        }
+
+        final JsonObject matchJson = JsonParser.parseString(matchData).getAsJsonObject();
+        final List<String> names = resolveInGameNames(matchJson, pending.riotIds());
+        if (names.isEmpty()) {
+          names.addAll(pending.riotIds());
+        }
+
+        final String analysis = LeagueAnalyzer.analyzeBuild(matchData, timeline, names);
+        if (analysis == null || analysis.isBlank() || analysis.contains("patrick-star")) {
+          // Keep the mapping so the reaction can be retried.
+          channel.sendMessage("build analysis stuff itself, hit the ⚔️ again to retry").queue();
+          return;
+        }
+        synchronized (LeagueMatchTracker.class) {
+          pendingBuilds.remove(messageId);
+          saveState();
+        }
+        final List<String> chunks = splitForDiscord(analysis, 2000);
+        for (int i = 0; i < chunks.size(); i++) {
+          if (i > 0) {
+            try {
+              Thread.sleep(POST_DELAY_MS);
+            } catch (final InterruptedException ie) {
+              Thread.currentThread().interrupt();
+              return;
+            }
+          }
+          final var action = channel.sendMessage(chunks.get(i));
+          if (i == 0) {
+            action.setMessageReference(messageId).mentionRepliedUser(false);
+          }
+          action.queue(null, err ->
+              logger.warn("League tracker: failed to post build analysis: {}",
+                  err.getMessage()));
+        }
+        logger.info("League tracker: posted build analysis for match {}", pending.matchId());
+      } catch (final RuntimeException e) {
+        logger.error("League tracker: build analysis failed for match {}", pending.matchId(), e);
+      } finally {
+        typingStop.set(true);
+        buildInFlight.remove(messageId);
+      }
+    });
+    return true;
   }
 
   /**
@@ -586,15 +713,28 @@ public final class LeagueMatchTracker {
           snaps.entrySet().forEach(e ->
               rankSnapshots.put(e.getKey(), e.getValue().getAsInt()));
         }
-        logger.info("League tracker: loaded state - {} seen IDs, {} cached PUUIDs",
-            seenMatchIds.size(), puuidCache.size());
+        if (state.has("pendingBuilds")) {
+          final JsonObject pb = state.getAsJsonObject("pendingBuilds");
+          pb.entrySet().forEach(e -> {
+            final JsonObject o = e.getValue().getAsJsonObject();
+            final Set<String> riotIds = new HashSet<>();
+            if (o.has("riotIds")) {
+              o.getAsJsonArray("riotIds").forEach(id -> riotIds.add(id.getAsString()));
+            }
+            pendingBuilds.put(e.getKey(),
+                new PendingBuild(o.get("matchId").getAsString(), riotIds));
+          });
+        }
+        logger.info("League tracker: loaded state - {} seen IDs, {} cached PUUIDs, "
+                + "{} pending build reaction(s)",
+            seenMatchIds.size(), puuidCache.size(), pendingBuilds.size());
       }
     } catch (final IOException | RuntimeException e) {
       logger.warn("League tracker: could not load state", e);
     }
   }
 
-  private static void saveState() {
+  private static synchronized void saveState() {
     try {
       Files.createDirectories(STATE_FILE.getParent());
       final JsonObject state = new JsonObject();
@@ -608,6 +748,16 @@ public final class LeagueMatchTracker {
       final JsonObject snaps = new JsonObject();
       rankSnapshots.forEach(snaps::addProperty);
       state.add("rankSnapshots", snaps);
+      final JsonObject pb = new JsonObject();
+      pendingBuilds.forEach((msgId, pending) -> {
+        final JsonObject o = new JsonObject();
+        o.addProperty("matchId", pending.matchId());
+        final JsonArray riotIds = new JsonArray();
+        pending.riotIds().forEach(riotIds::add);
+        o.add("riotIds", riotIds);
+        pb.add(msgId, o);
+      });
+      state.add("pendingBuilds", pb);
       Files.writeString(STATE_FILE, GSON.toJson(state), StandardCharsets.UTF_8);
     } catch (final IOException e) {
       logger.error("League tracker: failed to save state", e);

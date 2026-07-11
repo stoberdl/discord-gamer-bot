@@ -385,11 +385,12 @@ public final class MatchDigest {
     if (dist(x, y, 9866, 4414) < 1300) {
       return "dragon pit";
     }
-    if (Math.abs(x + y - MAP) / 1.414 < 650) {
-      return y > x ? "top river" : "bot river";
-    }
+    // Mid before river: the two bands cross at map center, which is mid lane.
     if (Math.abs(x - y) / 1.414 < 1050) {
       return "mid lane";
+    }
+    if (Math.abs(x + y - MAP) / 1.414 < 650) {
+      return y > x ? "top river" : "bot river";
     }
     final int edge = Math.min(Math.min(x, y), Math.min(MAP - x, MAP - y));
     if (edge < 1500) {

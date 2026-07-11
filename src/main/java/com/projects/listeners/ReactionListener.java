@@ -7,6 +7,7 @@ import com.projects.ai.ConversationLogger;
 import com.projects.ai.DiscordCommandExecutor;
 import com.projects.ai.QueueEmoji;
 import com.projects.botconfig.AiConfig;
+import com.projects.league.LeagueMatchTracker;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.events.message.react.MessageReactionAddEvent;
 import net.dv8tion.jda.api.events.message.react.MessageReactionRemoveEvent;
@@ -35,13 +36,21 @@ public final class ReactionListener extends ListenerAdapter {
     final String emoji = event.getEmoji().getName();
     final boolean isDelete = DELETE_EMOJI.equals(emoji);
     final boolean isReroll = REROLL_EMOJI.equals(emoji);
-    if (!isDelete && !isReroll) {
+    // League build analysis; unicode name may arrive with or without the variation
+    // selector (⚔️ vs ⚔), so match on the base codepoint.
+    final boolean isBuild = emoji.startsWith("⚔");
+    if (!isDelete && !isReroll && !isBuild) {
       return;
     }
 
     event.retrieveMessage().queue(message -> {
       if (message.getAuthor().getIdLong() != event.getJDA().getSelfUser().getIdLong()) {
         return;      }
+      if (isBuild) {
+        final String userName = event.getUser() != null ? event.getUser().getName() : "?";
+        LeagueMatchTracker.handleBuildReaction(message.getId(), event.getChannel(), userName);
+        return;
+      }
       if (isDelete) {
         logger.info("[REACT] {} deleted R message {} in #{}",
             event.getUser().getName(), message.getId(), event.getChannel().getName());
