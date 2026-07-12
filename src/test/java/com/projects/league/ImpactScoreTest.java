@@ -61,6 +61,14 @@ class ImpactScoreTest {
   }
 
   @Test
+  @DisplayName("scoreAll rates the whole lobby")
+  void scoreAllRatesEveryone() {
+    final List<ImpactScore.PlayerScore> scores = ImpactScore.scoreAll(matchJson(), null);
+    assertEquals(10, scores.size());
+    assertTrue(scores.stream().allMatch(s -> s.score() >= 0 && s.score() <= 100));
+  }
+
+  @Test
   @DisplayName("non-CLASSIC modes and untracked players produce no scores")
   void skipsNonClassicAndUntracked() {
     final String arena = matchJson().replace("CLASSIC", "CHERRY");
@@ -84,6 +92,37 @@ class ImpactScoreTest {
       assertTrue(out.contains("**Player6 - Zed** - AI Score: <:ai_12:222>"), out);
       // prose mentioning a name must NOT be decorated
       assertTrue(out.contains("blah blah Player7 inted\n"), out);
+    } finally {
+      ImpactScore.setEmojiTagsForTest(null);
+    }
+  }
+
+  @Test
+  @DisplayName("summary champion mentions get score emojis, even for untracked players")
+  void decorateSummaryChampions() {
+    ImpactScore.setEmojiTagsForTest(java.util.Map.of(
+        "93", "<a:ai_93:111>", "12", "<:ai_12:222>", "55", "<:ai_55:333>"));
+    try {
+      final String analysis = "**Summary**\n"
+          + "- Rek'Sai took over early while Lee Sin got outpathed\n"
+          + "- Viego cleaned up the fight Vi started\n\n"
+          + "**Player7 - RekSai**\nRek'Sai pathing was clean";
+      final String out = ImpactScore.decorate(analysis,
+          List.of(new ImpactScore.PlayerScore("Player7", "RekSai", 93)),
+          List.of(new ImpactScore.PlayerScore("Player7", "RekSai", 93),
+              new ImpactScore.PlayerScore("Enemy", "LeeSin", 12),
+              new ImpactScore.PlayerScore("Mid", "Viego", 55),
+              new ImpactScore.PlayerScore("Top", "Vi", 12)));
+      // punctuation-stripped API names match the prose spelling
+      assertTrue(out.contains("Rek'Sai<a:ai_93:111> took over"), out);
+      assertTrue(out.contains("Lee Sin<:ai_12:222> got outpathed"), out);
+      // Vi must not match inside Viego
+      assertTrue(out.contains("Viego<:ai_55:333> cleaned up the fight Vi<:ai_12:222> started"),
+          out);
+      // mentions outside the summary section stay untouched
+      assertTrue(out.contains("\nRek'Sai pathing was clean"), out);
+      // header still decorated
+      assertTrue(out.contains("**Player7 - RekSai** - AI Score: <a:ai_93:111>"), out);
     } finally {
       ImpactScore.setEmojiTagsForTest(null);
     }
