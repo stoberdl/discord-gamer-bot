@@ -243,7 +243,7 @@ public final class ImpactScore {
     final String[] lines = tagSummaryChampions(analysis, allScores).split("\n", -1);
     final List<PlayerScore> unplaced = new ArrayList<>(headerScores);
     for (int i = 0; i < lines.length; i++) {
-      if (!lines[i].startsWith("**")) {
+      if (!stripHeadingPrefix(lines[i]).startsWith("**")) {
         continue;      }
       final String lower = lines[i].toLowerCase(java.util.Locale.US);
       for (final var it = unplaced.iterator(); it.hasNext(); ) {
@@ -274,9 +274,10 @@ public final class ImpactScore {
     int start = -1;
     int end = lines.length;
     for (int i = 0; i < lines.length; i++) {
-      final String t = lines[i].trim();
+      final String t = stripHeadingPrefix(lines[i]);
       if (start < 0) {
-        if (t.regionMatches(true, 0, "**summary", 0, 9)) {
+        if (t.regionMatches(true, 0, "**summary", 0, 9)
+            || t.regionMatches(true, 0, "summary", 0, 7) && t.length() < 12) {
           start = i + 1;
         }
       } else if (t.startsWith("**")) {
@@ -300,8 +301,11 @@ public final class ImpactScore {
     for (final Map.Entry<String, String> e : tagByChampion.entrySet()) {
       final java.util.regex.Pattern p = championPattern(e.getKey());
       for (int i = start; i < end; i++) {
-        lines[i] = p.matcher(lines[i]).replaceAll(
-            m -> java.util.regex.Matcher.quoteReplacement(m.group() + e.getValue()));
+        final java.util.regex.Matcher m = p.matcher(lines[i]);
+        if (m.find()) {          lines[i] = lines[i].substring(0, m.end()) + e.getValue()
+              + lines[i].substring(m.end());
+          break;
+        }
       }
     }
     return String.join("\n", lines);
@@ -382,6 +386,11 @@ public final class ImpactScore {
 
   private static double sigmoid(final double raw) {
     return 100 / (1 + Math.exp(-SLOPE * (raw - 0.5)));
+  }
+
+  /** Trims the line and drops a leading markdown heading prefix ("#", "##", ...). */
+  private static String stripHeadingPrefix(final String line) {
+    return line.trim().replaceFirst("^#{1,3}\\s*", "");
   }
 
   /** Percentile (0..1) of a signal value among all 10 players; ties count half. */

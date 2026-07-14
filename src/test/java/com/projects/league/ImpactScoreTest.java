@@ -105,7 +105,7 @@ class ImpactScoreTest {
     try {
       final String analysis = "**Summary**\n"
           + "- Rek'Sai took over early while Lee Sin got outpathed\n"
-          + "- Viego cleaned up the fight Vi started\n\n"
+          + "- Viego cleaned up the fight Vi started, then Rek'Sai sealed it\n\n"
           + "**Player7 - RekSai**\nRek'Sai pathing was clean";
       final String out = ImpactScore.decorate(analysis,
           List.of(new ImpactScore.PlayerScore("Player7", "RekSai", 93)),
@@ -119,10 +119,29 @@ class ImpactScoreTest {
       // Vi must not match inside Viego
       assertTrue(out.contains("Viego<:ai_55:333> cleaned up the fight Vi<:ai_12:222> started"),
           out);
+      // only the FIRST mention of a champion gets tagged
+      assertTrue(out.contains("then Rek'Sai sealed it"), out);
       // mentions outside the summary section stay untouched
       assertTrue(out.contains("\nRek'Sai pathing was clean"), out);
       // header still decorated
       assertTrue(out.contains("**Player7 - RekSai** - AI Score: <a:ai_93:111>"), out);
+    } finally {
+      ImpactScore.setEmojiTagsForTest(null);
+    }
+  }
+
+  @Test
+  @DisplayName("decorate tolerates stray markdown heading prefixes on headers")
+  void decorateToleratesHashHeaders() {
+    ImpactScore.setEmojiTagsForTest(java.util.Map.of("93", "<a:ai_93:111>"));
+    try {
+      final String analysis = "## Summary\nWarwick ran the map\n\n"
+          + "## **Player7 - Warwick**\ngreat pathing";
+      final String out = ImpactScore.decorate(analysis,
+          List.of(new ImpactScore.PlayerScore("Player7", "Warwick", 93)),
+          List.of(new ImpactScore.PlayerScore("Player7", "Warwick", 93)));
+      assertTrue(out.contains("## **Player7 - Warwick** - AI Score: <a:ai_93:111>"), out);
+      assertTrue(out.contains("Warwick<a:ai_93:111> ran the map"), out);
     } finally {
       ImpactScore.setEmojiTagsForTest(null);
     }

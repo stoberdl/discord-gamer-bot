@@ -1542,10 +1542,22 @@ public final class DiscordCommandExecutor {
 
   // ========== EXISTING UTILITY METHODS ==========
 
+  /**
+   * Locates render-card.js. Defaults to the script in the repo working directory
+   * (systemd sets WorkingDirectory to the repo root); CARD_SCRIPT_PATH overrides.
+   */
+  private static String resolveCardScript() {
+    final String override = System.getenv("CARD_SCRIPT_PATH");
+    if (override != null && !override.isBlank()) {
+      return override;
+    }
+    return new File(System.getProperty("user.dir"), "scripts/render-card.js").getAbsolutePath();
+  }
+
   private static String executeSendCard(final JsonObject cmd) {
     try {
       final String json = gson.toJson(cmd);
-      final ProcessBuilder pb = new ProcessBuilder("node", "/app/scripts/render-card.js", json);
+      final ProcessBuilder pb = new ProcessBuilder("node", resolveCardScript(), json);
       pb.redirectErrorStream(false);
       final Process process = pb.start();
 

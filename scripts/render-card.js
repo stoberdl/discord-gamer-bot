@@ -24,7 +24,8 @@ function stripMarkdown(str) {
   return String(str).replace(/\*\*/g, '').replace(/\*/g, '').replace(/__/g, '').replace(/_/g, '');
 }
 
-function fetchUrl(url, redirects = 0) {  return new Promise((resolve, reject) => {
+function fetchUrl(url, redirects = 0) {
+  return new Promise((resolve, reject) => {
     if (redirects > 5) return reject(new Error('Too many redirects'));
     const mod = url.startsWith('https') ? https : http;
     const req = mod.get(url, { timeout: 8000, headers: { 'User-Agent': 'Mozilla/5.0' } }, res => {
@@ -146,7 +147,8 @@ async function buildHtml() {
 <html>
 <head>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+  /* Inter (fonts-inter) and Noto Color Emoji are installed system-wide, so no
+     webfont fetch is needed at render time. */
 
   * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -378,16 +380,26 @@ async function buildHtml() {
 (async () => {
   const html = await buildHtml();
 
+  // Prefer the Chromium puppeteer downloaded for us (version-matched, installed by
+  // `npm install` in this dir). Only fall back to a system browser if it is missing.
   const fs = require('fs');
-  const systemPaths = [
-    '/usr/bin/chromium-browser',
-    '/usr/bin/chromium',
-    '/usr/bin/google-chrome-stable',
-    '/usr/bin/google-chrome',
-  ];
   let execPath = undefined;
-  for (const p of systemPaths) {
-    if (fs.existsSync(p)) { execPath = p; break; }
+  try {
+    execPath = puppeteer.executablePath();
+    if (!fs.existsSync(execPath)) execPath = undefined;
+  } catch (e) {
+    execPath = undefined;
+  }
+  if (!execPath) {
+    const systemPaths = [
+      '/usr/bin/chromium',
+      '/usr/bin/google-chrome-stable',
+      '/usr/bin/google-chrome',
+      '/usr/bin/chromium-browser',
+    ];
+    for (const p of systemPaths) {
+      if (fs.existsSync(p)) { execPath = p; break; }
+    }
   }
 
   const launchOpts = {

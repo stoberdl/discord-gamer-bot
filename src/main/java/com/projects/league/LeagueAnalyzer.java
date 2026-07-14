@@ -28,7 +28,9 @@ public final class LeagueAnalyzer {
       + "trust it as ground truth and mine it hard.\n\n"
       + "Output a Summary section, then one Coaching section per tracked player.\n\n"
       + "**Summary**\n"
-      + "4-6 sentences. Cover: winner, game length, early/mid/late flow, "
+      + "4-6 SHORT sentences, about 120 words TOTAL - this is a firm budget, not a "
+      + "suggestion. No 40-word run-on sentences. Mention each champion once, not "
+      + "repeatedly. Cover: winner, game length, early/mid/late flow, "
       + "who inted hardest (deaths/KDA), who dominated (damage/carry). "
       + "[text kept private]"
       + "paper and why (synergies, win conditions, scaling, engage tools, peel), and "
@@ -40,32 +42,40 @@ public final class LeagueAnalyzer {
       + "One section per tracked player, header EXACTLY their name then champion, e.g. "
       + "[text kept private]"
       + "[text kept private]"
+      + "Section format, exactly this shape:\n"
       + "[text kept private]"
-      + "coach reviewing a VOD:\n"
+      + "then the 4-6 numbers that mattered most this game separated by ' · ', e.g. "
+      + "'-# -615g @10 vs Hecarim · 6.5 vs 8.9 cs/min · 50% KP · 29 vision · 5/6/1'. "
+      + "The raw numbers live here, not in the prose.\n"
       + "[text kept private]"
-      + "and did the midgame follow from it\n"
+      + "label for what actually mattered this game (**pathing:** **deaths:** **lane:** "
+      + "**teamfights:** **one good thing:** - pick labels per game, junglers usually "
+      + "need **pathing:**), TWO punchy sentences each MAX - pick the 2-3 biggest "
+      + "stories of their game, don't cover everything. "
       + "[text kept private]"
-      + "getting collapsed on, deaths right before dragons/baron, overextensions deep "
-      + "in enemy jungle without their team\n"
+      + "next game, one sentence.\n"
       + "[text kept private]"
-      + "[text kept private]"
-      + "timers, camps per minute\n"
-      + "- kill participation, damage share, vision score vs their role's job\n"
-      + "[text kept private]"
+      + "bold lines specified above (**Summary** and **[Player Name] - [Champion]**).\n"
+      + "Mine the digest like a coach reviewing a VOD: 10/14min gold/xp/cs diffs and "
+      + "whether the midgame followed from lane; WHERE and WHEN they died (zones in the "
+      + "kill log, solo deaths vs getting collapsed on, deaths right before "
+      + "dragons/baron, overextensions deep in enemy jungle); for junglers the pathing "
+      + "track (full clears vs ganking, toward winning or losing lanes, objective setup "
+      + "on dragon/grub/herald timers); kill participation, damage share, vision score "
+      + "vs their role's job. Name moments from the log "
       + "(e.g. 'that 16:07 death in red botside jungle').\n"
       + "Do NOT analyze item builds or skill orders here - that's a separate analysis "
       + "[text kept private]"
-      + "Repeat the Coaching section for each tracked player.\n\n"
+      + "Repeat the section for each tracked player.\n\n"
       + "Voice: Member9. lowercase, blunt, crude, funny. "
       + "Roast bad plays hard. Praise grudgingly. 'really' as intensifier. "
       + "League X/Twitter humor when it fits. "
       + "NEVER use em dashes - use regular dashes or restructure. "
       + "Discord markdown for headers. "
-      + "HARD LENGTH LIMIT: your ENTIRE response must be 2000 characters or fewer - it is "
+      + "Length: aim for roughly 100 words per coaching section body - a soft target, "
       + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "each section must be. Never exceed 2000 characters.";
+      + "Long responses get split across Discord messages automatically, so completeness "
+      + "[text kept private]";
 
   private static final String BUILD_SYSTEM_PROMPT =
       "You are Member9 doing an on-demand BUILD + SKILLS review of a League match your "
@@ -118,7 +128,7 @@ public final class LeagueAnalyzer {
     logger.info("[LEAGUE] digest built ({} chars)", digest.length());
 
     final StringBuilder sb = new StringBuilder();
-    appendLengthBudget(sb, trackedPlayerNames);
+    appendSoftLengthBudget(sb, trackedPlayerNames);
     sb.append("\nMATCH DIGEST (programmatically extracted from the Riot API, "
         + "times are mm:ss):\n");
     sb.append(digest);
@@ -177,6 +187,17 @@ public final class LeagueAnalyzer {
     logger.info("[LEAGUE] Build analysis COMPLETE - Opus returned {} chars:\n{}",
         result.length(), result);
     return result;
+  }
+
+  
+  private static void appendSoftLengthBudget(final StringBuilder sb,
+      final List<String> tracked) {
+    final int count = Math.max(1, tracked.size());
+    sb.append("Analyze this League match. Tracked: ").append(String.join(", ", tracked));
+    sb.append("\nThere are ").append(count).append(" tracked player(s) in this match, ");
+    sb.append("so output ").append(count).append(" coaching section(s). ");
+    sb.append("Soft length: about 100 words per coaching section body - tight and ");
+    sb.append("[text kept private]");
   }
 
   private static void appendLengthBudget(final StringBuilder sb, final List<String> tracked) {
