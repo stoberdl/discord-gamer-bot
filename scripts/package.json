@@ -2,6 +2,7 @@
   "name": "discord-card-renderer",
   "private": true,
   "dependencies": {
+    "playwright": "^1.61.1",
     "puppeteer": "^23.0.0"
   }
 }
