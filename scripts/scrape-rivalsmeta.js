@@ -30,6 +30,11 @@
  *               without ban data:    wPick=0.20, wBan=0
  *   tierLetter= >=48.5 S, >=45 A, >=42 B, >=38 C, else D
  *
+ * DEFAULT BEHAVIOR (for callers/tools invoking this script, e.g. the bot):
+ * if the caller doesn't specify a rank or gamemode, use
+ *   --gamemode competitive --rank "Diamond+"
+ * (NOT "All Ranks"). This mirrors the script's own built-in defaults below.
+ *
  * Usage:
  *   node scrape-rivalsmeta.js [--rank "Gold"] [--season 9] [--gamemode competitive] [--hero "Mantis"]
  *   node scrape-rivalsmeta.js --help
@@ -93,7 +98,7 @@ function tierLetter(score) {
 }
 
 function parseArgs(argv) {
-  const out = { rank: 'All Ranks', season: null, gamemode: 'competitive', hero: null, pretty: false };
+  const out = { rank: 'Diamond+', season: null, gamemode: 'competitive', hero: null, pretty: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => argv[++i];
@@ -112,7 +117,25 @@ function parseArgs(argv) {
 }
 
 function printHelp() {
-  console.log(`[text kept private]`);
+  console.log(`Scrape hero stats from rivalsmeta.com/characters (via API interception).
+
+Usage:
+  node scrape-rivalsmeta.js [options]
+
+Options:
+  --rank, -r <name>       Rank tier. One of:
+                          All Ranks, Bronze, Silver, Gold, Platinum, Diamond,
+                          Diamond+, Grandmaster, Grandmaster+, Celestial,
+                          Celestial+, Eternity, Eternity+, One Above All.
+                          (default: Diamond+; ignored when --gamemode quickplay)
+  --season, -s <label>    Season, e.g. "9", "4.5", "Season 9" (default: latest)
+  --gamemode, -m <mode>   competitive | quickplay  (default: competitive)
+  --hero, -h <name>       Only output this hero (case-insensitive match)
+  --pretty, -p            Pretty-print the JSON output
+  --help                  Show this help
+
+Output: JSON array of { hero, role, win_rate, pick_rate, ban_rate, tier, matches }
+        (or a single object when --hero is given).`);
 }
 
 function normalizeGamemode(g) {
@@ -137,10 +160,13 @@ function resolveRankCode(rankLabel, gamemode) {
 // options: [{ value, label }]  label like "Season 9" / "Season 4.5"
 function resolveSeason(seasonArg, options) {
   if (!options.length) throw new Error('No season options found on page');
-  if (!seasonArg) return options[options.length - 1];  const raw = String(seasonArg).trim();
-  const wantNum = raw.replace(/^season\s*/i, '').trim();  const want = ('season ' + wantNum).toLowerCase();
+  if (!seasonArg) return options[options.length - 1]; // latest (last in list)
+  const raw = String(seasonArg).trim();
+  const wantNum = raw.replace(/^season\s*/i, '').trim(); // "9" / "4.5"
+  const want = ('season ' + wantNum).toLowerCase();
   let m = options.find(o => o.label.toLowerCase() === want);
-  if (!m) m = options.find(o => o.value === raw);  if (!m) {
+  if (!m) m = options.find(o => o.value === raw); // allow raw internal id
+  if (!m) {
     const labels = options.map(o => o.label).join(', ');
     throw new Error(`Unknown season "${seasonArg}". Available: ${labels}`);
   }
@@ -154,7 +180,8 @@ function resolveSeason(seasonArg, options) {
 // - single code              -> just that bucket
 function includeBucket(bucketRank, rankCode) {
   if (rankCode === '0') return bucketRank === '0';
-  if (bucketRank === '0') return false;  if (rankCode === '99') return true;
+  if (bucketRank === '0') return false; // rank 0 never mixes into competitive views
+  if (rankCode === '99') return true;
   const codes = PLUS_MAP[rankCode] || [rankCode];
   return codes.includes(bucketRank);
 }
@@ -217,7 +244,8 @@ function banDenominator(banBuckets, rankCode) {
 function aggregateBans(banBuckets, rankCode) {
   const acc = new Map();
   for (const bucket of banBuckets || []) {
-    if (!includeBucket(bucket.rank, rankCode)) continue;    for (const b of bucket.bans || []) {
+    if (!includeBucket(bucket.rank, rankCode)) continue; // rank 0 (Quick Play) has no bans
+    for (const b of bucket.bans || []) {
       if (!b.hero_id) continue;
       acc.set(b.hero_id, (acc.get(b.hero_id) || 0) + (b.bans || 0));
     }
@@ -279,7 +307,7 @@ async function main() {
           // eslint-disable-next-line no-eval
           const arr = (0, eval)(call);
           if (Array.isArray(arr) && arr.length) { roster = arr; break; }
-        } catch (e) {  }
+        } catch (e) { /* keep scanning */ }
       }
       return { seasons, roster };
     });
