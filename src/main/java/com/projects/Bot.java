@@ -7,6 +7,7 @@ import com.projects.ai.ClaudeUsageMonitor;
 import com.projects.ai.DailyMessageScheduler;
 import com.projects.ai.NightlyCompactionScheduler;
 import com.projects.ai.RebuildSummaryReporter;
+import com.projects.ai.RecurringReminderScheduler;
 import com.projects.ai.ReminderScheduler;
 import com.projects.ai.StartupMessageQueue;
 import com.projects.ai.WorldCupScheduler;
@@ -89,6 +90,7 @@ public final class Bot {
       RebuildSummaryReporter.report(jda);
       NightlyCompactionScheduler.start(jda);
       ReminderScheduler.start(jda);
+      RecurringReminderScheduler.start(jda);
       WorldCupScheduler.start(jda);
       StartupMessageQueue.processOnStartup(jda);
       ApexSessionManager.start(jda);
