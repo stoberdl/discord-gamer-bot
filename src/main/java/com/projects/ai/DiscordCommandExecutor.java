@@ -122,7 +122,7 @@ public final class DiscordCommandExecutor {
           case "react" -> resultText = executeReact(jda, channelId, cmd);
           case "remove_reactions" -> resultText = executeRemoveReactions(jda, channelId, cmd);
           case "create_thread" -> resultText = executeCreateThread(jda, channelId, cmd, requestingUser);
-          case "dm_user" -> resultText = executeDmUser(jda, cmd);
+          case "dm_user" -> resultText = executeDmUser(jda, cmd, channelId, triggerMessageId);
 
           // === CHANNEL & CATEGORY MANAGEMENT ===
           case "create_category" -> resultText = executeCreateCategory(guild, cmd, requestingUser);
@@ -506,7 +506,8 @@ public final class DiscordCommandExecutor {
     return null;
   }
 
-  private static String executeDmUser(final JDA jda, final JsonObject cmd) {
+  private static String executeDmUser(final JDA jda, final JsonObject cmd,
+      final String channelId, final String triggerMessageId) {
     final String userId = cmd.get("user_id").getAsString();
     final String message = cmd.get("message").getAsString();
     try {
@@ -514,6 +515,10 @@ public final class DiscordCommandExecutor {
           .openPrivateChannel().complete()
           .sendMessage(message).complete();
       logger.info("Sent DM to user {}", userId);
+      // Remember where this DM came from so the user's reply can be forwarded back here.
+      if (channelId != null && triggerMessageId != null) {
+        DmReplyStore.record(userId, channelId, triggerMessageId);
+      }
     } catch (final Exception e) {
       logger.error("Failed to DM user", e);
       return "[Failed to DM user: " + e.getMessage() + "]";
