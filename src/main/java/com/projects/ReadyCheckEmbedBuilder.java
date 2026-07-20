@@ -41,12 +41,11 @@ public class ReadyCheckEmbedBuilder {
         ? headerLine + "\n\n" : "")
         + mentionLine + description + "\n\n" + buildMemberList(readyCheck, jda);
 
-    final com.projects.readycheck.GrindTheme.Theme theme =
-        com.projects.readycheck.GrindTheme.forChannel(
-            jda.getGuildById(readyCheck.getGuildId()), readyCheck.getChannelId());
+    final String themedTitle = com.projects.readycheck.GrindTheme.titleFor(
+        jda.getGuildById(readyCheck.getGuildId()), readyCheck.getChannelId());
 
     EmbedBuilder embedBuilder = new EmbedBuilder()
-        .setTitle(theme != null ? theme.title() : readyCheck.getStyle().title)
+        .setTitle(themedTitle != null ? themedTitle : readyCheck.getStyle().title)
         .setDescription(fullDescription)
         .setColor(color)
         .setTimestamp(Instant.now());

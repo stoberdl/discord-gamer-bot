@@ -13,24 +13,28 @@ import org.slf4j.LoggerFactory;
 public final class GrindTheme {
   private static final Logger logger = LoggerFactory.getLogger(GrindTheme.class);
 
-  
-  public record Theme(String title, Map<String, String> emojiNamesByUserId) {}
+  /**
+   * A themed channel: a title, a fallback unicode emoji, an optional custom icon emoji name, and
+   * per-user emoji names.
+   */
+  public record Theme(
+      String title,
+      String fallbackEmoji,
+      String iconEmojiName,
+      Map<String, String> emojiNamesByUserId) {}
 
-  private static final String ISLAND2 = "100000000000000001";
-  private static final String MEMBER3 = "100000000000000023";
-  private static final String Player7 = "100000000000000018";
-
+  private static final String SIXTEAR = "100000000000000023";  private static final String MEMBER3 = "100000000000000018";  private static final String OWNER = "100000000000000001";
   /** Channel name (lowercase) -> theme. */
   private static final Map<String, Theme> THEMES = Map.of(
-      "marvel-rivals", new Theme("🦸 Rivals Grind", Map.of(
-          ISLAND2, "blackpanther",
-          MEMBER3, "emmafrost",
-          Player7, "magik")),
-      "apex", new Theme("🏹 Apex Grind", Map.of()),
-      "destiny", new Theme("👻 Destiny Grind", Map.of()),
-      "league", new Theme("⚔️ League Grind", Map.of()),
-      "overwatch", new Theme("🧡 Overwatch Grind", Map.of()),
-      "wow-mplus", new Theme("🗝️ M+ Grind", Map.of()));
+      "marvel-rivals", new Theme("Rivals Grind", "🦸", null, Map.of(
+          SIXTEAR, "grind_blackpanther",
+          MEMBER3, "grind_emmafrost",
+          OWNER, "grind_magik")),
+      "apex", new Theme("Apex Grind", "🏹", "grind_apex", Map.of()),
+      "destiny", new Theme("Destiny Grind", "👻", "grind_destiny", Map.of()),
+      "league", new Theme("League Grind", "⚔️", "grind_league", Map.of()),
+      "overwatch", new Theme("Overwatch Grind", "🧡", "grind_overwatch", Map.of()),
+      "wow-mplus", new Theme("M+ Grind", "🗝️", "grind_wow", Map.of()));
 
   /** guildId -> (lowercase emoji name -> formatted mention). Populated lazily. */
   private static final Map<String, Map<String, String>> EMOJI_CACHE = new ConcurrentHashMap<>();
@@ -47,6 +51,23 @@ public final class GrindTheme {
       return null;
     }
     return THEMES.get(channel.getName().toLowerCase());
+  }
+
+  /**
+   * Returns the embed title for this channel: the theme's custom icon emoji (if uploaded) or its
+   * unicode fallback, followed by the title text. Returns null when the channel is not themed, so
+   * callers can fall back to the default ready-check style title.
+   */
+  public static String titleFor(final Guild guild, final String channelId) {
+    final Theme theme = forChannel(guild, channelId);
+    if (theme == null) {
+      return null;
+    }
+    final String icon = theme.iconEmojiName() == null
+        ? null
+        : emojiCache(guild).get(theme.iconEmojiName().toLowerCase());
+    final String prefix = icon != null ? icon : theme.fallbackEmoji();
+    return prefix + " " + theme.title();
   }
 
   /**
