@@ -52,6 +52,7 @@ public class CommandListener extends ListenerAdapter {
       case "usage" -> handleUsage(event);
       case "rg" -> handleRandomGame(event);
       case "addword" -> handleAddWord(event);
+      case "listemoji" -> handleListEmoji(event);
       default -> {}
     }
   }
@@ -453,6 +454,17 @@ public class CommandListener extends ListenerAdapter {
   }
 
   // ── /addword command ─────────────────────────────────────────────
+
+  private void handleListEmoji(final SlashCommandInteractionEvent event) {
+    final Guild guild = event.getGuild();
+    if (guild == null) {
+      event.reply("server only").setEphemeral(true).queue();
+      return;
+    }
+    event.replyEmbeds(EmojiListPaginator.buildEmbed(guild, 0))
+        .setComponents(EmojiListPaginator.buildButtons(0, EmojiListPaginator.pageCount(guild)))
+        .queue();
+  }
 
   private void handleAddWord(final SlashCommandInteractionEvent event) {
     final String word = event.getOption("word").getAsString().trim();

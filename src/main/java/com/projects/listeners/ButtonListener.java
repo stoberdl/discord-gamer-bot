@@ -68,6 +68,8 @@ public final class ButtonListener extends ListenerAdapter {
         handleSaveReadyButton(event, extractReadyCheckId(buttonId, SAVE_READY_PREFIX));
       } else if (buttonId.startsWith(RANDOM_GAME_PREFIX)) {
         handleRandomGameButton(event);
+      } else if (buttonId.startsWith(EmojiListPaginator.PAGE_PREFIX)) {
+        handleEmojiPageButton(event, buttonId);
       } else if (buttonId.startsWith(CODING_PREFIX)) {
         handleCodingButton(event, buttonId);
       } else if (buttonId.startsWith(com.projects.overwatch.OverwatchTracker.PICK_PREFIX)) {
@@ -85,6 +87,26 @@ public final class ButtonListener extends ListenerAdapter {
             .queue(null, err -> {});
       }
     }
+  }
+
+  private void handleEmojiPageButton(final ButtonInteractionEvent event, final String buttonId) {
+    if (event.getGuild() == null) {
+      event.deferEdit().queue();
+      return;
+    }
+    final int page;
+    try {
+      page = Integer.parseInt(buttonId.substring(EmojiListPaginator.PAGE_PREFIX.length()));
+    } catch (final NumberFormatException e) {
+      event.deferEdit().queue();
+      return;
+    }
+    final int pages = EmojiListPaginator.pageCount(event.getGuild());
+    final int safePage = Math.max(0, Math.min(page, pages - 1));
+    event
+        .editMessageEmbeds(EmojiListPaginator.buildEmbed(event.getGuild(), safePage))
+        .setComponents(EmojiListPaginator.buildButtons(safePage, pages))
+        .queue();
   }
 
   private void handleCluckTile(final ButtonInteractionEvent event, final String buttonId) {
