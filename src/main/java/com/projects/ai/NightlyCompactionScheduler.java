@@ -221,6 +221,7 @@ public final class NightlyCompactionScheduler {
 
     try {
       debugLog("Calling ClaudeCliRunner.runWaiting for " + date + "...");
+      ClaudeCallLog.markProgrammatic("nightly-compaction-scheduler");
       final String result = ClaudeCliRunner.runWaiting(prompt, "sonnet", TOOLS, null, 300, COMPACTION_SYSTEM_PROMPT);
       if (result == null) {
         debugLog("Compaction FAILED for " + date + ": result was null (semaphore timeout?)");

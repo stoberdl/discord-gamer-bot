@@ -93,6 +93,8 @@ public final class ReactionListener extends ListenerAdapter {
         }
       });
       try {
+        com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
+            "reroll-reaction", event.getChannel().getId(), userId);
         final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
             REROLL_NUDGE, "opus-high", AiConfig.getChatToolsFlag(userId), null, userId,
             sessionId, null, event.getChannel().getId(),

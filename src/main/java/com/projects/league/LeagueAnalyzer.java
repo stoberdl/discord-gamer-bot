@@ -136,6 +136,7 @@ public final class LeagueAnalyzer {
     logger.info("[LEAGUE] prompt built ({} chars), sending to Opus (timeout {}s)",
         prompt.length(), CLI_WAIT_SECONDS);
 
+    com.projects.ai.ClaudeCallLog.markProgrammatic("league-match-analysis");
     final String result = ClaudeCliRunner.runWaiting(
         prompt, "opus", null, null, CLI_WAIT_SECONDS, SYSTEM_PROMPT);
 
@@ -177,6 +178,7 @@ public final class LeagueAnalyzer {
     logger.info("[LEAGUE] build prompt built ({} chars), sending to Opus (timeout {}s)",
         prompt.length(), CLI_WAIT_SECONDS);
 
+    com.projects.ai.ClaudeCallLog.markProgrammatic("league-build-analysis");
     final String result = ClaudeCliRunner.runWaiting(
         prompt, "opus", null, null, CLI_WAIT_SECONDS, BUILD_SYSTEM_PROMPT);
 

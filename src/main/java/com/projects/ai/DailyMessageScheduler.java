@@ -313,6 +313,7 @@ public final class DailyMessageScheduler {
 
     try {
       debugLog("Calling ClaudeCliRunner.runWaiting with sonnet...");
+      ClaudeCallLog.markProgrammatic("daily-message-scheduler");
       final String response = ClaudeCliRunner.runWaiting(prompt, "sonnet", null, null, 300);
       debugLog("ClaudeCliRunner returned: " + (response == null ? "null" : "length=" + response.length() + " preview=" + response.substring(0, Math.min(100, response.length()))));
 

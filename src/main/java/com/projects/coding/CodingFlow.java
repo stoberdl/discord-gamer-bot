@@ -100,6 +100,8 @@ public final class CodingFlow {
         }
       });
       try {
+        com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
+            "coding-session", session.threadId, userId);
         final ClaudeCliRunner.CodingTurn turn =
             ClaudeCliRunner.runCodingTurn(input, session.sessionId, userId);
         if (turn == null) {

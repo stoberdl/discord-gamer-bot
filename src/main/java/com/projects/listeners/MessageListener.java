@@ -411,6 +411,8 @@ public final class MessageListener extends ListenerAdapter {
             + "[text kept private]"
             + "Channels:\n" + channelDesc;
 
+        com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
+            "rename-channels", null, renameUserId);
         final String response = ClaudeCliRunner.run(prompt, "sonnet", "none", null, renameUserId);
         logger.info("rename-channels AI response: {}", response);
 
@@ -542,6 +544,8 @@ public final class MessageListener extends ListenerAdapter {
         }
       });
       try {
+        com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.PROGRAMMATIC,
+            "lurker", event.getChannel().getId(), null);
         final String response = ClaudeCliRunner.runLurker(prompt, fullContext);
         if (response == null || response.isEmpty() || response.startsWith("Yuh already")) {
           logger.info("[text kept private]", event.getChannel().getName());
@@ -890,6 +894,8 @@ public final class MessageListener extends ListenerAdapter {
         }
 
         final String guildId = event.isFromGuild() ? event.getGuild().getId() : null;
+        com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
+            "mention", event.getChannel().getId(), userId);
         final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
             finalPrompt, finalModel, allowedTools, conversationContext, userId, resumeSessionId,
             finalFlairOverride ? ClaudeCliRunner.FLAIR_OVERRIDE_PROMPT : null,
@@ -1268,6 +1274,8 @@ public final class MessageListener extends ListenerAdapter {
         // Opus guild = default opus. Otherwise sonnet.
         final boolean opusGuild = AiConfig.isOpusGuild(channel.getGuild().getId());
         final String model = opusGuild ? "opus" : "sonnet";
+        com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
+            "queued-mention", channel.getId(), userId);
         final String response = ClaudeCliRunner.runWithTracking(
             mentionText, model, allowedTools, conversationContext, userId);
 

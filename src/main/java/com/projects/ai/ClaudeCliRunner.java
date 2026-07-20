@@ -158,6 +158,7 @@ public final class ClaudeCliRunner {
         logger.info("[CODING] Starting NEW claude session (model={})",
             effectiveModel("claude-opus-4-8"));
       }
+      ClaudeCallLog.emit("coding", effectiveModel("claude-opus-4-8"), resumeSessionId);
       final String raw = runProcessCapture(cmd, TIMEOUT_SECONDS);
       if (raw == null || raw.isEmpty()) {
         logger.warn("[CODING] empty CLI output — returning null (see stderr above)");
@@ -185,6 +186,7 @@ public final class ClaudeCliRunner {
     } finally {
       ClaudeUsageMonitor.notifyClaudeUsed();
       GLOBAL_CLI_LOCK.release();
+      ClaudeCallLog.clear();
     }
   }
 
@@ -271,6 +273,7 @@ public final class ClaudeCliRunner {
       return execute(message, model, allowedTools, conversationContext);
     } finally {
       lock.release();
+      ClaudeCallLog.clear();
     }
   }
 
@@ -302,6 +305,7 @@ public final class ClaudeCliRunner {
       return execute(message, model, allowedTools, conversationContext, systemPromptOverride);
     } finally {
       SYSTEM_LOCK.release();
+      ClaudeCallLog.clear();
     }
   }
 
@@ -320,6 +324,7 @@ public final class ClaudeCliRunner {
       return execute(message, model, allowedTools, conversationContext, systemPromptOverride);
     } finally {
       lock.release();
+      ClaudeCallLog.clear();
     }
   }
 
@@ -334,6 +339,7 @@ public final class ClaudeCliRunner {
       return execute(message, model, allowedTools, conversationContext);
     } finally {
       lock.release();
+      ClaudeCallLog.clear();
     }
   }
 
@@ -378,6 +384,7 @@ public final class ClaudeCliRunner {
       }
     } finally {
       lock.release();
+      ClaudeCallLog.clear();
     }
   }
 
@@ -393,6 +400,7 @@ public final class ClaudeCliRunner {
     } else {
       logger.info("Running claude CLI (NEW chat session): model={}, tools={}", model, allowedTools);
     }
+    ClaudeCallLog.emit("chat", model, resumeSessionId);
 
     // Hand this invocation a short-lived, scoped Discord tool bridge token so Claude can reach the
     // live server through the `discord` helper. Revoked in finally when the turn ends.
@@ -520,6 +528,7 @@ public final class ClaudeCliRunner {
     logger.info("Running claude CLI (NEW session): model={}, tools={}, context={}, customPrompt={}",
         model, allowedTools, conversationContext != null && !conversationContext.isEmpty(),
         systemPromptOverride != null);
+    ClaudeCallLog.emit("execute", model, null);
 
     try {
       final ProcessBuilder pb = new ProcessBuilder(command);
@@ -609,6 +618,9 @@ public final class ClaudeCliRunner {
 
   private static final String SYSTEM_PROMPT =
       "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
@@ -945,6 +957,8 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
       + "Actions are gated by the requesting user's Discord permissions. If they lack permission, the action fails.\n\n"
       + "GIT SAFETY RULES:\n"
       + "- You are on the dev/bot branch. NEVER switch to main or master.\n"
@@ -1041,6 +1055,7 @@ public final class ClaudeCliRunner {
       }
     } finally {
       LURKER_LOCK.release();
+      ClaudeCallLog.clear();
     }
   }
 
@@ -1056,6 +1071,7 @@ public final class ClaudeCliRunner {
     cmd.add(HAIKU_DECISION_PROMPT);
     cmd.add(context);
 
+    ClaudeCallLog.emit("lurker-haiku", "claude-haiku-4-5", null);
     try {
       final ProcessBuilder pb = new ProcessBuilder(cmd);
       pb.directory(new File(PROJECT_DIR));
@@ -1113,6 +1129,7 @@ public final class ClaudeCliRunner {
     cmd.add(message);
 
     logger.info("[LURKER] Running sonnet (haiku approved)");
+    ClaudeCallLog.emit("lurker-sonnet", "sonnet", null);
     try {
       final ProcessBuilder pb = new ProcessBuilder(cmd);
       pb.directory(new File(PROJECT_DIR));
