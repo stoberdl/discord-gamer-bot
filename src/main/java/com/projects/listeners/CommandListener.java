@@ -418,10 +418,6 @@ public class CommandListener extends ListenerAdapter {
       desc.append(" ").append(String.join(" ", parts));
     }
 
-    if (ReadyCheckManager.isSpecialMode()) {
-      return desc.toString().replace("ready check", "d̶̰̈ä̶̰̇ṟ̵̊k̸̰̈ ̶̰̈r̵̰̈ḭ̸̈ṫ̶̰ṵ̵̇ä̶̰l̵̰̇");
-    }
-
     return desc.toString();
   }
 

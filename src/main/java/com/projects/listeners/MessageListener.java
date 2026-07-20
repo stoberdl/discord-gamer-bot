@@ -65,68 +65,6 @@ public final class MessageListener extends ListenerAdapter {
           "ಠ_ಠ disapproval act1vated"
   );
 
-  private static final List<String> SPECIAL_RESPONSES = Arrays.asList(
-          "[text kept private]",
-          "I'm watching you sleep",
-          "[text kept private]",
-          "[text kept private]",
-          "[text kept private]",
-          "[text kept private]",
-          "[text kept private]",
-          "I collect teeth",
-          "I'm under your bed!",
-          "hardstuck bronze mental",
-          "uninstall life",
-          "1v1 me irl scrub",
-          "skill issue + ratio",
-          "you're the reason I dodge",
-          "diff gap too wide",
-          "ff15 this existence",
-          "report for griefing reality",
-          "idk",
-          "ARAM",
-          "cs?",
-          "⎛⎝ ≽ > ⩊ < ≼ ⎠⎞",
-          "(っ´ཀ`)っ Ɑ͞ ̶͞ ̶͞ ̶͞ لں͞",
-          "☆.𓋼𓍊 𓆏 𓍊𓋼𓍊.☆",
-          "εつ▄█▀█●",
-          "𓀐𓂸",
-          "AMUMU!",
-          "[text kept private]",
-          "[text kept private]",
-          "[text kept private]",
-          "(\uD83D\uDC41ˋ_ˊ\uD83D\uDC41)",
-          "ur lacking r1zz fr fr",
-          "no b1tches? 📱",
-          "skill issue + L + rat1o",
-          "imagine being th1s bad 💀",
-          "[text kept private]",
-          "hardstuck 1r0n with s1lv3r m3nt4l",
-          "diff gap t00 wide unwinnable",
-          "◉‿◉ watch1ng you",
-          "(╯°□°）╯︵ ┻━┻",
-          "( ͡° ͜ʖ ͡°) alway5 watching",
-          "━╤デ╦︻(▀̿̿Ĺ̯̿̿▀̿ ̿)",
-          "bussin fr n0 cap on god",
-          "thats su5 af ngl",
-          "caught y0u in 4k 📸",
-          "ratio + you fell off",
-          "built like a toothpick",
-          "[text kept private]",
-          "[text kept private]",
-          "[text kept private]",
-          "[text kept private]",
-          "[text kept private]",
-          "🤖✍️📃 😁->☠️",
-          "lulu sooooooo uuuuuggghhhhhhhheeeeeeeeeeee",
-          "[text kept private]",
-          "[text kept private]",
-          "[text kept private]",
-          "[text kept private]",
-          "https://discord.com/channels/1094411354112000065/1094773741977600063/1174861460275200066",
-          "https://discord.com/channels/1094411354112000065/1094773741977600063/1188632199168000067"
-  );
-
   private static final Pattern DISCORD_MSG_LINK_PATTERN = Pattern.compile(
       "https://discord\\.com/channels/(\\d+)/(\\d+)/(\\d+)");
 
@@ -628,18 +566,7 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    boolean isSpecialMode = ReadyCheckManager.isSpecialMode();
-    String response;
-
-    if (!isSpecialMode && random.nextInt(100) < 35) {
-      ReadyCheckManager.setSpecialMode(true);
-      final String specialResponse = SPECIAL_RESPONSES.get(random.nextInt(SPECIAL_RESPONSES.size()));
-      response = "[text kept private]" + specialResponse;
-    } else {
-      final List<String> responses = isSpecialMode ? SPECIAL_RESPONSES : NORMAL_RESPONSES;
-      response = responses.get(random.nextInt(responses.size()));
-    }
-
+    final String response = NORMAL_RESPONSES.get(random.nextInt(NORMAL_RESPONSES.size()));
     event.getChannel().sendMessage(response).queue();
   }
 

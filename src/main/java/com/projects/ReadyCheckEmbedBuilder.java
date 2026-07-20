@@ -3,7 +3,6 @@ package com.projects;
 import java.awt.Color;
 import java.time.Instant;
 import java.util.Objects;
-import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.dv8tion.jda.api.EmbedBuilder;
@@ -12,8 +11,6 @@ import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
 
 public class ReadyCheckEmbedBuilder {
-
-  private static final Random random = new Random();
 
   private ReadyCheckEmbedBuilder() {}
 
@@ -28,24 +25,13 @@ public class ReadyCheckEmbedBuilder {
     Color color;
 
     if (allNonPassedReady(readyCheck)) {
-      if (ReadyCheckManager.isSpecialMode()) {
-        status = "💀 t̴̰̅ḣ̵̰ḛ̶̈ ̶̰̈r̵̰̈ḭ̸̈ṫ̶̰ṵ̵̇ä̶̰l̵̰̇ ̶̰̈ḭ̸̈ṡ̵̱̊ ̶̰̈c̵̰̈ö̶̰m̵̱̊p̸̰̈l̶̰̈ḛ̵̈ṫ̶̰ḛ̵̈";
-        color = Color.decode("#800080");
-      } else {
-        status = "🎉 Everyone is ready!";
-        color = Color.GREEN;
-      }
+      status = "🎉 Everyone is ready!";
+      color = Color.GREEN;
     } else {
       int readyCount = getReadyCount(readyCheck);
       int totalCount = getNonPassedCount(readyCheck);
-
-      if (ReadyCheckManager.isSpecialMode()) {
-        status = String.format("⚰️ %d/%d R", readyCount, totalCount);
-        color = Color.decode("#301934");
-      } else {
-        status = String.format("⏳ %d/%d ready", readyCount, totalCount);
-        color = readyCheck.getStyle().color;
-      }
+      status = String.format("⏳ %d/%d ready", readyCount, totalCount);
+      color = readyCheck.getStyle().color;
     }
 
     final String mentions = createMentions(readyCheck, jda, readyCheck.getId());
@@ -122,9 +108,6 @@ public class ReadyCheckEmbedBuilder {
   }
 
   private static String buildPassedStatus(ReadyCheckManager.ReadyCheck readyCheck, String displayName) {
-    if (ReadyCheckManager.isSpecialMode()) {
-      return readyCheck.getStyle().passedEmoji + " ~~" + displayName + "~~ (escaped the void)";
-    }
     return readyCheck.getStyle().passedEmoji + " ~~" + displayName + "~~";
   }
 
@@ -134,9 +117,6 @@ public class ReadyCheckEmbedBuilder {
       return buildReadyWithTimerStatus(readyCheck, userId, displayName);
     }
 
-    if (ReadyCheckManager.isSpecialMode()) {
-      return readyCheck.getStyle().readyEmoji + " " + displayName + " (R)";
-    }
     return readyCheck.getStyle().readyEmoji + " " + displayName;
   }
 
@@ -147,17 +127,10 @@ public class ReadyCheckEmbedBuilder {
   private static String buildReadyWithTimerStatus(
       ReadyCheckManager.ReadyCheck readyCheck, String userId, String displayName) {
     Integer timerMinutes = readyCheck.getUserTimers().get(userId);
-    
-    if (ReadyCheckManager.isSpecialMode()) {
-      return readyCheck.getStyle().readyEmoji + " " + displayName + "[text kept private]" + timerMinutes + "min)";
-    }
     return readyCheck.getStyle().readyEmoji + " " + displayName + " (auto-unready in " + timerMinutes + "min)";
   }
 
   private static String buildMaybeStatus(ReadyCheckManager.ReadyCheck readyCheck, String displayName) {
-    if (ReadyCheckManager.isSpecialMode()) {
-      return getRandomDirtyMaybeStatus(displayName);
-    }
     return "🤷 " + displayName;
   }
 
@@ -168,18 +141,11 @@ public class ReadyCheckEmbedBuilder {
     long minutesLeft = calculateMinutesLeft(readyTimeMs);
 
     if (minutesLeft <= 0) {
-      if (ReadyCheckManager.isSpecialMode()) {
-        return readyCheck.getStyle().scheduledEmoji + " " + displayName + " (the time has come!)";
-      }
       return readyCheck.getStyle().scheduledEmoji + " " + displayName + " (ready now!)";
     }
 
     String timeDisplay = formatScheduledTime(readyTimeMs, minutesLeft);
-    String timePrefix = minutesLeft >= 60 ? "summoning " : (ReadyCheckManager.isSpecialMode() ? "cursed for " : "ready in ");
-    
-    if (ReadyCheckManager.isSpecialMode()) {
-      return readyCheck.getStyle().scheduledEmoji + " " + displayName + " (" + timePrefix + timeDisplay + ")";
-    }
+    String timePrefix = minutesLeft >= 60 ? "summoning " : "ready in ";
     return readyCheck.getStyle().scheduledEmoji + " " + displayName + " (" + timePrefix + timeDisplay + ")";
   }
 
@@ -195,14 +161,11 @@ public class ReadyCheckEmbedBuilder {
     } else if (minutesLeft >= 1) {
       return minutesLeft + "min";
     } else {
-      return ReadyCheckManager.isSpecialMode() ? "now!" : "ready now!";
+      return "ready now!";
     }
   }
 
   private static String buildNotReadyStatus(ReadyCheckManager.ReadyCheck readyCheck, String displayName) {
-    if (ReadyCheckManager.isSpecialMode()) {
-      return readyCheck.getStyle().notReadyEmoji + " " + displayName + "[text kept private]";
-    }
     return readyCheck.getStyle().notReadyEmoji + " " + displayName;
   }
 
@@ -252,23 +215,5 @@ public class ReadyCheckEmbedBuilder {
         })
         .filter(Objects::nonNull)
         .collect(Collectors.joining(" "));
-  }
-
-  private static String getRandomDirtyMaybeStatus(String displayName) {
-    final String[] dirtyStatusTexts = {
-      "🤷 " + displayName + " (b̶e̶i̶n̶g̶ ̶a̶ ̶t̶e̶a̶s̶e̶)",
-      "🍆 " + displayName + " (h̶a̶r̶d̶ ̶t̶o̶ ̶g̶e̶t̶ ̶u̶p̶)",
-      "💦 " + displayName + " (g̶e̶t̶t̶i̶n̶g̶ ̶w̶e̶t̶)",
-      "😈 " + displayName + " (f̶u̶c̶k̶i̶n̶g̶ ̶a̶r̶o̶u̶n̶d̶)",
-      "🫧 " + displayName + " (j̶u̶s̶t̶ ̶t̶h̶e̶ ̶t̶i̶p̶)",
-      "🍑 " + displayName + " (p̶l̶a̶y̶i̶n̶g̶ ̶h̶a̶r̶d̶ ̶t̶o̶ ̶g̶e̶t̶)",
-      "🥵 " + displayName + " (h̶o̶t̶ ̶a̶n̶d̶ ̶b̶o̶t̶h̶e̶r̶e̶d̶)",
-      "😈🍆 " + displayName + " (e̶d̶g̶i̶n̶g̶)",
-      "🍑💦 " + displayName + " (c̶o̶c̶k̶ ̶t̶e̶a̶s̶i̶n̶g̶)",
-      "🫧🍆 " + displayName + " (s̶l̶i̶p̶p̶e̶r̶y̶ ̶w̶h̶e̶n̶ ̶w̶e̶t̶)",
-      "🥵💦 " + displayName + " (t̶h̶r̶o̶b̶b̶i̶n̶g̶ ̶w̶i̶t̶h̶ ̶a̶n̶t̶i̶c̶i̶p̶a̶t̶i̶o̶n̶)",
-      "🍆🫧 " + displayName + " (l̶u̶b̶e̶d̶ ̶u̶p̶ ̶a̶n̶d̶ ̶r̶e̶a̶d̶y̶?̶)"
-    };
-    return dirtyStatusTexts[random.nextInt(dirtyStatusTexts.length)];
   }
 }

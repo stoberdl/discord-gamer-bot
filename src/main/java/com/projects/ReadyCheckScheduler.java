@@ -340,9 +340,7 @@ public final class ReadyCheckScheduler {
     final TextChannel channel = getChannelFromGuild(guild, readyCheck.getChannelId());
     if (channel == null) return;
 
-    final String reminderHeader = ReadyCheckManager.isSpecialMode()
-        ? "⛰️ " + member.getAsMention() + " ÿ̰́̅ö̶́͝r̶̈́̈ ̶̈́̇ẗ̵́̈i̸͆̈m̶̈́̈ë̵́̈ ̶̈́̈ḧ̵́̈ä̶́̇s̵̈́̊ ͈̰̈c̵̈́̈ö̶́̈m̵̈́̈ë̵́̈"
-        : "⏰ " + member.getAsMention() + " it's time to be ready!";
+    final String reminderHeader = "⏰ " + member.getAsMention() + " it's time to be ready!";
 
     final var embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(
         readyCheck, jda, readyCheck.getDescription(), reminderHeader);

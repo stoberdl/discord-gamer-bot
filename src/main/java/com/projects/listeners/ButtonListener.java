@@ -192,9 +192,7 @@ public final class ButtonListener extends ListenerAdapter {
       ReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
     }
 
-    final String response = ReadyCheckManager.isSpecialMode()
-        ? getRandomDirtyMaybeResponse()
-        : "[text kept private]";
+    final String response = "🤷 You're marked as maybe - this counts as ready for the check!";
 
     event.getHook().editOriginal(response)
         .queue(msg -> scheduleEphemeralDeletion(event.getHook(), 15),
@@ -212,9 +210,8 @@ public final class ButtonListener extends ListenerAdapter {
       ReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
     }
 
-    final String response = ReadyCheckManager.isSpecialMode()
-        ? "👻 Y̶̰̅o̶̺͝ṵ̵̈ ̶̰̇ḧ̵̰ä̶̰̇v̵̰̈ḛ̶̈ ̶̰̈ḛ̵̈s̶̰̈c̵̰̈ä̶̰̇p̵̰̈ḛ̶̈d̵̰̈ ̶̰̈ṫ̵̰ḧ̶̰̈ḛ̶̈ ̵̰̇v̶̰̈ö̵̰ḭ̶̈d̵̰̈..."
-        : "[text kept private]";
+    final String response =
+        "[text kept private]";
 
     event.getHook().editOriginal(response)
         .queue(msg -> scheduleEphemeralDeletion(event.getHook(), 15),
@@ -226,13 +223,8 @@ public final class ButtonListener extends ListenerAdapter {
     // doesn't silently clear the user's passed state.
     final String userId = event.getUser().getId();
 
-    final String placeholder = ReadyCheckManager.isSpecialMode()
-        ? "ḛ̸̈ṅ̵̰ṫ̶̰ḛ̵̈r̶̰̈ ̵̰̇ÿ̶̰ö̵̰ṵ̶̈r̵̰̈ ̶̰̇f̵̰̈ä̶̰̇ṫ̶̰ḛ̵̈..."
-        : "Examples: 5, 530, 5:30, 5:30pm, 17:30";
-
-    final String title = ReadyCheckManager.isSpecialMode()
-        ? "S̶̰̈ṵ̵̇m̶̰̈m̵̰̈ö̶̰ṉ̵̊ ̶̰̈Ṫ̵̰ḭ̸̈m̶̰̈ḛ̵̈"
-        : "Ready At Specific Time";
+    final String placeholder = "Examples: 5, 530, 5:30, 5:30pm, 17:30";
+    final String title = "Ready At Specific Time";
 
     final TextInput timeInput = createTimeInput("When will you be ready?", placeholder);
     final Modal modal = createModal(READY_AT_PREFIX + readyCheckId + "_" + userId, title, timeInput);
@@ -290,9 +282,8 @@ public final class ButtonListener extends ListenerAdapter {
     event.deferReply(true).queue();
     ReadyCheckManager.saveReadyCheck(readyCheckId);
 
-    final String response = ReadyCheckManager.isSpecialMode()
-        ? "💀 R̶̰̈ḭ̸̈ṫ̶̰ṵ̵̇ä̶̰l̵̰̇ ̶̰̈ḭ̸̈ṁ̵̰p̶̰̈r̵̰̈ḭ̸̈ṅ̵̰ṫ̶̰ḛ̶̈d̵̰̈ ̶̰̈ḭ̸̈ṅ̵̰ ̶̰̇ḛ̵̈ṫ̶̰ḛ̶̈r̵̰̈ṅ̵̰ḭ̶̈ṫ̶̰ÿ̵̰! (saved)"
-        : "[text kept private]";
+    final String response =
+        "💾 Ready check configuration saved! Use `/r` to quickly start this type of ready check again.(or type 'r' in chat for most recent)";
 
     event.getHook().editOriginal(response)
         .queue(msg -> scheduleEphemeralDeletion(event.getHook(), 20),
@@ -311,24 +302,4 @@ public final class ButtonListener extends ListenerAdapter {
     return Modal.create(modalId, title).addActionRow(input).build();
   }
 
-  private String getRandomDirtyMaybeResponse() {
-    final String[] dirtyResponses = {
-      "[text kept private]",
-      "[text kept private]",
-      "[text kept private]",
-      "[text kept private]",
-      "[text kept private]",
-      "[text kept private]",
-      "[text kept private]",
-      "[text kept private]",
-      "[text kept private]",
-      "[text kept private]",
-      "[text kept private]",
-      "[text kept private]",
-      "[text kept private]",
-      "[text kept private]",
-      "[text kept private]"
-    };
-    return dirtyResponses[random.nextInt(dirtyResponses.length)];
-  }
 }

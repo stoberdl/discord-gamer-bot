@@ -82,9 +82,8 @@ public final class SelectionMenuListener extends ListenerAdapter {
         ReadyCheckManager.createUserReadyCheck(
             guildId, channel.getId(), initiator.getId(), targetMembers);
 
-    final String description = ReadyCheckManager.isSpecialMode()
-        ? "**" + initiator.getEffectiveName() + "** s̶̰̈ṵ̵̇m̶̰̈m̵̰̈ö̶̰ṉ̵̊ḛ̸̈d̶̰̈ ̶̰̈ä̵̰ ̶̰̇d̵̰̈ä̶̰̇ṟ̵̊k̸̰̈ ̶̰̈r̵̰̈ḭ̸̈ṫ̶̰ṵ̵̇ä̶̰l̵̰̇ for specific souls"
-        : "**" + initiator.getEffectiveName() + "[text kept private]";
+    final String description =
+        "**" + initiator.getEffectiveName() + "** started a ready check for specific users";
 
     ReadyCheckManager.createReadyCheckResponse(
         event,
@@ -123,9 +122,8 @@ public final class SelectionMenuListener extends ListenerAdapter {
         ReadyCheckManager.createReadyCheck(
             guildId, channel.getId(), initiator.getId(), targetRole.getId(), targetMembers);
 
-    final String description = ReadyCheckManager.isSpecialMode()
-        ? "**" + initiator.getEffectiveName() + "** s̶̰̈ṵ̵̇m̶̰̈m̵̰̈ö̶̰ṉ̵̊ḛ̸̈d̶̰̈ ̶̰̈ä̵̰ ̶̰̇d̵̰̈ä̶̰̇ṟ̵̊k̸̰̈ ̶̰̈r̵̰̈ḭ̸̈ṫ̶̰ṵ̵̇ä̶̰l̵̰̇ for " + targetRole.getAsMention()
-        : "**" + initiator.getEffectiveName() + "** started a ready check for " + targetRole.getAsMention();
+    final String description =
+        "**" + initiator.getEffectiveName() + "** started a ready check for " + targetRole.getAsMention();
 
     ReadyCheckManager.createReadyCheckResponse(
         event,

@@ -6,10 +6,6 @@ import com.projects.readycheck.utils.ReadyCheckTimeParser;
 import com.projects.readycheck.utils.VoiceChannelMentionFilter;
 import java.awt.Color;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
-import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
@@ -33,10 +29,7 @@ public final class ReadyCheckManager {
     private static final Map<String, ReadyCheck> activeReadyChecks = new ConcurrentHashMap<>();
     private static final long EIGHT_HOURS_MS = TimeUnit.HOURS.toMillis(8);
     private static JDA globalJDA;
-    private static boolean specialMode = false;
     private static final Random random = new Random();
-
-    private static final LocalTime SPECIAL_MODE_START = LocalTime.of(19, 0);    private static final LocalTime SPECIAL_MODE_END = LocalTime.of(4, 0);    private static final ZoneId SYSTEM_TIMEZONE = ZoneId.systemDefault();
 
     private static final List<ReadyCheckStyle> NORMAL_STYLES = List.of(
             new ReadyCheckStyle("Ready Check", "✅", "❌", "⏰", "🚫", Color.ORANGE),
@@ -44,27 +37,9 @@ public final class ReadyCheckManager {
             new ReadyCheckStyle("Team Status", "👍", "👎", "🕐", "✋", Color.BLUE)
     );
 
-    private static final List<ReadyCheckStyle> SPECIAL_STYLES = List.of(
-            new ReadyCheckStyle("𝔡𝔞𝔯𝔨 𝔯𝔦𝔱𝔲𝔞𝔩", "💀", "☠️", "⚰️", "👻", Color.BLACK),
-            new ReadyCheckStyle("😈😈😈", "😈", "👹", "🔥", "💸", Color.RED),
-            new ReadyCheckStyle("🐺🌑", "🌑", "🕳️", "⚡", "🌀", Color.decode("#000033")),
-            new ReadyCheckStyle("UwU Check~", "👉👈", "😤", "🥺", "😔", Color.PINK),
-            new ReadyCheckStyle("CRINGE CHECK", "💯", "🤡", "😭", "🗿", Color.YELLOW),
-            new ReadyCheckStyle("Rizz Check", "💯", "😭", "⏳", "🤡", Color.decode("#FF6B9D")),
-            new ReadyCheckStyle("Are We On That Sigma Grindset?", "🗿", "💀", "⌚", "👎", Color.decode("#444444")),
-            new ReadyCheckStyle("Brain Cells Still Working?", "🧠", "💀", "🤯", "🤢", Color.decode("#00FF00")),
-            new ReadyCheckStyle("Cap or No Cap?", "📠", "🧢", "⏰", "🤥", Color.decode("#FF4500")),
-            new ReadyCheckStyle("Who's About to Slay?", "💅", "😤", "⏲️", "🙄", Color.decode("#FF69B4")),
-            new ReadyCheckStyle("Sus or Legit?", "📸", "👀", "🕐", "🚩", Color.decode("#FF0000")),
-            new ReadyCheckStyle("Who's Based AF?", "😎", "🤓", "⏱️", "🤮", Color.decode("#FFD700"))
-    );
-
     static {
         ReadyCheckScheduler.startPeriodicUpdater();
         scheduleRecovery();
-        ReadyCheckScheduler.getScheduler().schedule(() -> {
-            scheduleSpecialModeActivation();
-        }, 30, TimeUnit.SECONDS);
         // Karrigan birthday - April 25 10am (shoutout) + 12:17pm (trivia)
         ReadyCheckScheduler.getScheduler().schedule(() -> {
             final JDA jda = getJDA();
@@ -85,14 +60,6 @@ public final class ReadyCheckManager {
 
     public static JDA getJDA() {
         return globalJDA;
-    }
-
-    public static boolean isSpecialMode() {
-        return specialMode;
-    }
-
-    public static void setSpecialMode(final boolean enabled) {
-        specialMode = enabled;
     }
 
     public static void setManualAvatar(final java.io.File rawImage) throws Exception {
@@ -285,10 +252,9 @@ public final class ReadyCheckManager {
         final ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);
         if (readyCheck == null) return;
 
-        final String betterDescription = buildDescription(initiator, targetMembers, description);
-        readyCheck.setDescription(betterDescription);
+        readyCheck.setDescription(description);
 
-        final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, globalJDA, betterDescription);
+        final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, globalJDA, description);
         final List<Button> mainButtons = createMainButtons(readyCheckId);
         final List<Button> saveButton = createSaveButton(readyCheckId);
         final String mentions = ReadyCheckEmbedBuilder.createMentions(readyCheck, globalJDA, readyCheckId);
@@ -315,10 +281,9 @@ public final class ReadyCheckManager {
         final JDA jda = getJDAFromEvent(event);
         ensureJDAInitialized(jda);
 
-        final String betterDescription = buildDescription(initiator, targetMembers, description);
-        readyCheck.setDescription(betterDescription);
+        readyCheck.setDescription(description);
 
-        final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, jda, betterDescription);
+        final EmbedBuilder embed = ReadyCheckEmbedBuilder.buildReadyCheckEmbed(readyCheck, jda, description);
         final List<Button> mainButtons = createMainButtons(readyCheckId);
         final List<Button> saveButton = createSaveButton(readyCheckId);
 
@@ -437,59 +402,9 @@ public final class ReadyCheckManager {
     }
 
     // Private helper methods
-    private static void scheduleSpecialModeActivation() {
-        if (globalJDA == null) {
-            logger.warn("Cannot schedule special mode activation: JDA not initialized");
-            return;
-        }
-
-        LocalDateTime now = LocalDateTime.now(SYSTEM_TIMEZONE);
-
-        LocalTime currentTime = now.toLocalTime();
-        boolean inWindow = currentTime.isAfter(SPECIAL_MODE_START) || currentTime.isBefore(SPECIAL_MODE_END);
-        if (inWindow && !specialMode) {
-            logger.info("Bot started during special mode window, activating immediately");
-            setSpecialMode(true);
-        }
-
-        LocalDateTime nextActivation = calculateNextOccurrence(now, SPECIAL_MODE_START);
-        long activationDelayMinutes = ChronoUnit.MINUTES.between(now, nextActivation);
-
-        LocalDateTime nextDeactivation = calculateNextOccurrence(now, SPECIAL_MODE_END);
-        if (nextDeactivation.isBefore(nextActivation)) {
-            nextDeactivation = nextDeactivation.plusDays(1);
-        }
-        long deactivationDelayMinutes = ChronoUnit.MINUTES.between(now, nextDeactivation);
-
-        logger.info("Scheduling special mode: activation in {} minutes ({}), deactivation in {} minutes ({})",
-                activationDelayMinutes, nextActivation, deactivationDelayMinutes, nextDeactivation);
-
-        ReadyCheckScheduler.getScheduler().schedule(() -> {
-            logger.info("Activating special mode at 7pm");
-            setSpecialMode(true);
-            scheduleSpecialModeActivation();        }, activationDelayMinutes, TimeUnit.MINUTES);
-
-        ReadyCheckScheduler.getScheduler().schedule(() -> {
-            logger.info("Deactivating special mode at 4am");
-            setSpecialMode(false);
-            scheduleSpecialModeActivation();        }, deactivationDelayMinutes, TimeUnit.MINUTES);
-    }
-
-    private static LocalDateTime calculateNextOccurrence(LocalDateTime now, LocalTime targetTime) {
-        LocalDateTime target = LocalDateTime.of(now.toLocalDate(), targetTime);
-        if (target.isBefore(now) || target.isEqual(now)) {
-            target = target.plusDays(1);
-        }
-        return target;
-    }
-
     private static ReadyCheckStyle getRandomStyle() {
-        final List<ReadyCheckStyle> styles = specialMode ? SPECIAL_STYLES : NORMAL_STYLES;
-        if (specialMode) {
-            return styles.get(random.nextInt(styles.size()));
-        } else {
-            return styles.get(0);
-        }
+        // Always use the first style (with ❌) to keep consistent emojis
+        return NORMAL_STYLES.get(0);
     }
 
     private static void scheduleRecovery() {
@@ -578,14 +493,6 @@ public final class ReadyCheckManager {
         if (globalJDA == null && jda != null) {
             setJDA(jda);
         }
-    }
-
-    private static String buildDescription(final Member initiator, final List<Member> targetMembers, final String description) {
-        if (specialMode && description.contains("ready check")) {
-            final int totalUsers = targetMembers.size() + 1;
-            return "**" + initiator.getEffectiveName() + "** s̶̰̈ṵ̵̇m̶̰̈m̵̰̈ö̶̰ṉ̵̊ḛ̸̈d̶̰̈ ̶̰̈ä̵̰ ̶̰̇d̵̰̈ä̶̰̇ṟ̵̊k̸̰̈ ̶̰̈r̵̰̈ḭ̸̈ṫ̶̰ṵ̵̇ä̶̰l̵̰̇ for " + totalUsers + " souls";
-        }
-        return description;
     }
 
     private static void handleEventResponse(final Object event, final EmbedBuilder embed, final List<Button> mainButtons,
@@ -701,12 +608,10 @@ public final class ReadyCheckManager {
                     });
         }
 
-        final String title = specialMode ? "t̴̰̅ḣ̵̰ḛ̶̈ ̶̰̈r̵̰̈ḭ̸̈ṫ̶̰ṵ̵̇ä̶̰l̵̰̇ ̶̰̈ḭ̸̈ṡ̵̱̊ ̶̰̈c̵̰̈ö̶̰m̵̱̊p̸̰̈l̶̰̈ḛ̵̈ṫ̶̰ḛ̵̈" : "✅ Ready Check Complete";
-
         return new EmbedBuilder()
-                .setTitle(title)
+                .setTitle("✅ Ready Check Complete")
                 .setDescription(readyCheck.getDescription() + "\n\n" + memberList)
-                .setColor(specialMode ? Color.decode("#800080") : Color.GREEN)
+                .setColor(Color.GREEN)
                 .setTimestamp(Instant.now());
     }
 

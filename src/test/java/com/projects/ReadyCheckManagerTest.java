@@ -726,23 +726,4 @@ class ReadyCheckManagerTest {
         }
     }
 
-
-    @Nested
-    @DisplayName("Special Mode")
-    class SpecialModeTests {
-
-        @Test
-        @DisplayName("Special mode getter/setter works")
-        void getterSetter() {
-            boolean original = ReadyCheckManager.isSpecialMode();
-            try {
-                ReadyCheckManager.setSpecialMode(true);
-                assertTrue(ReadyCheckManager.isSpecialMode());
-                ReadyCheckManager.setSpecialMode(false);
-                assertFalse(ReadyCheckManager.isSpecialMode());
-            } finally {
-                ReadyCheckManager.setSpecialMode(original);
-            }
-        }
-    }
 }

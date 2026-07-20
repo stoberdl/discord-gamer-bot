@@ -5,6 +5,7 @@ and dev workflow, see DEVELOPMENT.md. Bot persona and behavior live in CLAUDE.md
 
 ## Project Overview
 
+This is a Java 21 Discord bot for managing ready checks in gaming communities. The bot uses Maven for builds, JDA 5.1.2 for Discord API integration, and Supabase for persistent storage.
 
 ## Architecture
 
@@ -17,12 +18,14 @@ and dev workflow, see DEVELOPMENT.md. Bot persona and behavior live in CLAUDE.md
 
 **Ready Check Management**: `com.projects.ReadyCheckManager`
 - Thread-safe ready check lifecycle management using ConcurrentHashMap
+- Bot avatar switching
 - Scheduled tasks for countdown updates and automatic recovery
 - Voice channel integration for automatic ready status
 - Persistent storage integration with Supabase
 
 **Embed Building**: `com.projects.ReadyCheckEmbedBuilder`
 - Builds Discord embeds for ready check display
+- Applies the configured ready check style
 
 **Scheduling**: `com.projects.ReadyCheckScheduler`
 - Handles "ready at" time scheduling
