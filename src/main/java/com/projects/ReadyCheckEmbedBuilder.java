@@ -41,8 +41,12 @@ public class ReadyCheckEmbedBuilder {
         ? headerLine + "\n\n" : "")
         + mentionLine + description + "\n\n" + buildMemberList(readyCheck, jda);
 
+    final com.projects.readycheck.GrindTheme.Theme theme =
+        com.projects.readycheck.GrindTheme.forChannel(
+            jda.getGuildById(readyCheck.getGuildId()), readyCheck.getChannelId());
+
     EmbedBuilder embedBuilder = new EmbedBuilder()
-        .setTitle(readyCheck.getStyle().title)
+        .setTitle(theme != null ? theme.title() : readyCheck.getStyle().title)
         .setDescription(fullDescription)
         .setColor(color)
         .setTimestamp(Instant.now());
@@ -88,7 +92,11 @@ public class ReadyCheckEmbedBuilder {
       ReadyCheckManager.ReadyCheck readyCheck, String userId, JDA jda) {
     Guild guild = jda.getGuildById(readyCheck.getGuildId());
     Member member = guild != null ? guild.getMemberById(userId) : null;
-    return member != null ? member.getEffectiveName() : "Unknown User";
+    String name = member != null ? member.getEffectiveName() : "Unknown User";
+
+    String emoji = com.projects.readycheck.GrindTheme.emojiFor(
+        guild, readyCheck.getChannelId(), userId);
+    return emoji.isEmpty() ? name : name + " " + emoji;
   }
 
   private static boolean isUserPassed(ReadyCheckManager.ReadyCheck readyCheck, String userId) {
