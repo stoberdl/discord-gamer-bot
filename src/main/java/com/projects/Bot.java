@@ -218,7 +218,7 @@ public final class Bot {
                     new SubcommandData("start", "Manually force-start an Apex session"),
                     new SubcommandData("stop", "Manually stop the active Apex session")),
             Commands.slash("apexrank", "Quick rank lookup for all players on the Apex roster"),
-            Commands.slash("listemoji", "List the server's custom emojis, newest first"))
+            Commands.slash("listemoji", "List the bot's application emojis, newest first"))
         .queue(
             success -> logger.info("Slash commands registered successfully!"),
             failure -> logger.error("Failed to register slash commands: ", failure));

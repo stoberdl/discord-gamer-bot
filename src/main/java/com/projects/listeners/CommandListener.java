@@ -456,14 +456,22 @@ public class CommandListener extends ListenerAdapter {
   // ── /addword command ─────────────────────────────────────────────
 
   private void handleListEmoji(final SlashCommandInteractionEvent event) {
-    final Guild guild = event.getGuild();
-    if (guild == null) {
-      event.reply("server only").setEphemeral(true).queue();
-      return;
-    }
-    event.replyEmbeds(EmojiListPaginator.buildEmbed(guild, 0))
-        .setComponents(EmojiListPaginator.buildButtons(0, EmojiListPaginator.pageCount(guild)))
-        .queue();
+    event.deferReply().queue();
+    event
+        .getJDA()
+        .retrieveApplicationEmojis()
+        .queue(
+            emojis ->
+                event
+                    .getHook()
+                    .editOriginalEmbeds(EmojiListPaginator.buildEmbed(emojis, 0))
+                    .setComponents(
+                        EmojiListPaginator.buildButtons(0, EmojiListPaginator.pageCount(emojis)))
+                    .queue(),
+            err -> {
+              logger.error("[listemoji] failed to fetch application emojis", err);
+              event.getHook().editOriginal("couldn't pull the bot's emojis - try again").queue();
+            });
   }
 
   private void handleAddWord(final SlashCommandInteractionEvent event) {

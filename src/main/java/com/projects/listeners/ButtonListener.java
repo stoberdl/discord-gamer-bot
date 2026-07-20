@@ -90,10 +90,6 @@ public final class ButtonListener extends ListenerAdapter {
   }
 
   private void handleEmojiPageButton(final ButtonInteractionEvent event, final String buttonId) {
-    if (event.getGuild() == null) {
-      event.deferEdit().queue();
-      return;
-    }
     final int page;
     try {
       page = Integer.parseInt(buttonId.substring(EmojiListPaginator.PAGE_PREFIX.length()));
@@ -101,12 +97,21 @@ public final class ButtonListener extends ListenerAdapter {
       event.deferEdit().queue();
       return;
     }
-    final int pages = EmojiListPaginator.pageCount(event.getGuild());
-    final int safePage = Math.max(0, Math.min(page, pages - 1));
+    event.deferEdit().queue();
     event
-        .editMessageEmbeds(EmojiListPaginator.buildEmbed(event.getGuild(), safePage))
-        .setComponents(EmojiListPaginator.buildButtons(safePage, pages))
-        .queue();
+        .getJDA()
+        .retrieveApplicationEmojis()
+        .queue(
+            emojis -> {
+              final int pages = EmojiListPaginator.pageCount(emojis);
+              final int safePage = Math.max(0, Math.min(page, pages - 1));
+              event
+                  .getHook()
+                  .editOriginalEmbeds(EmojiListPaginator.buildEmbed(emojis, safePage))
+                  .setComponents(EmojiListPaginator.buildButtons(safePage, pages))
+                  .queue();
+            },
+            err -> logger.error("[listemoji] failed to fetch application emojis for paging", err));
   }
 
   private void handleCluckTile(final ButtonInteractionEvent event, final String buttonId) {
