@@ -13,9 +13,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -28,7 +29,9 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,8 +47,14 @@ public final class RivalsMatchTracker {
   private static final int QUIET_END_HOUR = 8;
   private static final long SCRAPER_TIMEOUT_MINUTES = 9;
   private static final int MAX_SEEN_PER_PLAYER = 100;
-  
-  private static final Set<Integer> IGNORED_MODES = Set.of(5, 6, 7);
+  /** Embed description hard cap is 4096; leave headroom. */
+  private static final int MAX_DESCRIPTION = 4000;
+  /** Quick Play / Tutorial / Practice / Practice vs AI - never announced. */
+  private static final Set<Integer> IGNORED_MODES = Set.of(1, 5, 6, 7);
+
+  private static final int COLOR_WIN = 0x2ecc71;
+  private static final int COLOR_LOSS = 0xe74c3c;
+  private static final int COLOR_EVEN = 0xf1c40f;
 
   private static final Path STATE_FILE =
       Paths.get(AppPaths.PROJECT_DIR, "logs/rivals_match_state.json");
@@ -54,9 +63,6 @@ public final class RivalsMatchTracker {
   private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
   private static final ZoneId EASTERN = ZoneId.of("America/New_York");
-  private static final DateTimeFormatter WHEN_FMT =
-      DateTimeFormatter.ofPattern("h:mm a z").withZone(EASTERN);
-  private static final long POST_DELAY_MS = 1200;
 
   private static final ScheduledExecutorService SCHED =
       Executors.newSingleThreadScheduledExecutor(r -> {
@@ -123,9 +129,9 @@ public final class RivalsMatchTracker {
     }
 
     // Quiet window: nothing runs midnight-8am ET; defer to after 8am with jitter.
-    final java.time.ZonedDateTime now = java.time.ZonedDateTime.now(EASTERN);
+    final ZonedDateTime now = ZonedDateTime.now(EASTERN);
     if (now.getHour() < QUIET_END_HOUR) {
-      final long untilEight = java.time.Duration.between(
+      final long untilEight = Duration.between(
           now, now.withHour(QUIET_END_HOUR).withMinute(0).withSecond(0)).toMinutes();
       final long delay = Math.max(1, untilEight) + ThreadLocalRandom.current().nextLong(0, 46);
       logger.info("Rivals tracker: quiet hours - deferring {} for {}min (to ~8am ET)",
@@ -144,22 +150,24 @@ public final class RivalsMatchTracker {
       return;
     }
 
+    boolean ok = false;
     try {
-      cycle(uid, entry.get());
+      ok = cycle(uid, entry.get());
     } catch (final RuntimeException e) {
       logger.error("Rivals tracker: cycle failed for {}", uid, e);
     } finally {
       lastCycleEndMs = System.currentTimeMillis();
-      scheduleNext(uid, ThreadLocalRandom.current()
-          .nextLong(MIN_DELAY_MINUTES, MAX_DELAY_MINUTES + 1));
+      scheduleNext(uid, ok
+          ? ThreadLocalRandom.current().nextLong(MIN_DELAY_MINUTES, MAX_DELAY_MINUTES + 1)
+          : ThreadLocalRandom.current().nextLong(15, 31));
     }
   }
 
-  private static void cycle(final String uid, final RivalsRoster.Entry entry) {
+  private static boolean cycle(final String uid, final RivalsRoster.Entry entry) {
     final Optional<JsonObject> result = runScraper(uid);
     if (result.isEmpty()) {
-      logger.warn("Rivals tracker: scraper returned nothing for {} - will retry next cycle", uid);
-      return;
+      logger.warn("Rivals tracker: scraper returned nothing for {} - retrying soon", uid);
+      return false;
     }
     final JsonObject json = result.get();
     final String update = optString(json, "update");
@@ -173,18 +181,11 @@ public final class RivalsMatchTracker {
       st = players.computeIfAbsent(uid, k -> new PlayerState());
     }
 
-    if (!st.baselined) {
-      for (final JsonElement el : matches) {
-        st.seenMatchUids.add(optString(el.getAsJsonObject(), "match_uid"));
-      }
-      st.baselined = true;
-      updateLastRs(st, matches);
-      saveState();
-      logger.info("Rivals tracker: baselined {} with {} match(es) - nothing announced",
-          uid, matches.size());
-      return;
-    }
+    final String display = entry.name != null && !entry.name.isBlank()
+        ? entry.name : optString(json, "name");
 
+    // Announceable matches the tracker hasn't seen yet, oldest-first
+    // (the script returns newest-first).
     final List<JsonObject> fresh = new ArrayList<>();
     for (int i = matches.size() - 1; i >= 0; i--) {
       final JsonObject m = matches.get(i).getAsJsonObject();
@@ -200,24 +201,32 @@ public final class RivalsMatchTracker {
 
     if (fresh.isEmpty()) {
       logger.info("Rivals tracker: no new matches for {}", uid);
+      st.baselined = true;
       saveState();
-      return;
+      return true;
     }
 
-    final String display = entry.name != null && !entry.name.isBlank()
-        ? entry.name : optString(json, "name");
-    final String report = buildMatchReport(display, entry.discordUserId, fresh);
-    if (!postToChannel(report)) {
+    final boolean kickoff = !st.baselined;
+    final String content = kickoff
+        ? "🕷️ **MARVEL RIVALS** · now tracking **" + display + "** · recent matches"
+        : "🕷️ **MARVEL RIVALS** · **" + display + "** · " + fresh.size() + " new match(es)";
+    final String mention = entry.discordUserId != null && !entry.discordUserId.isBlank()
+        ? " · <@" + entry.discordUserId + ">" : "";
+
+    if (!postEmbed(content + mention, display, uid, fresh)) {
       logger.warn("Rivals tracker: post failed for {} - matches stay unseen for retry", uid);
-      return;
+      return false;
     }
     for (final JsonObject m : fresh) {
       st.seenMatchUids.add(optString(m, "match_uid"));
     }
+    st.baselined = true;
     trimSeen(st);
     updateLastRs(st, matches);
     saveState();
-    logger.info("Rivals tracker: announced {} new match(es) for {}", fresh.size(), uid);
+    logger.info("Rivals tracker: announced {} match(es) for {} ({})",
+        fresh.size(), uid, kickoff ? "kickoff" : "update");
+    return true;
   }
 
   /** Remembers the newest competitive RS total for cross-batch context. */
@@ -289,33 +298,12 @@ public final class RivalsMatchTracker {
   // ── report building (programmatic, no AI) ───────────────────────────────
 
   
-  static String buildMatchReport(final String name, final String discordUserId,
-      final List<JsonObject> newMatches) {
+  static String buildMatchLines(final List<JsonObject> newMatches) {
     final StringBuilder sb = new StringBuilder();
-    sb.append("🕷️ **MARVEL RIVALS - ").append(name).append("** - ")
-        .append(newMatches.size()).append(" new match(es)");
-    if (discordUserId != null && !discordUserId.isBlank()) {
-      sb.append(" - <@").append(discordUserId).append('>');
-    }
-    sb.append('\n');
-
-    int wins = 0;
-    int losses = 0;
-    int netRs = 0;
-    boolean anyRs = false;
-    Integer nowRs = null;
-    String nowRank = null;
-
     for (final JsonObject m : newMatches) {
       final String result = optString(m, "result");
-      if ("W".equals(result)) {
-        wins++;
-      } else if ("L".equals(result)) {
-        losses++;
-      }
-
       sb.append(RivalsHeroEmoji.tagFor(optInt(m, "hero_id", 0)));
-      sb.append("**").append(result.isEmpty() ? "?" : result).append("** · ");
+      sb.append("**").append(result.isEmpty() ? "?" : result).append("** ");
       sb.append(optString(m, "hero"));
       sb.append(" · ").append(optInt(m, "kills", 0)).append('/')
           .append(optInt(m, "deaths", 0)).append('/').append(optInt(m, "assists", 0));
@@ -334,21 +322,42 @@ public final class RivalsMatchTracker {
         if (!rank.isEmpty()) {
           sb.append(" (").append(rank).append(')');
         }
-        netRs += delta;
-        anyRs = true;
-        if (has(m, "rs_total")) {
-          nowRs = optInt(m, "rs_total", 0);
-          nowRank = rank;
-        }
       }
       if (bool(m, "mvp")) {
-        sb.append(" · MVP");
+        sb.append(" · 🏅 MVP");
       } else if (bool(m, "svp")) {
-        sb.append(" · SVP");
+        sb.append(" · 🎖️ SVP");
       }
       sb.append('\n');
     }
+    return sb.toString().stripTrailing();
+  }
 
+  
+  static String buildSummary(final List<JsonObject> newMatches) {
+    int wins = 0;
+    int losses = 0;
+    int netRs = 0;
+    boolean anyRs = false;
+    Integer nowRs = null;
+    String nowRank = null;
+    for (final JsonObject m : newMatches) {
+      final String result = optString(m, "result");
+      if ("W".equals(result)) {
+        wins++;
+      } else if ("L".equals(result)) {
+        losses++;
+      }
+      if (has(m, "rs_delta")) {
+        netRs += optInt(m, "rs_delta", 0);
+        anyRs = true;
+        if (has(m, "rs_total")) {
+          nowRs = optInt(m, "rs_total", 0);
+          nowRank = optString(m, "rank");
+        }
+      }
+    }
+    final StringBuilder sb = new StringBuilder();
     sb.append("**").append(wins).append("W-").append(losses).append("L**");
     final int decided = wins + losses;
     if (decided > 0) {
@@ -363,12 +372,27 @@ public final class RivalsMatchTracker {
         }
       }
     }
-    sb.append("\n-# last checked · ").append(WHEN_FMT.format(Instant.now()));
     return sb.toString();
   }
 
+  /** Embed color from the batch's W/L balance. Package-private for tests. */
+  static int colorFor(final List<JsonObject> newMatches) {
+    int wins = 0;
+    int losses = 0;
+    for (final JsonObject m : newMatches) {
+      final String result = optString(m, "result");
+      if ("W".equals(result)) {
+        wins++;
+      } else if ("L".equals(result)) {
+        losses++;
+      }
+    }
+    return wins > losses ? COLOR_WIN : losses > wins ? COLOR_LOSS : COLOR_EVEN;
+  }
 
-  private static boolean postToChannel(final String text) {
+
+  private static boolean postEmbed(final String content, final String display,
+      final String uid, final List<JsonObject> newMatches) {
     if (jda == null) {
       return false;
     }
@@ -382,44 +406,20 @@ public final class RivalsMatchTracker {
       logger.warn("Rivals tracker: channel {} not found", channelId);
       return false;
     }
-    final List<String> chunks = splitForDiscord(text, 2000);
-    for (int i = 0; i < chunks.size(); i++) {
-      if (i > 0) {
-        try {
-          Thread.sleep(POST_DELAY_MS);
-        } catch (final InterruptedException ie) {
-          Thread.currentThread().interrupt();
-          return false;
-        }
-      }
-      channel.sendMessage(chunks.get(i)).queue(null,
-          err -> logger.warn("Rivals tracker: failed to post: {}", err.getMessage()));
+    String description = buildMatchLines(newMatches) + "\n\n" + buildSummary(newMatches);
+    if (description.length() > MAX_DESCRIPTION) {
+      description = description.substring(0, MAX_DESCRIPTION);
     }
+    final MessageEmbed embed = new EmbedBuilder()
+        .setAuthor(display, "https://rivalsmeta.com/player/" + uid)
+        .setDescription(description)
+        .setColor(colorFor(newMatches))
+        .setFooter("rivalsmeta tracker")
+        .setTimestamp(Instant.now())
+        .build();
+    channel.sendMessageEmbeds(embed).setContent(content).queue(null,
+        err -> logger.warn("Rivals tracker: failed to post: {}", err.getMessage()));
     return true;
-  }
-
-  
-  static List<String> splitForDiscord(final String text, final int limit) {
-    final List<String> chunks = new ArrayList<>();
-    String rest = text == null ? "" : text;
-    while (rest.length() > limit) {
-      int cut = rest.lastIndexOf("\n\n", limit);
-      if (cut <= 0) {
-        cut = rest.lastIndexOf('\n', limit);
-      }
-      if (cut <= 0) {
-        cut = rest.lastIndexOf(' ', limit);
-      }
-      if (cut <= 0) {
-        cut = limit;
-      }
-      chunks.add(rest.substring(0, cut).stripTrailing());
-      rest = rest.substring(cut).stripLeading();
-    }
-    if (!rest.isBlank()) {
-      chunks.add(rest);
-    }
-    return chunks;
   }
 
   // ── json helpers ────────────────────────────────────────────────────────

@@ -49,54 +49,48 @@ class RivalsMatchTrackerTest {
   }
 
   @Test
-  void reportRendersMatchLinesAndSummary() {
-    final String report = RivalsMatchTracker.buildMatchReport("Player1", "123456",
+  void matchLinesRenderResultKdaMapAndRs() {
+    final String lines = RivalsMatchTracker.buildMatchLines(
         List.of(match(WIN_COMP), match(LOSS_COMP), match(WIN_QP)));
 
-    assertTrue(report.startsWith("🕷️ **MARVEL RIVALS - Player1** - 3 new match(es) - <@123456>"));
-    assertTrue(report.contains(
-        "<:mr_elsa_bloodstone:1> **W** · Elsa Bloodstone · 27/4/5 (8.0) · Competitive"
-        + " · YGGSGARD · **+40 RS** (Platinum 3) · MVP"));
-    assertTrue(report.contains("**L** · Magik · 8/9/3 (1.2) · Competitive · KLYNTAR"
-        + " · **-24 RS** (Platinum 3) · SVP"));
+    assertTrue(lines.contains(
+        "<:mr_elsa_bloodstone:1> **W** Elsa Bloodstone · 27/4/5 (8.0) · Competitive"
+        + " · YGGSGARD · **+40 RS** (Platinum 3) · 🏅 MVP"));
+    assertTrue(lines.contains("**L** Magik · 8/9/3 (1.2) · Competitive · KLYNTAR"
+        + " · **-24 RS** (Platinum 3) · 🎖️ SVP"));
     // Quick Play line has no RS segment
-    assertTrue(report.contains("**W** · Jeff The Land Shark · 4/2/21 (12.5)"
-        + " · Quick Play · CENTRAL PARK\n"));
-    assertTrue(report.contains("**2W-1L** (67%) · net **+16 RS** · now **3986 RS** (Platinum 3)"));
-    assertTrue(report.contains("-# last checked · "));
+    assertTrue(lines.contains("**W** Jeff The Land Shark · 4/2/21 (12.5)"
+        + " · Quick Play · CENTRAL PARK"));
+    assertEquals(3, lines.split("\n").length);
   }
 
   @Test
-  void reportWithoutDiscordLinkOmitsMention() {
-    final String report = RivalsMatchTracker.buildMatchReport("Player1", null,
-        List.of(match(WIN_QP)));
-    assertFalse(report.contains("<@"));
-    assertTrue(report.contains("**1W-0L** (100%)"));
-    assertFalse(report.contains("net **"));
+  void summaryCountsRecordAndRs() {
+    final String summary = RivalsMatchTracker.buildSummary(
+        List.of(match(WIN_COMP), match(LOSS_COMP), match(WIN_QP)));
+    // 2W-1L 67%, net +16 RS, current RS from the last comp match in the batch
+    assertEquals("**2W-1L** (67%) · net **+16 RS** · now **3986 RS** (Platinum 3)", summary);
+  }
+
+  @Test
+  void summaryWithoutCompMatchesOmitsRs() {
+    final String summary = RivalsMatchTracker.buildSummary(List.of(match(WIN_QP)));
+    assertEquals("**1W-0L** (100%)", summary);
+    assertFalse(summary.contains("net"));
   }
 
   @Test
   void unknownHeroFallsBackToTextOnly() {
-    final String report = RivalsMatchTracker.buildMatchReport("Player1", null,
-        List.of(match(LOSS_COMP)));
+    final String lines = RivalsMatchTracker.buildMatchLines(List.of(match(LOSS_COMP)));
     // hero 1029 has no injected emoji: the line starts directly with the result
-    assertTrue(report.contains("\n**L** · Magik"));
+    assertTrue(lines.startsWith("**L** Magik"));
   }
 
   @Test
-  void splitForDiscordRespectsLimitAndLineBreaks() {
-    final String line = "x".repeat(80);
-    final String text = (line + "\n").repeat(40).strip();    final List<String> chunks = RivalsMatchTracker.splitForDiscord(text, 2000);
-    assertEquals(2, chunks.size());
-    for (final String c : chunks) {
-      assertTrue(c.length() <= 2000);
-      assertTrue(c.startsWith("x") && c.endsWith("x"));
-    }
-    assertEquals(text.replace("\n", ""), String.join("", chunks).replace("\n", ""));
-  }
-
-  @Test
-  void splitForDiscordShortTextIsSingleChunk() {
-    assertEquals(List.of("hello"), RivalsMatchTracker.splitForDiscord("hello", 2000));
+  void colorTracksWinLossBalance() {
+    assertEquals(0x2ecc71, RivalsMatchTracker.colorFor(List.of(match(WIN_COMP))));
+    assertEquals(0xe74c3c, RivalsMatchTracker.colorFor(List.of(match(LOSS_COMP))));
+    assertEquals(0xf1c40f,
+        RivalsMatchTracker.colorFor(List.of(match(WIN_COMP), match(LOSS_COMP))));
   }
 }

@@ -115,13 +115,22 @@ const PAGE_HELPERS = `
   }
 `;
 
-async function fetchPlayerPayload(page, uid) {
-  return page.evaluate(async (id) => {
-    const r = await fetch('/api/player/' + encodeURIComponent(id));
-    if (r.status === 404) return { __notFound: true };
-    if (!r.ok) throw new Error('player fetch failed: ' + r.status);
-    return await r.json();
-  }, uid);
+async function fetchPlayerPayload(page, uid, attempts = 3) {
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    if (i > 0) await sleep(5000 * i);
+    try {
+      return await page.evaluate(async (id) => {
+        const r = await fetch('/api/player/' + encodeURIComponent(id));
+        if (r.status === 404) return { __notFound: true };
+        if (!r.ok) throw new Error('player fetch failed: ' + r.status);
+        return await r.json();
+      }, uid);
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr;
 }
 
 async function extractRoster(page) {
@@ -319,7 +328,8 @@ async function main() {
           const deadline = Date.now() + args.waitSecs * 1000;
           while (Date.now() < deadline) {
             await sleep(args.pollSecs * 1000);
-            const fresh = await fetchPlayerPayload(page, args.uid);
+            let fresh = null;
+            try { fresh = await fetchPlayerPayload(page, args.uid, 1); } catch (e) {  }
             if (fresh && fresh.player) {
               payload = fresh;
               if (num(fresh.player.last_history_update) > pre) { update = 'refreshed'; break; }
