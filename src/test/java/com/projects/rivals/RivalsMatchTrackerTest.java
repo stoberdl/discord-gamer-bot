@@ -69,7 +69,8 @@ class RivalsMatchTrackerTest {
     final String summary = RivalsMatchTracker.buildSummary(
         List.of(match(WIN_COMP), match(LOSS_COMP), match(WIN_QP)));
     // 2W-1L 67%, net +16 RS, current RS from the last comp match in the batch
-    assertEquals("**2W-1L** (67%) · net **+16 RS** · now **3986 RS** (Platinum 3)", summary);
+    assertEquals("**2W-1L** (67%) · net **+16 RS** · now **3986 RS** (Platinum 3)"
+        + " · 🏅 1 MVP · 🎖️ 1 SVP", summary);
   }
 
   @Test

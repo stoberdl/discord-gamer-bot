@@ -338,6 +338,8 @@ public final class RivalsMatchTracker {
     int wins = 0;
     int losses = 0;
     int netRs = 0;
+    int mvps = 0;
+    int svps = 0;
     boolean anyRs = false;
     Integer nowRs = null;
     String nowRank = null;
@@ -347,6 +349,11 @@ public final class RivalsMatchTracker {
         wins++;
       } else if ("L".equals(result)) {
         losses++;
+      }
+      if (bool(m, "mvp")) {
+        mvps++;
+      } else if (bool(m, "svp")) {
+        svps++;
       }
       if (has(m, "rs_delta")) {
         netRs += optInt(m, "rs_delta", 0);
@@ -371,6 +378,12 @@ public final class RivalsMatchTracker {
           sb.append(" (").append(nowRank).append(')');
         }
       }
+    }
+    if (mvps > 0) {
+      sb.append(" · 🏅 ").append(mvps).append(" MVP");
+    }
+    if (svps > 0) {
+      sb.append(" · 🎖️ ").append(svps).append(" SVP");
     }
     return sb.toString();
   }
