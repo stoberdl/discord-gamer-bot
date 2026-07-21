@@ -5,11 +5,26 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
-import net.dv8tion.jda.api.entities.emoji.RichCustomEmoji;
+import net.dv8tion.jda.api.entities.emoji.ApplicationEmoji;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Per-channel themed overrides for the GRIND category.
+ *
+ * <p>Themes are keyed by channel NAME (not id) so no channel ids need hardcoding. Each theme has a
+ * fallback unicode emoji, an optional custom "icon" emoji name (a game logo, shown in the embed
+ * title in place of the fallback when uploaded), and per-user custom emoji names shown next to a
+ * member's name. Custom emoji names are resolved against the guild's uploaded emojis at render
+ * time (see {@link #titleFor} / {@link #emojiFor}). If an emoji has not been uploaded, or was
+ * deleted and re-uploaded under a new id, rendering silently falls back (to the unicode emoji, or
+ * to no emoji) - it never renders a broken {@code <:name:0>} token.
+ *
+ * <p>The eight {@code grind_*} custom emojis referenced below are uploaded as the bot's own
+ * application emojis (not guild emojis), so they resolve the same in every guild:
+ * grind_blackpanther, grind_emmafrost, grind_magik, grind_apex, grind_destiny, grind_league,
+ * grind_overwatch, grind_wow.
+ */
 public final class GrindTheme {
   private static final Logger logger = LoggerFactory.getLogger(GrindTheme.class);
 
@@ -101,8 +116,8 @@ public final class GrindTheme {
     return EMOJI_CACHE.computeIfAbsent(guild.getId(), id -> {
       final Map<String, String> byName = new ConcurrentHashMap<>();
       try {
-        final List<RichCustomEmoji> emojis = guild.retrieveEmojis().complete();
-        for (final RichCustomEmoji e : emojis) {
+        final List<ApplicationEmoji> emojis = guild.getJDA().retrieveApplicationEmojis().complete();
+        for (final ApplicationEmoji e : emojis) {
           byName.put(e.getName().toLowerCase(), e.getFormatted());
         }
       } catch (final Exception e) {
