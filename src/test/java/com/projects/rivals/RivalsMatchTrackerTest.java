@@ -1,0 +1,102 @@
+package com.projects.rivals;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class RivalsMatchTrackerTest {
+
+  private static JsonObject match(final String json) {
+    return JsonParser.parseString(json).getAsJsonObject();
+  }
+
+  private static final String WIN_COMP = """
+      {"match_uid":"m1","game_mode_id":2,"mode":"Competitive","map":"YGGSGARD",
+       "hero_id":1059,"hero":"Elsa Bloodstone","result":"W",
+       "kills":27,"deaths":4,"assists":5,"kda":8.0,
+       "mvp":true,"svp":false,"rs_delta":40,"rs_total":4010,"rank":"Platinum 3"}""";
+
+  private static final String LOSS_COMP = """
+      {"match_uid":"m2","game_mode_id":2,"mode":"Competitive","map":"KLYNTAR",
+       "hero_id":1029,"hero":"Magik","result":"L",
+       "kills":8,"deaths":9,"assists":3,"kda":1.2,
+       "mvp":false,"svp":true,"rs_delta":-24,"rs_total":3986,"rank":"Platinum 3"}""";
+
+  private static final String WIN_QP = """
+      {"match_uid":"m3","game_mode_id":1,"mode":"Quick Play","map":"CENTRAL PARK",
+       "hero_id":1047,"hero":"Jeff The Land Shark","result":"W",
+       "kills":4,"deaths":2,"assists":21,"kda":12.5,
+       "mvp":false,"svp":false,"rs_delta":null,"rs_total":null,"rank":null}""";
+
+  @BeforeEach
+  void injectEmojis() {
+    RivalsHeroEmoji.setTagsForTest(Map.of(
+        "1059", "<:mr_elsa_bloodstone:1>",
+        "name:elsa bloodstone", "<:mr_elsa_bloodstone:1>"));
+  }
+
+  @AfterEach
+  void resetEmojis() {
+    RivalsHeroEmoji.setTagsForTest(null);
+  }
+
+  @Test
+  void reportRendersMatchLinesAndSummary() {
+    final String report = RivalsMatchTracker.buildMatchReport("Player1", "123456",
+        List.of(match(WIN_COMP), match(LOSS_COMP), match(WIN_QP)));
+
+    assertTrue(report.startsWith("🕷️ **MARVEL RIVALS - Player1** - 3 new match(es) - <@123456>"));
+    assertTrue(report.contains(
+        "<:mr_elsa_bloodstone:1> **W** · Elsa Bloodstone · 27/4/5 (8.0) · Competitive"
+        + " · YGGSGARD · **+40 RS** (Platinum 3) · MVP"));
+    assertTrue(report.contains("**L** · Magik · 8/9/3 (1.2) · Competitive · KLYNTAR"
+        + " · **-24 RS** (Platinum 3) · SVP"));
+    // Quick Play line has no RS segment
+    assertTrue(report.contains("**W** · Jeff The Land Shark · 4/2/21 (12.5)"
+        + " · Quick Play · CENTRAL PARK\n"));
+    assertTrue(report.contains("**2W-1L** (67%) · net **+16 RS** · now **3986 RS** (Platinum 3)"));
+    assertTrue(report.contains("-# last checked · "));
+  }
+
+  @Test
+  void reportWithoutDiscordLinkOmitsMention() {
+    final String report = RivalsMatchTracker.buildMatchReport("Player1", null,
+        List.of(match(WIN_QP)));
+    assertFalse(report.contains("<@"));
+    assertTrue(report.contains("**1W-0L** (100%)"));
+    assertFalse(report.contains("net **"));
+  }
+
+  @Test
+  void unknownHeroFallsBackToTextOnly() {
+    final String report = RivalsMatchTracker.buildMatchReport("Player1", null,
+        List.of(match(LOSS_COMP)));
+    // hero 1029 has no injected emoji: the line starts directly with the result
+    assertTrue(report.contains("\n**L** · Magik"));
+  }
+
+  @Test
+  void splitForDiscordRespectsLimitAndLineBreaks() {
+    final String line = "x".repeat(80);
+    final String text = (line + "\n").repeat(40).strip();    final List<String> chunks = RivalsMatchTracker.splitForDiscord(text, 2000);
+    assertEquals(2, chunks.size());
+    for (final String c : chunks) {
+      assertTrue(c.length() <= 2000);
+      assertTrue(c.startsWith("x") && c.endsWith("x"));
+    }
+    assertEquals(text.replace("\n", ""), String.join("", chunks).replace("\n", ""));
+  }
+
+  @Test
+  void splitForDiscordShortTextIsSingleChunk() {
+    assertEquals(List.of("hello"), RivalsMatchTracker.splitForDiscord("hello", 2000));
+  }
+}

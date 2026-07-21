@@ -71,6 +71,7 @@ public final class Bot {
               .addEventListeners(new ReactionListener())
               .addEventListeners(new ApexPresenceListener())
               .addEventListeners(new ApexCommandListener())
+              .addEventListeners(new RivalsCommandListener())
               .addEventListeners(new CsPresenceListener())
               .build();
 
@@ -97,6 +98,7 @@ public final class Bot {
       com.projects.overwatch.OverwatchTracker.start(jda);
       LetterboxdTracker.start(jda);
       LeagueMatchTracker.start(jda);
+      com.projects.rivals.RivalsMatchTracker.start(jda);
       ThreadCleanupScheduler.start(jda);
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
@@ -218,6 +220,20 @@ public final class Bot {
                     new SubcommandData("start", "Manually force-start an Apex session"),
                     new SubcommandData("stop", "Manually stop the active Apex session")),
             Commands.slash("apexrank", "Quick rank lookup for all players on the Apex roster"),
+            Commands.slash("rivalstrack", "Manage Marvel Rivals match tracking")
+                .addSubcommands(
+                    new SubcommandData("add", "Track a player by rivalsmeta UID")
+                        .addOption(OptionType.STRING, "uid",
+                            "rivalsmeta player UID (from the profile URL)", true)
+                        .addOption(OptionType.STRING, "name",
+                            "Display name (defaults to in-game name)", false)
+                        .addOption(OptionType.USER, "discord", "Discord user to link (optional)", false),
+                    new SubcommandData("remove", "Stop tracking a player")
+                        .addOption(OptionType.STRING, "name", "Name or UID to remove", true),
+                    new SubcommandData("list", "Show tracked Rivals players"),
+                    new SubcommandData("channel", "Set the channel for Rivals tracking output")
+                        .addOption(
+                            OptionType.CHANNEL, "channel", "Target channel (defaults to here)", false)),
             Commands.slash("listemoji", "List the bot's application emojis, newest first"))
         .queue(
             success -> logger.info("Slash commands registered successfully!"),
