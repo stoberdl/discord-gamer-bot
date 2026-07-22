@@ -103,6 +103,99 @@ public final class RivalsMatchTracker {
     scheduleNext(uid, 1);
   }
 
+  /**
+   * On-demand profile pull for {@code /rivalstrack lookup|refresh}. Runs on the
+   * tracker thread (so only one chromium ever runs) and bypasses the quiet-hours
+   * and spacing guards - this is a human asking, not the automatic poller.
+   * With {@code update} the site's Update button is clicked first and, for
+   * tracked players, the returned matches are folded into tracker state so the
+   * scheduled cycle won't re-announce them (and its timer is re-rolled).
+   * Callbacks fire on the tracker thread: {@code onDone} gets the profile embed,
+   * {@code onFail} a short human-readable reason.
+   */
+  public static void profileNow(final String uid, final String displayName,
+      final boolean update, final java.util.function.Consumer<MessageEmbed> onDone,
+      final java.util.function.Consumer<String> onFail) {
+    SCHED.execute(() -> {
+      try {
+        final Optional<JsonObject> result = runScraper(uid, update);
+        if (update) {
+          lastCycleEndMs = System.currentTimeMillis();        }
+        if (result.isEmpty()) {
+          onFail.accept("rivalsmeta scrape failed or timed out - try again in a bit");
+          return;
+        }
+        final JsonObject json = result.get();
+        final JsonArray matches = json.has("matches")
+            ? json.getAsJsonArray("matches") : new JsonArray();
+
+        // Profile view: oldest-first like tracker posts; hide only tutorial/practice
+        // modes - Quick Play stays visible here even though it's not auto-announced.
+        final List<JsonObject> shown = new ArrayList<>();
+        for (int i = matches.size() - 1; i >= 0; i--) {
+          final JsonObject m = matches.get(i).getAsJsonObject();
+          if (!Set.of(5, 6, 7).contains(optInt(m, "game_mode_id", 0))) {
+            shown.add(m);
+          }
+        }
+        if (shown.isEmpty()) {
+          onFail.accept("no recent matches on that profile");
+          return;
+        }
+        final String name = displayName != null && !displayName.isBlank()
+            ? displayName : optString(json, "name");
+        final MessageEmbed embed = new EmbedBuilder()
+            .setAuthor(name, "https://rivalsmeta.com/player/" + uid)
+            .setDescription(buildProfileDescription(shown))
+            .setColor(colorFor(shown))
+            .setFooter("rivalsmeta tracker · " + updateLabel(optString(json, "update")))
+            .setTimestamp(Instant.now())
+            .build();
+        if (update) {
+          absorbIntoState(uid, matches);
+        }
+        onDone.accept(embed);
+      } catch (final RuntimeException e) {
+        logger.error("Rivals tracker: on-demand profile failed for {}", uid, e);
+        onFail.accept("something broke pulling that profile - check the logs");
+      }
+    });
+  }
+
+  /** Footer label for the scraper's update status. Package-private for tests. */
+  static String updateLabel(final String status) {
+    return switch (status) {
+      case "refreshed" -> "profile refreshed";
+      case "on_cooldown" -> "update on cooldown (30min) - showing latest";
+      case "timeout" -> "refresh still processing - showing latest";
+      case "declined" -> "update rejected by site - showing latest";
+      default -> "no refresh requested";
+    };
+  }
+
+  
+  private static void absorbIntoState(final String uid, final JsonArray newestFirst) {
+    if (RivalsRoster.findByUid(uid).isEmpty()) {
+      return;
+    }
+    final PlayerState st;
+    synchronized (RivalsMatchTracker.class) {
+      st = players.computeIfAbsent(uid, k -> new PlayerState());
+    }
+    for (final JsonElement el : newestFirst) {
+      final String matchUid = optString(el.getAsJsonObject(), "match_uid");
+      if (!matchUid.isEmpty()) {
+        st.seenMatchUids.add(matchUid);
+      }
+    }
+    st.baselined = true;
+    trimSeen(st);
+    updateLastRs(st, newestFirst);
+    saveState();
+    scheduleNext(uid, ThreadLocalRandom.current()
+        .nextLong(MIN_DELAY_MINUTES, MAX_DELAY_MINUTES + 1));
+  }
+
   private static synchronized void scheduleNext(final String uid, final long delayMinutes) {
     final ScheduledFuture<?> existing = nextRuns.get(uid);
     if (existing != null) {
@@ -164,7 +257,7 @@ public final class RivalsMatchTracker {
   }
 
   private static boolean cycle(final String uid, final RivalsRoster.Entry entry) {
-    final Optional<JsonObject> result = runScraper(uid);
+    final Optional<JsonObject> result = runScraper(uid, true);
     if (result.isEmpty()) {
       logger.warn("Rivals tracker: scraper returned nothing for {} - retrying soon", uid);
       return false;
@@ -250,10 +343,14 @@ public final class RivalsMatchTracker {
 
   // ── scraper invocation ──────────────────────────────────────────────────
 
-  private static Optional<JsonObject> runScraper(final String uid) {
+  private static Optional<JsonObject> runScraper(final String uid, final boolean update) {
     try {
-      final ProcessBuilder pb = new ProcessBuilder(
-          "node", SCRAPER.toString(), "--uid", uid);
+      final List<String> cmd = new ArrayList<>(
+          List.of("node", SCRAPER.toString(), "--uid", uid));
+      if (!update) {
+        cmd.add("--no-update");
+      }
+      final ProcessBuilder pb = new ProcessBuilder(cmd);
       pb.directory(new File(AppPaths.PROJECT_DIR));
       final Process p = pb.start();
 
@@ -388,6 +485,13 @@ public final class RivalsMatchTracker {
     return sb.toString();
   }
 
+  
+  static String buildProfileDescription(final List<JsonObject> matches) {
+    final String description = buildMatchLines(matches) + "\n\n" + buildSummary(matches);
+    return description.length() > MAX_DESCRIPTION
+        ? description.substring(0, MAX_DESCRIPTION) : description;
+  }
+
   /** Embed color from the batch's W/L balance. Package-private for tests. */
   static int colorFor(final List<JsonObject> newMatches) {
     int wins = 0;
@@ -419,13 +523,9 @@ public final class RivalsMatchTracker {
       logger.warn("Rivals tracker: channel {} not found", channelId);
       return false;
     }
-    String description = buildMatchLines(newMatches) + "\n\n" + buildSummary(newMatches);
-    if (description.length() > MAX_DESCRIPTION) {
-      description = description.substring(0, MAX_DESCRIPTION);
-    }
     final MessageEmbed embed = new EmbedBuilder()
         .setAuthor(display, "https://rivalsmeta.com/player/" + uid)
-        .setDescription(description)
+        .setDescription(buildProfileDescription(newMatches))
         .setColor(colorFor(newMatches))
         .setFooter("rivalsmeta tracker")
         .setTimestamp(Instant.now())

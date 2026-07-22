@@ -231,6 +231,12 @@ public final class Bot {
                     new SubcommandData("remove", "Stop tracking a player")
                         .addOption(OptionType.STRING, "name", "Name or UID to remove", true),
                     new SubcommandData("list", "Show tracked Rivals players"),
+                    new SubcommandData("lookup", "Show a player's profile + recent matches (no refresh)")
+                        .addOption(OptionType.STRING, "player",
+                            "Tracked player name or rivalsmeta UID", true),
+                    new SubcommandData("refresh", "Click the rivalsmeta update button and show the fresh profile")
+                        .addOption(OptionType.STRING, "player",
+                            "Tracked player name or rivalsmeta UID", true),
                     new SubcommandData("channel", "Set the channel for Rivals tracking output")
                         .addOption(
                             OptionType.CHANNEL, "channel", "Target channel (defaults to here)", false)),

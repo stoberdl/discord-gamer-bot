@@ -88,6 +88,25 @@ class RivalsMatchTrackerTest {
   }
 
   @Test
+  void profileDescriptionCombinesLinesAndSummary() {
+    final String desc = RivalsMatchTracker.buildProfileDescription(
+        List.of(match(WIN_COMP), match(LOSS_COMP)));
+    assertTrue(desc.contains("**W** Elsa Bloodstone"));
+    assertTrue(desc.contains("\n\n**1W-1L** (50%)"));
+    assertTrue(desc.length() <= 4000);
+  }
+
+  @Test
+  void updateLabelMapsScraperStatuses() {
+    assertEquals("profile refreshed", RivalsMatchTracker.updateLabel("refreshed"));
+    assertEquals("update on cooldown (30min) - showing latest",
+        RivalsMatchTracker.updateLabel("on_cooldown"));
+    assertEquals("refresh still processing - showing latest",
+        RivalsMatchTracker.updateLabel("timeout"));
+    assertEquals("no refresh requested", RivalsMatchTracker.updateLabel("skipped"));
+  }
+
+  @Test
   void colorTracksWinLossBalance() {
     assertEquals(0x2ecc71, RivalsMatchTracker.colorFor(List.of(match(WIN_COMP))));
     assertEquals(0xe74c3c, RivalsMatchTracker.colorFor(List.of(match(LOSS_COMP))));

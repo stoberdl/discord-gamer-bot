@@ -46,6 +46,8 @@ public final class RivalsCommandListener extends ListenerAdapter {
         case "remove" -> handleRemove(event);
         case "list" -> handleList(event);
         case "channel" -> handleChannel(event);
+        case "lookup" -> handleProfile(event, false);
+        case "refresh" -> handleProfile(event, true);
         default -> event.reply("Unknown subcommand.").setEphemeral(true).queue();
       }
     } catch (final RuntimeException e) {
@@ -115,6 +117,53 @@ public final class RivalsCommandListener extends ListenerAdapter {
       sb.append('\n');
     }
     event.reply(sb.toString()).queue();
+  }
+
+  /**
+   * On-demand profile: {@code lookup} shows current data (fast, no update
+   * click), {@code refresh} clicks the site's Update button first (can take
+   * several minutes while rivalsmeta reprocesses the profile).
+   */
+  private void handleProfile(final SlashCommandInteractionEvent event, final boolean update) {
+    final String raw = event.getOption("player", OptionMapping::getAsString);
+    if (raw == null || raw.isBlank()) {
+      event.reply("Give me a tracked player's name or a rivalsmeta UID.")
+          .setEphemeral(true).queue();
+      return;
+    }
+    final String query = raw.trim();
+
+    String uid = null;
+    String display = null;
+    if (query.matches("\\d{5,}")) {
+      uid = query;
+      final Optional<RivalsRoster.Entry> tracked = RivalsRoster.findByUid(uid);
+      if (tracked.isPresent()) {
+        display = tracked.get().name;
+      }
+    } else {
+      final Optional<RivalsRoster.Entry> byName = RivalsRoster.all().stream()
+          .filter(e -> e.name != null && e.name.equalsIgnoreCase(query))
+          .findFirst();
+      if (byName.isEmpty()) {
+        event.reply("❓ **" + query + "** isn't on the roster - use the name from "
+            + "`/rivalstrack list` or a numeric rivalsmeta UID.").setEphemeral(true).queue();
+        return;
+      }
+      uid = byName.get().uid;
+      display = byName.get().name;
+    }
+
+    event.deferReply().queue();
+    if (update) {
+      event.getHook().sendMessage("⏳ Hitting the update button on rivalsmeta - "
+          + "fresh profile can take a few minutes to process.").queue();
+    }
+    RivalsMatchTracker.profileNow(uid, display, update,
+        embed -> event.getHook().sendMessageEmbeds(embed).queue(null,
+            err -> logger.warn("Rivals profile: failed to send embed: {}", err.getMessage())),
+        reason -> event.getHook().sendMessage("❌ " + reason).queue(null,
+            err -> logger.warn("Rivals profile: failed to send error: {}", err.getMessage())));
   }
 
   private void handleChannel(final SlashCommandInteractionEvent event) {
