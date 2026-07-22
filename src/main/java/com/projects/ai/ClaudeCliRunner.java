@@ -159,6 +159,7 @@ public final class ClaudeCliRunner {
             effectiveModel("claude-opus-4-8"));
       }
       ClaudeCallLog.emit("coding", effectiveModel("claude-opus-4-8"), resumeSessionId);
+      logCommandSizes("[coding]", cmd);
       final String raw = runProcessCapture(cmd, TIMEOUT_SECONDS);
       if (raw == null || raw.isEmpty()) {
         logger.warn("[CODING] empty CLI output — returning null (see stderr above)");
@@ -401,6 +402,8 @@ public final class ClaudeCliRunner {
       logger.info("Running claude CLI (NEW chat session): model={}, tools={}", model, allowedTools);
     }
     ClaudeCallLog.emit("chat", model, resumeSessionId);
+    logCommandSizes(resumeSessionId != null && !resumeSessionId.isEmpty() ? "[chat/resume]" : "[chat/new]",
+        command);
 
     // Hand this invocation a short-lived, scoped Discord tool bridge token so Claude can reach the
     // live server through the `discord` helper. Revoked in finally when the turn ends.
@@ -529,6 +532,7 @@ public final class ClaudeCliRunner {
         model, allowedTools, conversationContext != null && !conversationContext.isEmpty(),
         systemPromptOverride != null);
     ClaudeCallLog.emit("execute", model, null);
+    logCommandSizes("[execute]", command);
 
     try {
       final ProcessBuilder pb = new ProcessBuilder(command);
@@ -614,6 +618,48 @@ public final class ClaudeCliRunner {
 
   private static String getDevNull() {
     return System.getProperty("os.name").toLowerCase().contains("win") ? "NUL" : "/dev/null";
+  }
+
+  /**
+   * Linux caps a single argv entry at MAX_ARG_STRLEN (32 pages = 131072 bytes), independent of the
+   * ~2MB total ARG_MAX. Passing one arg over this fails exec with errno 7 ("Argument list too long").
+   */
+  private static final int MAX_ARG_BYTES = 128 * 1024;  /** Start warning once any single arg passes this share of the hard limit, before it actually breaks. */
+  private static final int ARG_WARN_BYTES = 100 * 1024;
+
+  /**
+   * Logs the size profile of a claude CLI invocation right before exec so it lands in the #logs
+   * mirror: arg count, total bytes, and the largest single argument together with the flag it
+   * belongs to. Escalates to WARN as any arg nears {@link #MAX_ARG_BYTES} and ERROR once it would
+   * exceed it (which is exactly what silently broke every call when the master log was inlined).
+   * Argument VALUES are never logged — they can be 100KB+; only flag names and byte counts.
+   */
+  private static void logCommandSizes(final String label, final List<String> command) {
+    int total = 0;
+    int maxBytes = 0;
+    String maxWhat = "";
+    final StringBuilder heavy = new StringBuilder();
+    for (int i = 0; i < command.size(); i++) {
+      final int bytes = command.get(i).getBytes(StandardCharsets.UTF_8).length;
+      total += bytes;
+      if (bytes >= 1024) {        final String owner = (i > 0 && command.get(i - 1).startsWith("--")) ? command.get(i - 1) : "arg" + i;
+        if (heavy.length() > 0) heavy.append(", ");
+        heavy.append(owner).append('=').append(bytes);
+        if (bytes > maxBytes) { maxBytes = bytes; maxWhat = owner; }
+      }
+    }
+    final String msg = String.format(
+        "%s claude cmd: %d args, total=%d bytes, largest single arg=%d bytes (%s), single-arg limit=%d; "
+        + "heavy args: %s", label, command.size(), total, maxBytes, maxWhat, MAX_ARG_BYTES,
+        heavy.length() == 0 ? "none" : heavy.toString());
+    if (maxBytes >= MAX_ARG_BYTES) {
+      logger.error("{} — a single arg is over the OS limit; exec will fail with E2BIG (errno 7). "
+          + "Move that payload off the command line (pass a file reference instead).", msg);
+    } else if (maxBytes >= ARG_WARN_BYTES) {
+      logger.warn("{} — nearing the single-arg limit.", msg);
+    } else {
+      logger.info(msg);
+    }
   }
 
   private static final String SYSTEM_PROMPT =
@@ -1072,6 +1118,7 @@ public final class ClaudeCliRunner {
     cmd.add(context);
 
     ClaudeCallLog.emit("lurker-haiku", "claude-haiku-4-5", null);
+    logCommandSizes("[lurker-haiku]", cmd);
     try {
       final ProcessBuilder pb = new ProcessBuilder(cmd);
       pb.directory(new File(PROJECT_DIR));
@@ -1130,6 +1177,7 @@ public final class ClaudeCliRunner {
 
     logger.info("[LURKER] Running sonnet (haiku approved)");
     ClaudeCallLog.emit("lurker-sonnet", "sonnet", null);
+    logCommandSizes("[lurker-sonnet]", cmd);
     try {
       final ProcessBuilder pb = new ProcessBuilder(cmd);
       pb.directory(new File(PROJECT_DIR));

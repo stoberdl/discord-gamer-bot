@@ -1329,15 +1329,24 @@ public final class MessageListener extends ListenerAdapter {
   }
 
   private static String loadMasterLog() {
-    try {
-      final File f = new File("logs/master_log.md");
-      if (!f.exists()) return null;
-      final String content = Files.readString(f.toPath());
-      return "## Server Knowledge (master_log)\n" + content;
-    } catch (final Exception e) {
-      logger.debug("Could not load master_log: {}", e.getMessage());
-      return null;
-    }
+    // Do NOT inline the master log. It is R's long-term memory and grows unbounded (nightly
+    // compaction appends a dated entry every day). Dumping the whole file made the conversation
+    // context arg cross Linux's 128KB single-argument limit (MAX_ARG_STRLEN), so every claude call
+    // failed exec with errno 7 ("Argument list too long"). It also billed the entire log on every
+    // turn. Instead we hand R a lean reference and let it Read/Grep the file on demand with the
+    // tools it already has (Read, Grep, Glob, Bash), pulling only the part a given reply needs.
+    final File f = new File("logs/master_log.md");
+    if (!f.exists()) return null;
+    return "## Server Memory (reference, do not expect it inline)\n"
+        + "R's long-term server knowledge lives in `logs/master_log.md` (relative to the working "
+        + "directory). It holds member profiles + IRL facts, server lore/events, relationship notes, "
+        + "and dated nightly compaction entries. It is large and grows daily, so it is intentionally "
+        + "NOT pasted here.\n"
+        + "When a reply genuinely needs history about a specific member, a past event, an inside "
+        + "joke, or a relationship detail, use your Read/Grep tools to pull just the relevant slice "
+        + "(e.g. `Grep` the person's island name or Discord username in `logs/master_log.md`, then "
+        + "`Read` around the hits). For casual one-liners, don't read it - stay fast. Never invent "
+        + "facts about members; if it isn't in the log or the conversation, don't claim it.";
   }
 
   /**
