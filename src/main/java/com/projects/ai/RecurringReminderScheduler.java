@@ -4,14 +4,20 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import net.dv8tion.jda.api.JDA;
 import org.slf4j.Logger;
@@ -24,6 +30,8 @@ public final class RecurringReminderScheduler {
   private static final Path CONFIG_FILE = Path.of("data", "recurring_reminders.json");
   private static final Path STATE_FILE = Path.of("data", "recurring_reminders_state.json");
   private static final Gson GSON = new Gson();
+  private static final HttpClient HTTP =
+      HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
 
   private static final ScheduledExecutorService scheduler =
       Executors.newSingleThreadScheduledExecutor(r -> {
@@ -92,7 +100,7 @@ public final class RecurringReminderScheduler {
     saveState();
 
     final String userId = r.get("userId").getAsString();
-    final String message = r.get("message").getAsString();
+    final String message = resolveMessage(r);
     jda.retrieveUserById(userId).queue(
         user -> user.openPrivateChannel().queue(
             channel -> channel.sendMessage(message).queue(
@@ -100,6 +108,46 @@ public final class RecurringReminderScheduler {
                 err -> logger.error("Recurring reminder '{}' send failed: {}", id, err.getMessage())),
             err -> logger.error("Recurring reminder '{}' openPrivateChannel failed: {}", id, err.getMessage())),
         err -> logger.error("Recurring reminder '{}' user {} not found: {}", id, userId, err.getMessage()));
+  }
+
+  
+  private static String resolveMessage(final JsonObject r) {
+    final String fallback = r.has("message") ? r.get("message").getAsString() : "";
+    if (!r.has("source") || !"quote_or_fact".equals(r.get("source").getAsString())) {
+      return fallback;
+    }
+    final boolean quote = ThreadLocalRandom.current().nextBoolean();
+    try {
+      return quote ? fetchQuote() : fetchFunFact();
+    } catch (final Exception e) {
+      logger.warn("[text kept private]", e);
+      return fallback;
+    }
+  }
+
+  private static String fetchQuote() throws Exception {
+    final String body = httpGet("https://zenquotes.io/api/random");
+    final JsonObject o = JsonParser.parseString(body).getAsJsonArray().get(0).getAsJsonObject();
+    return "💪 " + o.get("q").getAsString().trim() + " - " + o.get("a").getAsString().trim();
+  }
+
+  private static String fetchFunFact() throws Exception {
+    final String body = httpGet("[text kept private]");
+    final JsonObject o = JsonParser.parseString(body).getAsJsonObject();
+    return "🧠 fun fact: " + o.get("text").getAsString().trim();
+  }
+
+  private static String httpGet(final String url) throws Exception {
+    final HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+        .timeout(Duration.ofSeconds(8))
+        .header("Accept", "application/json")
+        .GET()
+        .build();
+    final HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+    if (resp.statusCode() / 100 != 2) {
+      throw new IllegalStateException("HTTP " + resp.statusCode() + " from " + url);
+    }
+    return resp.body();
   }
 
   private static void loadState() {
