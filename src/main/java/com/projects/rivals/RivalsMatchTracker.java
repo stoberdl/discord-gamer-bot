@@ -303,10 +303,7 @@ public final class RivalsMatchTracker {
     final String content = kickoff
         ? "🕷️ **MARVEL RIVALS** · now tracking **" + display + "** · recent matches"
         : "🕷️ **MARVEL RIVALS** · **" + display + "** · " + fresh.size() + " new match(es)";
-    final String mention = entry.discordUserId != null && !entry.discordUserId.isBlank()
-        ? " · <@" + entry.discordUserId + ">" : "";
-
-    if (!postEmbed(content + mention, display, uid, fresh)) {
+    if (!postEmbed(content, display, uid, fresh)) {
       logger.warn("Rivals tracker: post failed for {} - matches stay unseen for retry", uid);
       return false;
     }
