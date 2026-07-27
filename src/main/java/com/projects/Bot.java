@@ -24,6 +24,8 @@ import java.util.EnumSet;
 import java.util.List;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
+import net.dv8tion.jda.api.interactions.IntegrationType;
+import net.dv8tion.jda.api.interactions.InteractionContextType;
 import net.dv8tion.jda.api.interactions.commands.Command;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
@@ -243,7 +245,11 @@ public final class Bot {
             Commands.slash("listemoji", "List the bot's application emojis, newest first"),
             Commands.slash("member9", "Ask Member9 anything - works like @mentioning him")
                 .addOption(OptionType.STRING, "message", "What you want to ask or say", true)
-                .setGuildOnly(false))
+                .setIntegrationTypes(IntegrationType.GUILD_INSTALL, IntegrationType.USER_INSTALL)
+                .setContexts(
+                    InteractionContextType.GUILD,
+                    InteractionContextType.BOT_DM,
+                    InteractionContextType.PRIVATE_CHANNEL))
         .queue(
             success -> logger.info("Slash commands registered successfully!"),
             failure -> logger.error("Failed to register slash commands: ", failure));
