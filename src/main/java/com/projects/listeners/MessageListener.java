@@ -88,15 +88,15 @@ public final class MessageListener extends ListenerAdapter {
    * When a user replies in their DMs to a message the bot DM'd them, forward that reply back to
    * the channel where the DM was initiated, as a quoted reply to the original triggering message.
    */
-  private void handleDmReply(final MessageReceivedEvent event) {
+  private boolean handleDmReply(final MessageReceivedEvent event) {
     final com.projects.ai.DmReplyStore.Origin origin =
         com.projects.ai.DmReplyStore.take(event.getAuthor().getId());
     if (origin == null) {
-      return;
+      return false;
     }
     final TextChannel channel = event.getJDA().getTextChannelById(origin.channelId());
     if (channel == null) {
-      return;
+      return false;
     }
     final String replyText = getEffectiveContent(event.getMessage());
     final String quoted = replyText.isBlank() ? "> (no text)"
@@ -105,15 +105,11 @@ public final class MessageListener extends ListenerAdapter {
     channel.retrieveMessageById(origin.messageId()).queue(
         original -> original.reply(body).queue(),
         err -> channel.sendMessage(body).queue());
+    return true;
   }
 
   public void onMessageReceived(final MessageReceivedEvent event) {
     if (event.getAuthor().isBot()) {
-      return;
-    }
-
-    if (!event.isFromGuild()) {
-      handleDmReply(event);
       return;
     }
 
@@ -125,6 +121,18 @@ public final class MessageListener extends ListenerAdapter {
     // Prevent memory leak - cap at 500 entries
     if (processedMessages.size() > 500) {
       processedMessages.clear();
+    }
+
+    if (!event.isFromGuild()) {
+      // Forwarding a reply the user made back in their DMs takes priority.
+      if (handleDmReply(event)) {
+        return;
+      }
+      if (com.projects.ai.ChatSessionStore.getRecentChannelSession(event.getChannel().getId()) != null
+          && !getEffectiveContent(event.getMessage()).isBlank()) {
+        handleBotMention(event);
+      }
+      return;
     }
 
     final String messageContent = getEffectiveContent(event.getMessage());

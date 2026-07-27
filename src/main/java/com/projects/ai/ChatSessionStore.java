@@ -78,12 +78,8 @@ public final class ChatSessionStore {
     return ask.sessionId();
   }
 
-  // --- channel sessions -----------------------------------------------------
-  // The most recent chat session per channel. An `r <text>` or @ message resumes it if it's
-  // fresh (any user can pick up any session); older than the TTL starts a new session.
-  // Replies bypass this entirely (message-id mapping above, no time limit).
 
-  private static final long CHANNEL_SESSION_TTL_MS = 30 * 60 * 1000L;
+  private static final long CHANNEL_SESSION_TTL_MS = 2 * 60 * 60 * 1000L;
 
   private record ChannelSession(String sessionId, long at) {}
 
@@ -97,7 +93,7 @@ public final class ChatSessionStore {
     }
   }
 
-  
+  /** The channel's most recent session id if the last turn was within the TTL, else null. */
   public static String getRecentChannelSession(final String channelId) {
     final ChannelSession cs = channelId == null ? null : CHANNEL_SESSIONS.get(channelId);
     if (cs == null) {
