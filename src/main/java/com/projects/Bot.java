@@ -240,7 +240,10 @@ public final class Bot {
                     new SubcommandData("channel", "Set the channel for Rivals tracking output")
                         .addOption(
                             OptionType.CHANNEL, "channel", "Target channel (defaults to here)", false)),
-            Commands.slash("listemoji", "List the bot's application emojis, newest first"))
+            Commands.slash("listemoji", "List the bot's application emojis, newest first"),
+            Commands.slash("member9", "Ask Member9 anything - works like @mentioning him")
+                .addOption(OptionType.STRING, "message", "What you want to ask or say", true)
+                .setGuildOnly(false))
         .queue(
             success -> logger.info("Slash commands registered successfully!"),
             failure -> logger.error("Failed to register slash commands: ", failure));

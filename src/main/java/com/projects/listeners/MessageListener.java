@@ -1328,7 +1328,7 @@ public final class MessageListener extends ListenerAdapter {
     }
   }
 
-  private static String loadMasterLog() {
+  static String loadMasterLog() {
     // Do NOT inline the master log. It is R's long-term memory and grows unbounded (nightly
     // compaction appends a dated entry every day). Dumping the whole file made the conversation
     // context arg cross Linux's 128KB single-argument limit (MAX_ARG_STRLEN), so every claude call

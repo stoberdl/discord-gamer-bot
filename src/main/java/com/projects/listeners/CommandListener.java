@@ -53,6 +53,7 @@ public class CommandListener extends ListenerAdapter {
       case "rg" -> handleRandomGame(event);
       case "addword" -> handleAddWord(event);
       case "listemoji" -> handleListEmoji(event);
+      case "member9" -> handleAsk(event);
       default -> {}
     }
   }
@@ -490,6 +491,128 @@ public class CommandListener extends ListenerAdapter {
       return;
     }
     event.reply("Added **" + word + "** to di list. " + FlairWordList.size() + " word(s) total.").queue();
+  }
+
+
+  private static final int MAX_DISCORD_LENGTH = 2000;
+  private static final int MAX_CHUNKS = 5;
+  /** Strips a Claude blocking-question wrapper (%%ASK{...}%%) down to just the question text. */
+  private static final Pattern ASK_PATTERN = Pattern.compile("%%ASK\\{.*?\\}%%", Pattern.DOTALL);
+
+  private void handleAsk(final SlashCommandInteractionEvent event) {
+    final OptionMapping messageOption = event.getOption("message");
+    final String message = messageOption != null ? messageOption.getAsString().trim() : "";
+    if (message.isEmpty()) {
+      event.reply("Say something.").setEphemeral(true).queue();
+      return;
+    }
+
+    if (com.projects.ai.JailbreakFilter.isJailbreakAttempt(message)) {
+      event.reply("Yuh really ah try dat? 😒 Mi nuh swing dat way widout consent bredda. Step off.")
+          .setEphemeral(true).queue();
+      return;
+    }
+
+    // AI responses are slow (web searches, tools) - defer so we get 15 minutes to reply.
+    event.deferReply().queue();
+
+    final String userId = event.getUser().getId();
+    final String requesterName = event.getUser().getName();
+    final boolean fromGuild = event.isFromGuild();
+    final String guildId = fromGuild ? event.getGuild().getId() : null;
+    final String channelId = event.getChannel().getId();
+    final Member member = event.getMember();
+
+    // Match the mention path's default model: opus for opus guilds, sonnet elsewhere / in DMs.
+    final boolean opusGuild = fromGuild && com.projects.botconfig.AiConfig.isOpusGuild(guildId);
+    final String model = opusGuild ? "opus-medium" : "sonnet";
+
+    Thread.startVirtualThread(() -> {
+      try {
+        final String allowedTools = com.projects.botconfig.AiConfig.getChatToolsFlag(userId);
+
+        String conversationContext = MessageListener.loadMasterLog();
+        if (fromGuild && member != null) {
+          final String serverContext =
+              com.projects.ai.ServerContextBuilder.build(event.getGuild(), member);
+          conversationContext = (conversationContext == null || conversationContext.isEmpty())
+              ? serverContext : conversationContext + "\n\n" + serverContext;
+        }
+
+        com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
+            "slash-member9", channelId, userId);
+        final com.projects.ai.ClaudeCliRunner.ChatTurn turn =
+            com.projects.ai.ClaudeCliRunner.runChatTurn(
+                message, model, allowedTools, conversationContext, userId,
+                null, null, channelId, guildId);
+        final String response = turn.text();
+        final String newSessionId = turn.sessionId();
+
+        // Track the channel's latest session so follow-up @/r messages can pick it up.
+        com.projects.ai.ChatSessionStore.putChannelSession(channelId, newSessionId);
+
+        final var result = com.projects.ai.DiscordCommandExecutor.parseAndExecute(
+            response, event.getJDA(), channelId, member, null);
+
+        boolean sentSomething = false;
+        if (result.hasText() && !result.text().isBlank()) {
+          final String textToSend = ASK_PATTERN.matcher(result.text()).replaceAll("").trim();
+          if (!textToSend.isEmpty()) {
+            com.projects.ai.ConversationLogger.logResponse("[slash] " + textToSend, model);
+            sendChunkedFollowup(event, textToSend);
+            sentSomething = true;
+          }
+        }
+        if (result.hasEmbeds()) {
+          event.getHook().sendMessageEmbeds(result.embeds()).queue();
+          sentSomething = true;
+        }
+        if (result.hasGifs()) {
+          for (final String gifUrl : result.gifUrls()) {
+            event.getHook().sendMessage(gifUrl).queue();
+          }
+          sentSomething = true;
+        }
+        if (result.hasImages()) {
+          for (final String imagePath : result.imagePaths()) {
+            final java.io.File imageFile = new java.io.File(imagePath);
+            if (imageFile.exists()) {
+              event.getHook()
+                  .sendFiles(net.dv8tion.jda.api.utils.FileUpload.fromData(imageFile, imageFile.getName()))
+                  .queue(msg -> imageFile.delete());
+              sentSomething = true;
+            }
+          }
+        }
+
+        if (!sentSomething) {
+          event.getHook().sendMessage("...").queue();
+        }
+      } catch (final Exception e) {
+        logger.error("[slash-member9] failed for {}", requesterName, e);
+        event.getHook().sendMessage("rahtid - something broke: " + e.getMessage()).queue();
+      }
+    });
+  }
+
+  
+  private void sendChunkedFollowup(final SlashCommandInteractionEvent event, final String text) {
+    if (text.length() <= MAX_DISCORD_LENGTH) {
+      event.getHook().sendMessage(text).setSuppressEmbeds(true).queue();
+      return;
+    }
+    int offset = 0;
+    int sent = 0;
+    while (offset < text.length() && sent < MAX_CHUNKS) {
+      int end = Math.min(offset + MAX_DISCORD_LENGTH, text.length());
+      if (end < text.length()) {
+        final int nl = text.lastIndexOf('\n', end);
+        if (nl > offset) end = nl;
+      }
+      event.getHook().sendMessage(text.substring(offset, end)).setSuppressEmbeds(true).queue();
+      offset = end;
+      sent++;
+    }
   }
 
   private void handleSavedReadyCheck(
