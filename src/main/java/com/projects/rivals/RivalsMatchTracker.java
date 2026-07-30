@@ -77,6 +77,8 @@ public final class RivalsMatchTracker {
     boolean baselined;
     final LinkedHashSet<String> seenMatchUids = new LinkedHashSet<>();
     Integer lastRsTotal;
+    
+    long lastSeenTs;
   }
 
   /** uid -> tracking state (persisted). */
@@ -118,7 +120,7 @@ public final class RivalsMatchTracker {
       final java.util.function.Consumer<String> onFail) {
     SCHED.execute(() -> {
       try {
-        final Optional<JsonObject> result = runScraper(uid, update);
+        final Optional<JsonObject> result = runScraper(uid, update, 0L);
         if (update) {
           lastCycleEndMs = System.currentTimeMillis();        }
         if (result.isEmpty()) {
@@ -191,6 +193,7 @@ public final class RivalsMatchTracker {
     st.baselined = true;
     trimSeen(st);
     updateLastRs(st, newestFirst);
+    advanceHighWater(st, newestFirst);
     saveState();
     scheduleNext(uid, ThreadLocalRandom.current()
         .nextLong(MIN_DELAY_MINUTES, MAX_DELAY_MINUTES + 1));
@@ -257,7 +260,13 @@ public final class RivalsMatchTracker {
   }
 
   private static boolean cycle(final String uid, final RivalsRoster.Entry entry) {
-    final Optional<JsonObject> result = runScraper(uid, true);
+    final PlayerState st;
+    synchronized (RivalsMatchTracker.class) {
+      st = players.computeIfAbsent(uid, k -> new PlayerState());
+    }
+
+    final long since = st.baselined ? st.lastSeenTs : 0L;
+    final Optional<JsonObject> result = runScraper(uid, true, since);
     if (result.isEmpty()) {
       logger.warn("Rivals tracker: scraper returned nothing for {} - retrying soon", uid);
       return false;
@@ -266,13 +275,8 @@ public final class RivalsMatchTracker {
     final String update = optString(json, "update");
     final JsonArray matches = json.has("matches") ? json.getAsJsonArray("matches")
         : new JsonArray();
-    logger.info("Rivals tracker: {} scraped - update={}, {} match(es) returned",
-        uid, update, matches.size());
-
-    final PlayerState st;
-    synchronized (RivalsMatchTracker.class) {
-      st = players.computeIfAbsent(uid, k -> new PlayerState());
-    }
+    logger.info("Rivals tracker: {} scraped - update={}, since={}, {} match(es) returned",
+        uid, update, since, matches.size());
 
     final String display = entry.name != null && !entry.name.isBlank()
         ? entry.name : optString(json, "name");
@@ -291,6 +295,8 @@ public final class RivalsMatchTracker {
       }
       fresh.add(m);
     }
+
+    advanceHighWater(st, matches);
 
     if (fresh.isEmpty()) {
       logger.info("Rivals tracker: no new matches for {}", uid);
@@ -330,6 +336,26 @@ public final class RivalsMatchTracker {
     }
   }
 
+  
+  private static void advanceHighWater(final PlayerState st, final JsonArray matches) {
+    final long newest = newestTimestamp(matches);
+    if (newest > st.lastSeenTs) {
+      st.lastSeenTs = newest;
+    }
+  }
+
+  
+  static long newestTimestamp(final JsonArray matches) {
+    long max = 0;
+    for (final JsonElement el : matches) {
+      final long ts = optLong(el.getAsJsonObject(), "timestamp", 0);
+      if (ts > max) {
+        max = ts;
+      }
+    }
+    return max;
+  }
+
   private static void trimSeen(final PlayerState st) {
     while (st.seenMatchUids.size() > MAX_SEEN_PER_PLAYER) {
       final var it = st.seenMatchUids.iterator();
@@ -340,12 +366,17 @@ public final class RivalsMatchTracker {
 
   // ── scraper invocation ──────────────────────────────────────────────────
 
-  private static Optional<JsonObject> runScraper(final String uid, final boolean update) {
+  private static Optional<JsonObject> runScraper(final String uid, final boolean update,
+      final long since) {
     try {
       final List<String> cmd = new ArrayList<>(
           List.of("node", SCRAPER.toString(), "--uid", uid));
       if (!update) {
         cmd.add("--no-update");
+      }
+      if (since > 0) {
+        cmd.add("--since");
+        cmd.add(Long.toString(since));
       }
       final ProcessBuilder pb = new ProcessBuilder(cmd);
       pb.directory(new File(AppPaths.PROJECT_DIR));
@@ -546,6 +577,10 @@ public final class RivalsMatchTracker {
     return has(o, key) ? o.get(key).getAsInt() : def;
   }
 
+  private static long optLong(final JsonObject o, final String key, final long def) {
+    return has(o, key) ? o.get(key).getAsLong() : def;
+  }
+
   private static boolean bool(final JsonObject o, final String key) {
     return has(o, key) && o.get(key).getAsBoolean();
   }
@@ -568,6 +603,9 @@ public final class RivalsMatchTracker {
             }
             if (has(o, "lastRsTotal")) {
               st.lastRsTotal = o.get("lastRsTotal").getAsInt();
+            }
+            if (has(o, "lastSeenTs")) {
+              st.lastSeenTs = o.get("lastSeenTs").getAsLong();
             }
             players.put(e.getKey(), st);
           }
@@ -592,6 +630,9 @@ public final class RivalsMatchTracker {
         o.add("seenMatchUids", ids);
         if (e.getValue().lastRsTotal != null) {
           o.addProperty("lastRsTotal", e.getValue().lastRsTotal);
+        }
+        if (e.getValue().lastSeenTs > 0) {
+          o.addProperty("lastSeenTs", e.getValue().lastSeenTs);
         }
         playersJson.add(e.getKey(), o);
       }

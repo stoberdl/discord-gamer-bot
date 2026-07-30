@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.util.List;
@@ -104,6 +105,22 @@ class RivalsMatchTrackerTest {
     assertEquals("refresh still processing - showing latest",
         RivalsMatchTracker.updateLabel("timeout"));
     assertEquals("no refresh requested", RivalsMatchTracker.updateLabel("skipped"));
+  }
+
+  @Test
+  void newestTimestampPicksTheLatestAcrossBatch() {
+    final JsonArray batch = new JsonArray();
+    batch.add(match("{\"match_uid\":\"a\",\"timestamp\":1784322951}"));
+    batch.add(match("{\"match_uid\":\"b\",\"timestamp\":1784763868}"));    batch.add(match("{\"match_uid\":\"c\",\"timestamp\":1784067729}"));
+    assertEquals(1784763868L, RivalsMatchTracker.newestTimestamp(batch));
+  }
+
+  @Test
+  void newestTimestampIsZeroForEmptyOrMissing() {
+    assertEquals(0L, RivalsMatchTracker.newestTimestamp(new JsonArray()));
+    final JsonArray noTs = new JsonArray();
+    noTs.add(match("{\"match_uid\":\"a\"}"));
+    assertEquals(0L, RivalsMatchTracker.newestTimestamp(noTs));
   }
 
   @Test

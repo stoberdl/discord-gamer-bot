@@ -37,7 +37,7 @@ function rankFromLevel(level) {
 
 function parseArgs(argv) {
   const out = {
-    uid: null, update: true, limit: 20, waitSecs: 420, pollSecs: 25,
+    uid: null, update: true, limit: 20, since: 0, waitSecs: 420, pollSecs: 25,
     pretty: false, roster: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -47,6 +47,7 @@ function parseArgs(argv) {
       case '--uid': case '-u': out.uid = next(); break;
       case '--no-update': out.update = false; break;
       case '--limit': case '-l': out.limit = parseInt(next(), 10); break;
+      case '--since': out.since = parseInt(next(), 10) || 0; break;
       case '--wait-secs': out.waitSecs = parseInt(next(), 10); break;
       case '--poll-secs': out.pollSecs = parseInt(next(), 10); break;
       case '--pretty': case '-p': out.pretty = true; break;
@@ -245,7 +246,7 @@ function parseMatch(raw, playerId, roster, mapTable) {
   };
 }
 
-async function fetchPagedHistory(page, uid, limit, season) {
+async function fetchPagedHistory(page, uid, limit, season, since = 0) {
   const out = [];
   try {
     let skip = 0;
@@ -262,6 +263,7 @@ async function fetchPagedHistory(page, uid, limit, season) {
       if (!list.length) break;
       out.push(...list);
       skip += list.length;
+      if (since > 0 && list.some((m) => num(m.match_time_stamp) < since)) break;
     }
     return out.length ? out : null;
   } catch (e) {
@@ -344,15 +346,21 @@ async function main() {
     const playerId = payload.player._id != null ? payload.player._id
       : (payload.player.info && payload.player.info.uid != null ? payload.player.info.uid : args.uid);
 
+    const SINCE_CAP = 100;
     let rawMatches = payload.match_history || [];
-    if (args.limit > rawMatches.length) {
-      const season = rawMatches.length ? rawMatches[0].match_season : null;
+    const season = rawMatches.length ? rawMatches[0].match_season : null;
+    if (args.since > 0) {
+      const paged = await fetchPagedHistory(page, args.uid, SINCE_CAP, season, args.since);
+      const base = paged && paged.length ? paged : rawMatches;
+      rawMatches = base.filter((m) => num(m.match_time_stamp) >= args.since);
+    } else if (args.limit > rawMatches.length) {
       const paged = await fetchPagedHistory(page, args.uid, args.limit, season);
       if (paged && paged.length > rawMatches.length) rawMatches = paged;
     }
 
+    const outLimit = args.since > 0 ? SINCE_CAP : args.limit;
     const matches = rawMatches
-      .slice(0, args.limit)
+      .slice(0, outLimit)
       .map((m) => parseMatch(m, playerId, roster, mapTable));
 
     const result = {
