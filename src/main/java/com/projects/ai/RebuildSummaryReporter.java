@@ -30,7 +30,32 @@ public final class RebuildSummaryReporter {
   private static final Path LAST_COMMIT_FILE =
       Paths.get(PROJECT_DIR, "logs/last_summarized_commit.txt");
 
-  private static final int MAX_DIFF_CHARS = 12000;
+  /**
+   * Diff budget sent to Claude. Kept well under Linux's ~128KB single-argument
+   * limit because the prompt goes to the CLI as an argv entry, not on stdin -
+   * overshooting that fails the whole call with errno 7.
+   */
+  private static final int MAX_DIFF_CHARS = 40000;
+
+  /**
+   * Generated blobs excluded from the diff. These are machine-written data files
+   * that say nothing about behaviour, and they are big enough to swallow the
+   * whole budget: {@code rivals_global_stats.json} alone is ~154KB and, because
+   * git emits diffs in path order, it starved every source file behind it - a
+   * 305KB rebuild diff summarised down to nothing but a JSON dump. The --stat
+   * still lists them, so their existence is visible without the contents.
+   */
+  private static final List<String> EXCLUDED_PATHS = List.of(
+      ":(exclude)logs",
+      ":(exclude)data/rivals_global_stats.json",
+      ":(exclude)data/rivals_hero_emojis.json",
+      ":(exclude)data/rivals_rank_emojis.json",
+      ":(exclude)data/ai_score_emojis.json",
+      "[text kept private]",
+      ":(exclude)*.png",
+      ":(exclude)*.jpg",
+      ":(exclude)*.flag",
+      ":(exclude)avatar_state.txt");
   private static final int CLAUDE_TIMEOUT_SEC = 150;
   private static final int MAX_DISCORD_CHARS = 1800;
 
@@ -119,9 +144,10 @@ public final class RebuildSummaryReporter {
     }
 
     final String range = (last != null && commitExists(last)) ? last + "..HEAD" : "HEAD~1..HEAD";
+    // --stat keeps every path visible (including the excluded blobs); the diff
+    // body spends its budget only on files whose contents are worth reading.
     final String stat = git("diff", "--stat", range, "--", ":(exclude)logs");
-    final String diff = git("diff", range, "--", ":(exclude)logs",
-        ":(exclude)*.png", ":(exclude)*.jpg", ":(exclude)*.flag", ":(exclude)avatar_state.txt");
+    final String diff = orderedDiff(range);
     final String commits = git("log", "--no-merges", "--format=- %s", range);
 
     if (diff == null || diff.isBlank()) {
@@ -142,6 +168,37 @@ public final class RebuildSummaryReporter {
         .queue();
     writeLastCommit(head);
     cleanup();
+  }
+
+  /**
+   * The diff, with real source code FIRST.
+   *
+   * <p>git emits diffs in path order, which on this repo means docs and data are
+   * handed over before {@code src/} - so on a large rebuild the truncation limit
+   * was reached while still inside the markdown, and the code that actually
+   * changed behaviour never got summarised. Source and scripts go first now, and
+   * everything else spends whatever budget is left.
+   */
+  private static String orderedDiff(final String range) {
+    final List<String> code = new ArrayList<>(List.of("diff", range, "--", "src", "scripts"));
+    final List<String> rest = new ArrayList<>(List.of("diff", range, "--", "."));
+    rest.add(":(exclude)src");
+    rest.add(":(exclude)scripts");
+    rest.addAll(EXCLUDED_PATHS);
+
+    final String codeDiff = safeBlank(git(code.toArray(new String[0])));
+    final String restDiff = safeBlank(git(rest.toArray(new String[0])));
+    if (codeDiff.isBlank()) {
+      return restDiff;
+    }
+    if (restDiff.isBlank()) {
+      return codeDiff;
+    }
+    return codeDiff + "\n" + restDiff;
+  }
+
+  private static String safeBlank(final String s) {
+    return s == null ? "" : s;
   }
 
   // ── Claude (Haiku) ───────────────────────────────────────────────────────
