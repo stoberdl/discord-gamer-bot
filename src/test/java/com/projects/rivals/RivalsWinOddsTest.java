@@ -22,6 +22,9 @@ class RivalsWinOddsTest {
   /** 37W/60 ranked, with a heavily-played map and a one-off map. */
   private static final String ODDS = """
       {"ranked_matches":60,"ranked_wins":37,
+       "matchups":[{"hero_id":1018,"matches":30,"wins":9},
+                   {"hero_id":1036,"matches":7,"wins":2},
+                   {"hero_id":1063,"matches":9,"wins":4}],
        "maps":{"1245":{"matches":1,"wins":1},
                "1311":{"matches":40,"wins":34}}}""";
 
@@ -78,13 +81,81 @@ class RivalsWinOddsTest {
     for (final String map : new String[] {"1311", "1245"}) {
       final RivalsWinOdds.Odds withMap =
           RivalsWinOdds.estimate(json(ODDS), List.of(), map, 0, 0);
-      assertEquals(0.0, withMap.mapDelta(), 1e-12, "map " + map + " must be inert");
-      assertEquals(none.probability(), withMap.probability(), 1e-12);
+      assertEquals(none.probability(), withMap.probability(), 1e-12,
+          "map " + map + " must be inert");
     }
-    assertEquals(40, RivalsWinOdds.estimate(json(ODDS), List.of(), "1311", 0, 0)
-        .mapSamples());
-    assertEquals(1, RivalsWinOdds.estimate(json(ODDS), List.of(), "1245", 0, 0)
-        .mapSamples());
+  }
+
+  @Test
+  void aPersonalMatchupNudgesButCannotDominate() {
+    final RivalsWinOdds.Odds base =
+        RivalsWinOdds.estimate(json(ODDS), 0, null, List.of(), null, 0, 0, 0);
+    final RivalsWinOdds.Odds bad =
+        RivalsWinOdds.estimate(json(ODDS), 0, null, List.of(1018), null, 0, 0, 0);
+    assertTrue(bad.matchupDelta() < 0, "was " + bad.matchupDelta());
+    assertTrue(bad.probability() < base.probability());
+    assertEquals(30, bad.matchupSamples());
+  }
+
+  @Test
+  void aTinyPersonalMatchupSampleBarelyCounts() {
+    // 2W/7 vs 1036 is nearly noise; it must move far less than the 30-game cell.
+    final RivalsWinOdds.Odds thin =
+        RivalsWinOdds.estimate(json(ODDS), 0, null, List.of(1036), null, 0, 0, 0);
+    final RivalsWinOdds.Odds thick =
+        RivalsWinOdds.estimate(json(ODDS), 0, null, List.of(1018), null, 0, 0, 0);
+    assertTrue(Math.abs(thin.matchupDelta()) < Math.abs(thick.matchupDelta()),
+        "thin=" + thin.matchupDelta() + " thick=" + thick.matchupDelta());
+  }
+
+  @Test
+  void thePersonalMatchupTermIsCapped() {
+    // A player who has lost every game against a hero must not be able to swamp
+    // the global draft and counter terms, however lopsided their record is.
+    final String awful = """
+        {"ranked_matches":300,"ranked_wins":150,
+         "matchups":[{"hero_id":1018,"matches":200,"wins":0}]}""";
+    final RivalsWinOdds.Odds o =
+        RivalsWinOdds.estimate(json(awful), 0, null, List.of(1018), null, 0, 0, 0);
+    assertTrue(o.matchupDelta() >= -0.30001,
+        "personal matchup must stay capped, was " + o.matchupDelta());
+  }
+
+  @Test
+  void personalMatchupsAreAveragedNotSummed() {
+    final RivalsWinOdds.Odds one =
+        RivalsWinOdds.estimate(json(ODDS), 0, null, List.of(1018), null, 0, 0, 0);
+    final RivalsWinOdds.Odds six = RivalsWinOdds.estimate(json(ODDS), 0, null,
+        List.of(1018, 1018, 1018, 1018, 1018, 1018), null, 0, 0, 0);
+    assertEquals(one.matchupDelta(), six.matchupDelta(), 1e-9);
+  }
+
+  @Test
+  void anUntrackedTeammateIsPricedFromRankWhenTheProfileIsMissing() {
+    // No ranked record at all: rather than dropping the player, fall back to how
+    // far their RS sits from their own team's mean.
+    final RivalsWinOdds.Odds above =
+        RivalsWinOdds.estimate(null, 0, null, List.of(), null, 4200, 4200, 4500);
+    final RivalsWinOdds.Odds below =
+        RivalsWinOdds.estimate(null, 0, null, List.of(), null, 4200, 4200, 3900);
+    assertNotNull(above);
+    assertNotNull(below);
+    assertTrue(above.probability() > below.probability(),
+        "a higher-ranked teammate should read better: "
+            + above.probability() + " vs " + below.probability());
+    // Nothing at all to go on -> no estimate rather than a made-up 50%.
+    assertNull(RivalsWinOdds.estimate(null, 0, null, List.of(), null, 0, 0, 0));
+  }
+
+  @Test
+  void soloRankAndTeamGapDoNotDoubleCount() {
+    // A player exactly at their team's level gets no solo-rank contribution, so
+    // the only rank effect left is the team-vs-team gap.
+    final RivalsWinOdds.Odds atTeamLevel =
+        RivalsWinOdds.estimate(json(ODDS), 0, null, List.of(), null, 4200, 4100, 4200);
+    final RivalsWinOdds.Odds teamGapOnly =
+        RivalsWinOdds.estimate(json(ODDS), 0, null, List.of(), null, 4200, 4100, 0);
+    assertEquals(teamGapOnly.rankDelta(), atTeamLevel.rankDelta(), 1e-9);
   }
 
   @Test
@@ -132,6 +203,7 @@ class RivalsWinOddsTest {
     assertEquals(base.probability(), same.probability(), 1e-9);
     assertEquals(0.0, same.draftDelta(), 1e-12);
     assertEquals(0.0, same.counterDelta(), 1e-12);
+    assertEquals(0.0, same.matchupDelta(), 1e-12);
   }
 
   @Test

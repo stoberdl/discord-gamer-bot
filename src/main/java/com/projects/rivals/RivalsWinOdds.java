@@ -37,6 +37,10 @@ public final class RivalsWinOdds {
    * {@code logs/rivals_scoreboards/} hold every lineup plus the outcome.
    */
   private static final double DRAFT_SCALE = 0.7;
+  
+  private static final double K_MATCHUP = 24;
+  
+  private static final double MAX_PERSONAL_MATCHUP = 0.30;
   /** RS difference equal to one logit. Uncalibrated; deliberately conservative. */
   private static final double RS_SCALE = 400;
   /** Set false to drop the rank-gap term. */
@@ -49,7 +53,7 @@ public final class RivalsWinOdds {
 
   /** An estimate plus the breakdown, so the reasoning stays inspectable. */
   public record Odds(double probability, double baseline, double draftDelta,
-      double counterDelta, double mapDelta, double rankDelta, int mapSamples) {
+      double counterDelta, double matchupDelta, double rankDelta, int matchupSamples) {
 
     /** Estimate as a percent to one decimal, e.g. {@code 63.4}. */
     public double percent() {
@@ -93,44 +97,107 @@ public final class RivalsWinOdds {
   public static Odds estimate(final JsonObject odds, final int ourHeroId,
       final List<Integer> ourHeroIds, final List<Integer> enemyHeroIds,
       final String mapId, final double teamRs, final double enemyRs) {
-    if (odds == null) {
-      return null;
-    }
-    final int rankedMatches = optInt(odds, "ranked_matches", 0);
-    final int rankedWins = optInt(odds, "ranked_wins", 0);
-    if (rankedMatches <= 0) {
+    return estimate(odds, ourHeroId, ourHeroIds, enemyHeroIds, mapId, teamRs, enemyRs, 0);
+  }
+
+  /**
+   * Same, plus this player's own rank score.
+   *
+   * <p>{@code playerRs} does two jobs. For a player we have no ranked record for
+   * - every untracked teammate - it IS the skill estimate, which is what lets
+   * them be priced without scraping their profile. For everyone it also supplies
+   * the solo-rank term: how far above or below their own team's level they are.
+   * That is orthogonal to the team-vs-team rank gap, so the two do not
+   * double-count: one compares the lobbies, the other compares a player to the
+   * teammates they are being averaged with.
+   *
+   * @param playerRs this player's {@code rs_total}, or 0 if unknown
+   */
+  public static Odds estimate(final JsonObject odds, final int ourHeroId,
+      final List<Integer> ourHeroIds, final List<Integer> enemyHeroIds,
+      final String mapId, final double teamRs, final double enemyRs,
+      final double playerRs) {
+
+    final int rankedMatches = odds == null ? 0 : optInt(odds, "ranked_matches", 0);
+    final int rankedWins = odds == null ? 0 : optInt(odds, "ranked_wins", 0);
+    final boolean haveRecord = rankedMatches > 0;
+
+    // Without a ranked record we are not stuck: rank score is already in the
+    // scoreboard for all twelve players, so an untracked teammate is priced off
+    // how far their RS sits from their own team's mean. With neither, there is
+    // genuinely nothing to say about this player.
+    final double soloRank = USE_RANK_GAP && playerRs > 0 && teamRs > 0
+        ? (playerRs - teamRs) / RS_SCALE : 0;
+    if (!haveRecord && soloRank == 0) {
       return null;
     }
 
-    final double baseline = shrink(rankedWins, rankedMatches, 0.5, K_BASELINE);
+    final double baseline =
+        haveRecord ? shrink(rankedWins, rankedMatches, 0.5, K_BASELINE) : 0.5;
     final double baseLogit = logit(baseline);
 
     final double draftDelta =
         DRAFT_SCALE * RivalsGlobalStats.draftDelta(ourHeroIds, enemyHeroIds);
     final double counterDelta = RivalsGlobalStats.counterDelta(ourHeroId, enemyHeroIds);
 
-    double mapDelta = 0;
-    int mapSamples = 0;
-    final int[] mapWl = mapFor(odds, mapId);
-    if (mapWl != null) {
-      mapSamples = mapWl[1];
-      if (USE_MAP) {
-        mapDelta = logit(shrink(mapWl[0], mapWl[1], baseline, K_MAP)) - baseLogit;
+    // Personal residual on top of what the global table already prices.
+    double matchupDelta = 0;
+    int matchupSamples = 0;
+    if (haveRecord && enemyHeroIds != null) {
+      double sum = 0;
+      int cells = 0;
+      for (final int hero : enemyHeroIds) {
+        final int[] wl = matchupFor(odds, hero);
+        if (wl == null) {
+          continue;
+        }
+        sum += logit(shrink(wl[0], wl[1], baseline, K_MATCHUP)) - baseLogit;
+        cells++;
+        matchupSamples += wl[1];
+      }
+      if (cells > 0) {
+        // Averaged, not summed: six correlated observations of one lobby, and
+        // the player only really duels one or two of them.
+        matchupDelta = Math.max(-MAX_PERSONAL_MATCHUP,
+            Math.min(MAX_PERSONAL_MATCHUP, sum / cells));
       }
     }
 
-    final double rankDelta = USE_RANK_GAP && teamRs > 0 && enemyRs > 0
-        ? (teamRs - enemyRs) / RS_SCALE : 0;
+    if (USE_MAP) {
+      final int[] mapWl = mapFor(odds, mapId);
+      if (mapWl != null) {
+        matchupDelta += logit(shrink(mapWl[0], mapWl[1], baseline, K_MAP)) - baseLogit;
+      }
+    }
+
+    final double rankDelta = (USE_RANK_GAP && teamRs > 0 && enemyRs > 0
+        ? (teamRs - enemyRs) / RS_SCALE : 0) + soloRank;
 
     final double p = clamp(sigmoid(
-        baseLogit + draftDelta + counterDelta + mapDelta + rankDelta));
-    return new Odds(p, baseline, draftDelta, counterDelta, mapDelta, rankDelta, mapSamples);
+        baseLogit + draftDelta + counterDelta + matchupDelta + rankDelta));
+    return new Odds(p, baseline, draftDelta, counterDelta, matchupDelta, rankDelta,
+        matchupSamples);
   }
 
   /** Convenience overload for callers with no lineup information. */
   public static Odds estimate(final JsonObject odds, final List<Integer> enemyHeroIds,
       final String mapId, final double teamRs, final double enemyRs) {
-    return estimate(odds, 0, null, enemyHeroIds, mapId, teamRs, enemyRs);
+    return estimate(odds, 0, null, enemyHeroIds, mapId, teamRs, enemyRs, 0);
+  }
+
+  /** {@code {wins, matches}} against a hero, or null when never faced. */
+  private static int[] matchupFor(final JsonObject odds, final int heroId) {
+    if (!odds.has("matchups") || !odds.get("matchups").isJsonArray()) {
+      return null;
+    }
+    for (final JsonElement el : odds.getAsJsonArray("matchups")) {
+      final JsonObject m = el.getAsJsonObject();
+      if (optInt(m, "hero_id", -1) == heroId) {
+        final int n = optInt(m, "matches", 0);
+        return n > 0 ? new int[] {optInt(m, "wins", 0), n} : null;
+      }
+    }
+    return null;
   }
 
   

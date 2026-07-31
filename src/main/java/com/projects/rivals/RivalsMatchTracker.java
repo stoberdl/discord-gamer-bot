@@ -705,11 +705,10 @@ public final class RivalsMatchTracker {
         continue;
       }
       final JsonObject block = oddsBlockFor(uid, tracked.contains(uid));
-      if (block == null) {
-        continue;
-      }
+      final double playerRs = p.has("rs_total") && !p.get("rs_total").isJsonNull()
+          ? p.get("rs_total").getAsDouble() : 0;
       final RivalsWinOdds.Odds o = RivalsWinOdds.estimate(block, optInt(p, "hero_id", 0),
-          ourHeroes, enemyHeroes, mapId, ourRs, theirRs);
+          ourHeroes, enemyHeroes, mapId, ourRs, theirRs, playerRs);
       if (o != null) {
         out.put(uid, o.render());
         teamSum += o.baseline();
