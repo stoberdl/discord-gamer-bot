@@ -74,6 +74,12 @@ public final class RivalsMatchTracker {
    * further than the old watermark did, and nobody wants a week of necro-posts.
    */
   private static final long ABSORB_MAX_AGE_HOURS = 48;
+  /**
+   * A match older than this is NEVER announced, whatever path found it - it is
+   * folded into the seen set silently instead.
+   *
+   */
+  private static final long ANNOUNCE_MAX_AGE_HOURS = 48;
   /** Embed description hard cap is 4096; leave headroom. */
   private static final int MAX_DESCRIPTION = 4000;
   /** Quick Play / Tutorial / Practice / Practice vs AI - never announced. */
@@ -136,6 +142,8 @@ public final class RivalsMatchTracker {
   public static synchronized void start(final JDA jdaInstance) {
     jda = jdaInstance;
     loadState();
+    RivalsSessionPager.load();
+    RivalsGlobalStats.init();
     final List<RivalsRoster.Entry> roster = RivalsRoster.all();
     logger.info("Rivals tracker starting - {} player(s), idle {}-{}min / session ~{}min, channel {}",
         roster.size(), MIN_DELAY_MINUTES, MAX_DELAY_MINUTES, SESSION_POLL_MINUTES,
@@ -295,9 +303,20 @@ public final class RivalsMatchTracker {
     if (base <= 1) {
       return Math.max(1, base);
     }
-    final long low = Math.max(1, Math.round(base * JITTER_LOW));
-    final long high = Math.max(low + 1, Math.round(base * JITTER_HIGH));
-    return ThreadLocalRandom.current().nextLong(low, high + 1);
+    return between(Math.round(base * JITTER_LOW), Math.round(base * JITTER_HIGH));
+  }
+
+  /**
+   * Uniform random value in {@code [low, high]}, inclusive - the one place any
+   * ranged RNG in the tracker goes through, so "somewhere between X and Y" always
+   * means the same thing. Tolerates a reversed or degenerate range.
+   *
+   * <p>Package-private for tests.
+   */
+  static long between(final long low, final long high) {
+    final long lo = Math.max(1, Math.min(low, high));
+    final long hi = Math.max(lo + 1, Math.max(low, high));
+    return ThreadLocalRandom.current().nextLong(lo, hi + 1);
   }
 
   private static synchronized void scheduleNext(final String uid, final long delayMinutes) {
@@ -339,6 +358,10 @@ public final class RivalsMatchTracker {
       }
       return;
     }
+
+    // Global hero table ages out every 5-7 days; this is a clock comparison
+    // until then, and the pull itself is two HTTPS calls on a virtual thread.
+    RivalsGlobalStats.refreshIfStale();
 
     // Quiet window: nothing runs midnight-8am ET; defer to after 8am with jitter.
     final ZonedDateTime now = ZonedDateTime.now(EASTERN);
@@ -446,7 +469,10 @@ public final class RivalsMatchTracker {
 
     // Announceable matches the tracker hasn't seen yet, oldest-first
     // (the script returns newest-first).
+    final long announceCutoff =
+        Instant.now().getEpochSecond() - ANNOUNCE_MAX_AGE_HOURS * 3600L;
     final List<JsonObject> fresh = new ArrayList<>();
+    int stale = 0;
     for (int i = matches.size() - 1; i >= 0; i--) {
       final JsonObject m = matches.get(i).getAsJsonObject();
       final String matchUid = optString(m, "match_uid");
@@ -456,14 +482,29 @@ public final class RivalsMatchTracker {
       if (IGNORED_MODES.contains(optInt(m, "game_mode_id", 0))) {
         st.seenMatchUids.add(matchUid);        continue;
       }
+      final long played = optLong(m, "timestamp", 0);
+      if (played > 0 && played < announceCutoff) {
+        // Unseen but ancient - a deep sweep reaching past the old window, not a
+        // new game. Fold it in quietly rather than necro-posting it.
+        st.seenMatchUids.add(matchUid);
+        stale++;
+        continue;
+      }
       fresh.add(m);
+    }
+    if (stale > 0) {
+      logger.info("Rivals tracker: folded {} match(es) older than {}h for {} without "
+          + "announcing (deep sweep reached past the old window)",
+          stale, ANNOUNCE_MAX_AGE_HOURS, uid);
+      saveState();
     }
 
     if (fresh.isEmpty()) {
-      if (st.sessionOpen && System.currentTimeMillis() - st.sessionLastMatchMs
-          >= SESSION_IDLE_CLOSE_MINUTES * 60_000L) {
+      if (RivalsSessionPager.isOpen()
+          && System.currentTimeMillis() - RivalsSessionPager.lastMatchMs()
+             >= SESSION_IDLE_CLOSE_MINUTES * 60_000L) {
         closeSession(uid, display, st);
-      } else if (st.sessionOpen) {
+      } else if (RivalsSessionPager.isOpen()) {
         logger.info("Rivals tracker: no new matches for {} - session still open", uid);
       } else {
         logger.info("Rivals tracker: no new matches for {}", uid);
@@ -474,15 +515,25 @@ public final class RivalsMatchTracker {
     }
 
     final boolean kickoff = !st.baselined;
-    if (!st.sessionOpen) {
-      st.sessionOpen = true;
-      st.sessionMatches.clear();
-      st.sessionMessageId = null;
+    // Crew-wide session: one message for the whole roster, not one per player.
+    if (!RivalsSessionPager.isOpen()) {
+      RivalsSessionPager.openSession(RivalsConfig.getChannelId());
     }
-    st.sessionMatches.addAll(fresh);
+    for (final JsonObject m : fresh) {
+      // Label the row with who played it - the list page mixes all players.
+      m.addProperty("_player", display);
+      final JsonObject board = kickoff ? null : fetchBoard(uid, m);
+      if (board != null && board.has("_odds")
+          && board.getAsJsonObject("_odds").has(uid)) {
+        // the list page shows each player's own number next to their hero
+        m.addProperty("_odds", board.getAsJsonObject("_odds").get(uid).getAsString());
+      }
+      RivalsSessionPager.addMatch(m, board);
+    }
+    st.sessionOpen = true;
     st.sessionLastMatchMs = System.currentTimeMillis();
 
-    if (!renderSession(uid, display, st, kickoff, false)) {
+    if (!publishSession()) {
       logger.warn("Rivals tracker: post failed for {} - matches stay unseen for retry", uid);
       return false;
     }
@@ -494,11 +545,7 @@ public final class RivalsMatchTracker {
     updateLastRs(st, matches);
     saveState();
     logger.info("Rivals tracker: announced {} new match(es) for {} ({} this session, {})",
-        fresh.size(), uid, st.sessionMatches.size(), kickoff ? "kickoff" : "session");
-
-    if (!kickoff) {
-      postScoreboards(uid, fresh);
-    }
+        fresh.size(), uid, RivalsSessionPager.size(), kickoff ? "kickoff" : "session");
 
     // This crew queues together - if one of them is live, check the rest soon,
     // spaced out so the scraper never runs two profiles back-to-back.
@@ -532,15 +579,18 @@ public final class RivalsMatchTracker {
 
   // ── session rendering ───────────────────────────────────────────────────
 
-  
-  private static boolean renderSession(final String uid, final String display,
-      final PlayerState st, final boolean kickoff, final boolean closing) {
+  /**
+   * Publishes the crew-wide session message: ONE message holding the paged
+   * embed and its buttons, posted once and EDITED from then on. Editing never
+   * re-notifies, so a whole night costs a single ping.
+   */
+  private static boolean publishSession() {
     if (jda == null) {
       return false;
     }
     if (!RivalsConfig.isLivePosts()) {
-      logger.info("Rivals tracker: live posts off - {} match(es) for {} recorded silently",
-          st.sessionMatches.size(), uid);
+      logger.info("Rivals tracker: live posts off - {} match(es) recorded silently",
+          RivalsSessionPager.size());
       return true;
     }
     final String channelId = RivalsConfig.getChannelId();
@@ -553,85 +603,64 @@ public final class RivalsMatchTracker {
       logger.warn("Rivals tracker: channel {} not found", channelId);
       return false;
     }
+    final Set<String> tracked = new java.util.HashSet<>();
+    RivalsRoster.all().forEach(r -> tracked.add(r.uid));
+    final var data = RivalsSessionPager.render(tracked);
+    final String existing = RivalsSessionPager.messageId();
 
-    final int n = st.sessionMatches.size();
-    final String content = kickoff
-        ? "🕷️ **MARVEL RIVALS** · now tracking **" + display + "** · recent matches"
-        : closing
-            ? "🕷️ **MARVEL RIVALS** · **" + display + "** · session over · "
-                + n + " match" + (n == 1 ? "" : "es")
-            : "🕷️ **MARVEL RIVALS** · **" + display + "** · playing now · "
-                + n + " match" + (n == 1 ? "" : "es");
-    final MessageEmbed embed = new EmbedBuilder()
-        .setAuthor(display, "https://rivalsmeta.com/player/" + uid)
-        .setDescription(buildProfileDescription(st.sessionMatches))
-        .setColor(colorFor(st.sessionMatches))
-        .setFooter("rivalsmeta tracker" + (closing ? "" : " · live"))
-        .setTimestamp(Instant.now())
-        .build();
-
-    if (st.sessionMessageId == null) {
-      channel.sendMessageEmbeds(embed).setContent(content).queue(
-          msg -> {
-            synchronized (RivalsMatchTracker.class) {
-              st.sessionMessageId = msg.getId();
-              saveState();
-            }
-          },
-          err -> logger.warn("Rivals tracker: failed to post: {}", err.getMessage()));
+    if (existing == null) {
+      channel.sendMessage(net.dv8tion.jda.api.utils.messages.MessageCreateData
+              .fromEditData(data))
+          .queue(msg -> RivalsSessionPager.setMessageId(msg.getId()),
+              err -> logger.warn("Rivals tracker: failed to post session: {}",
+                  err.getMessage()));
       return true;
     }
-    channel.editMessageEmbedsById(st.sessionMessageId, embed).setContent(content).queue(null,
-        err -> {
-          logger.warn("Rivals tracker: edit failed ({}), posting fresh", err.getMessage());
-          synchronized (RivalsMatchTracker.class) {
-            st.sessionMessageId = null;
-          }
-          channel.sendMessageEmbeds(embed).setContent(content).queue(
-              msg -> {
-                synchronized (RivalsMatchTracker.class) {
-                  st.sessionMessageId = msg.getId();
-                  saveState();
-                }
-              },
-              e2 -> logger.warn("Rivals tracker: fallback post failed: {}", e2.getMessage()));
-        });
+    channel.editMessageById(existing, data).queue(null, err -> {
+      logger.warn("Rivals tracker: session edit failed ({}), reposting", err.getMessage());
+      RivalsSessionPager.setMessageId(null);
+      channel.sendMessage(net.dv8tion.jda.api.utils.messages.MessageCreateData
+              .fromEditData(data))
+          .queue(msg -> RivalsSessionPager.setMessageId(msg.getId()),
+              e2 -> logger.warn("Rivals tracker: repost failed: {}", e2.getMessage()));
+    });
     return true;
   }
 
   
-  private static void postScoreboards(final String uid, final List<JsonObject> fresh) {
-    if (!RivalsConfig.isLivePosts() || !RivalsConfig.isScoreboards() || jda == null) {
-      return;
-    }
-    final String channelId = RivalsConfig.getChannelId();
-    final TextChannel channel = channelId == null ? null : jda.getTextChannelById(channelId);
-    if (channel == null) {
-      return;
-    }
-    final Set<String> tracked = new java.util.HashSet<>();
-    RivalsRoster.all().forEach(r -> tracked.add(r.uid));
+  public static void refreshSessionMessage() {
+    SCHED.execute(RivalsMatchTracker::publishSession);
+  }
 
-    for (final JsonObject m : fresh) {
-      final String matchUid = optString(m, "match_uid");
-      if (matchUid.isEmpty() || !markScoreboardPosted(matchUid)) {
-        continue;      }
-      try {
-        final Optional<JsonObject> detail =
-            runScraper(uid, false, null, false, null, matchUid);
-        if (detail.isEmpty()) {
-          logger.warn("Rivals tracker: no scoreboard for {} - skipping", matchUid);
-          continue;
-        }
-        final Map<String, String> odds =
-            computeOdds(detail.get(), optString(m, "map_id"));
-        channel.sendMessageEmbeds(RivalsScoreboard.build(detail.get(), tracked, odds))
-            .queue(null, err ->
-                logger.warn("Rivals tracker: scoreboard post failed: {}", err.getMessage()));
-      } catch (final RuntimeException e) {
-        logger.warn("Rivals tracker: scoreboard build failed for {}: {}",
-            matchUid, e.getMessage());
+  /**
+   * Full scoreboard for one match, cached on disk by the pager so button clicks
+   * never re-scrape. Null on failure - a missing board falls back to the list
+   * page and never blocks the match itself.
+   */
+  private static JsonObject fetchBoard(final String uid, final JsonObject match) {
+    final String matchUid = optString(match, "match_uid");
+    if (matchUid.isEmpty() || !RivalsConfig.isScoreboards()) {
+      return null;
+    }
+    final JsonObject cached = RivalsSessionPager.loadBoard(matchUid);
+    if (cached != null) {
+      return cached;
+    }
+    try {
+      final JsonObject board = runScraper(uid, false, null, false, null, matchUid).orElse(null);
+      if (board == null) {
+        return null;
       }
+      // Priced ONCE, here, and baked into the payload before it is cached. A
+      // button click has 3s to render and an untracked teammate's profile read
+      // takes ~20, so this can never be deferred to click time.
+      final JsonObject odds = new JsonObject();
+      computeOdds(board, optString(match, "map_id")).forEach(odds::addProperty);
+      board.add("_odds", odds);
+      return board;
+    } catch (final RuntimeException e) {
+      logger.warn("Rivals tracker: board fetch failed for {}: {}", matchUid, e.getMessage());
+      return null;
     }
   }
 
@@ -639,6 +668,8 @@ public final class RivalsMatchTracker {
   private static Map<String, String> computeOdds(final JsonObject detail,
       final String mapId) {
     final Map<String, String> out = new HashMap<>();
+    double teamSum = 0;
+    int teamN = 0;
     if (!detail.has("players") || !detail.get("players").isJsonArray()) {
       return out;
     }
@@ -660,6 +691,7 @@ public final class RivalsMatchTracker {
     }
     final int enemyCamp = ourCamp == 0 ? 1 : 0;
     final List<Integer> enemyHeroes = RivalsWinOdds.heroesOn(players, enemyCamp);
+    final List<Integer> ourHeroes = RivalsWinOdds.heroesOn(players, ourCamp);
     final double ourRs = RivalsWinOdds.meanRs(players, ourCamp);
     final double theirRs = RivalsWinOdds.meanRs(players, enemyCamp);
 
@@ -676,11 +708,17 @@ public final class RivalsMatchTracker {
       if (block == null) {
         continue;
       }
-      final RivalsWinOdds.Odds o =
-          RivalsWinOdds.estimate(block, enemyHeroes, mapId, ourRs, theirRs);
+      final RivalsWinOdds.Odds o = RivalsWinOdds.estimate(block, optInt(p, "hero_id", 0),
+          ourHeroes, enemyHeroes, mapId, ourRs, theirRs);
       if (o != null) {
         out.put(uid, o.render());
+        teamSum += o.baseline();
+        teamN++;
       }
+    }
+    if (teamN > 0) {
+      out.put("_team", RivalsWinOdds.teamEstimate(
+          teamSum / teamN, ourHeroes, enemyHeroes, ourRs, theirRs).render());
     }
     return out;
   }
@@ -734,16 +772,18 @@ public final class RivalsMatchTracker {
       it.next();
       it.remove();
     }
-    return true;
+    saveState();    return true;
   }
 
-  
+  /** Finalises the crew session message and drops back to the idle cadence. */
   private static void closeSession(final String uid, final String display,
       final PlayerState st) {
-    logger.info("Rivals tracker: session closed for {} after {} match(es)",
-        uid, st.sessionMatches.size());
-    if (!st.sessionMatches.isEmpty()) {
-      renderSession(uid, display, st, false, true);
+    if (RivalsSessionPager.isOpen()) {
+      logger.info("Rivals tracker: session closed after {} match(es)",
+          RivalsSessionPager.size());
+      RivalsSessionPager.closeSession();
+      publishSession();
+      RivalsSessionPager.pruneCache();
     }
     st.sessionOpen = false;
     st.sessionMessageId = null;
@@ -868,6 +908,12 @@ public final class RivalsMatchTracker {
     final StringBuilder sb = new StringBuilder();
     for (final JsonObject m : newMatches) {
       final String result = optString(m, "result");
+      // When the game was actually played. <t:unix:t> renders in each viewer's
+      // own timezone, and matters because a match can surface hours late.
+      final long played = optLong(m, "timestamp", 0);
+      if (played > 0) {
+        sb.append("<t:").append(played).append(":t> ");
+      }
       sb.append(RivalsHeroEmoji.tagFor(optInt(m, "hero_id", 0)));
       sb.append("**").append(result.isEmpty() ? "?" : result).append("** ");
       sb.append(optString(m, "hero"));
@@ -992,6 +1038,88 @@ public final class RivalsMatchTracker {
         ? description.substring(0, MAX_DESCRIPTION) : description;
   }
 
+  /**
+   * Max match rows on the list page. With hero + impact emoji for three tracked
+   * players a row costs ~287 chars against the 4000 description cap, so 13 is
+   * the honest ceiling. Overflow keeps the NEWEST and marks the rest - the
+   * pager buttons still reach every match independently.
+   */
+  private static final int MAX_LIST_ROWS = 13;
+
+  /**
+   * One row per MATCH, not per player. Squad games share a match_uid, so with
+   * three tracked players the old list repeated the same game three times.
+   * Players are nested into their match's row instead.
+   */
+  static String buildGroupedList(final List<JsonObject> rows) {
+    final Map<String, List<JsonObject>> byMatch = new java.util.LinkedHashMap<>();
+    for (final JsonObject r : rows) {
+      byMatch.computeIfAbsent(optString(r, "match_uid"), k -> new ArrayList<>()).add(r);
+    }
+    final List<String> keys = new ArrayList<>(byMatch.keySet());
+    int dropped = 0;
+    if (keys.size() > MAX_LIST_ROWS) {
+      dropped = keys.size() - MAX_LIST_ROWS;
+      keys.subList(0, dropped).clear();
+    }
+    final StringBuilder sb = new StringBuilder();
+    if (dropped > 0) {
+      sb.append("_…").append(dropped).append(" earlier_\n");
+    }
+    for (final String key : keys) {
+      final List<JsonObject> players = byMatch.get(key);
+      final JsonObject first = players.get(0);
+      final long played = optLong(first, "timestamp", 0);
+      if (played > 0) {
+        sb.append("<t:").append(played).append(":t> ");
+      }
+      sb.append("**").append(optString(first, "result")).append("**");
+      if (has(first, "score_self") && has(first, "score_enemy")) {
+        sb.append(" ").append(optInt(first, "score_self", 0))
+            .append('-').append(optInt(first, "score_enemy", 0));
+      }
+      final String map = optString(first, "map");
+      if (!map.isEmpty()) {
+        sb.append(" · ").append(map);
+      }
+      for (final JsonObject p : players) {
+        sb.append(" · ");
+        final String odds = optString(p, "_odds");
+        if (!odds.isEmpty()) {
+          sb.append(odds).append(' ');
+        }
+        sb.append(RivalsHeroEmoji.tagFor(optInt(p, "hero_id", 0)));
+        sb.append(optInt(p, "kills", 0)).append('/').append(optInt(p, "deaths", 0))
+            .append('/').append(optInt(p, "assists", 0));
+      }
+      if (has(first, "rs_delta")) {
+        final int d = optInt(first, "rs_delta", 0);
+        sb.append(" · **").append(d >= 0 ? "+" : "").append(d).append(" RS**");
+      }
+      sb.append('\n');
+    }
+    final String out = sb.toString().stripTrailing();
+    return out.length() > MAX_DESCRIPTION ? out.substring(0, MAX_DESCRIPTION) : out;
+  }
+
+  /**
+   * The crew-wide "all matches" page: every tracked player's games this session,
+   * oldest-first, plus the running record. Used as page 0 of
+   * {@link RivalsSessionPager}.
+   */
+  static MessageEmbed sessionEmbed(final List<JsonObject> rows, final boolean live) {
+    final int n = rows.size();
+    return new EmbedBuilder()
+        .setTitle("🕷️ MARVEL RIVALS · session · " + n + " match" + (n == 1 ? "" : "es")
+            + (live ? " · live" : ""))
+        .setDescription(rows.isEmpty() ? "_no matches yet_"
+            : buildGroupedList(rows) + "\n\n" + buildSummary(rows))
+        .setColor(colorFor(rows))
+        .setFooter("rivalsmeta tracker" + (live ? " · updating" : " · session over"))
+        .setTimestamp(Instant.now())
+        .build();
+  }
+
   /** Embed color from the batch's W/L balance. Package-private for tests. */
   static int colorFor(final List<JsonObject> newMatches) {
     int wins = 0;
@@ -1066,6 +1194,10 @@ public final class RivalsMatchTracker {
             players.put(e.getKey(), st);
           }
         }
+        if (state.has("scoreboardsPosted")) {
+          state.getAsJsonArray("scoreboardsPosted")
+              .forEach(id -> scoreboardsPosted.add(id.getAsString()));
+        }
         if (state.has("duos")) {
           for (final var e : state.getAsJsonObject("duos").entrySet()) {
             final List<RivalsDuo> list = new ArrayList<>();
@@ -1085,6 +1217,11 @@ public final class RivalsMatchTracker {
   }
 
   private static synchronized void saveState() {
+    if (players.isEmpty() && Files.exists(STATE_FILE)) {
+      logger.warn("Rivals tracker: refusing to save empty state over {} - "
+          + "in-memory state is not loaded", STATE_FILE);
+      return;
+    }
     try {
       Files.createDirectories(STATE_FILE.getParent());
       final JsonObject state = new JsonObject();
@@ -1128,6 +1265,9 @@ public final class RivalsMatchTracker {
         duosJson.add(e.getKey(), arr);
       }
       state.add("duos", duosJson);
+      final JsonArray boards = new JsonArray();
+      scoreboardsPosted.forEach(boards::add);
+      state.add("scoreboardsPosted", boards);
       Files.writeString(STATE_FILE, GSON.toJson(state), StandardCharsets.UTF_8);
     } catch (final IOException e) {
       logger.error("Rivals tracker: failed to save state", e);

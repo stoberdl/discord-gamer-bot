@@ -28,6 +28,30 @@ promote() {
   cp "$BUILT_JAR" "$GOOD_JAR"
 }
 
+# Roll the working tree back to HEAD after a failed rebuild WITHOUT destroying
+# the work. This used to be `git checkout -- . ; git clean -fd -e logs`, which
+# deleted every uncommitted new file outright - one red test could erase an
+# afternoon of brand-new, never-committed source. A stash is fully reversible.
+#
+# -u includes untracked files (the ones that used to be lost). logs/ is excluded
+# because the bot writes live, git-tracked logs there and they must not be rolled
+# back or swept into the stash.
+#
+# Echoes the stash name so the failure report can tell you how to get it back.
+stash_failed() {
+  local tag
+  tag="ree-failed-$(date +%Y%m%d-%H%M%S)"
+  if git stash push -u -m "$tag" -- . ':(exclude)logs' >/dev/null 2>&1; then
+    # A no-op stash (nothing to save) leaves nothing on the stack - only claim a
+    # stash exists if one actually landed.
+    if git stash list | grep -q "$tag"; then
+      echo "$tag"
+      return 0
+    fi
+  fi
+  echo ""
+}
+
 if [ ! -f "$GOOD_JAR" ]; then
   echo "=== Initial build ==="
   promote || { echo "Initial build failed"; cat /tmp/gb-build-error.log; exit 1; }
@@ -59,9 +83,17 @@ while true; do
   rm -f "$STATUS_FILE"
 
   if ! mvn test -q 2>/tmp/gb-test-error.log; then
-    echo "=== TESTS FAILED — rolling back ==="
-    { echo "FAILED_TESTS"; tail -c 3000 /tmp/gb-test-error.log; } > "$STATUS_FILE"
-    git checkout -- . ; git clean -fd -e logs
+    echo "=== TESTS FAILED — stashing changes and rolling back ==="
+    STASH=$(stash_failed)
+    {
+      echo "FAILED_TESTS"
+      if [ -n "$STASH" ]; then
+        echo "Your changes were STASHED, not deleted: $STASH"
+        echo "Restore with:  git stash pop   (or: git stash list)"
+        echo ""
+      fi
+      tail -c 3000 /tmp/gb-test-error.log
+    } > "$STATUS_FILE"
     sleep 2
     continue
   fi
@@ -73,9 +105,17 @@ while true; do
     git push origin dev/bot 2>/tmp/gb-push-error.log \
       || echo "Push failed: $(cat /tmp/gb-push-error.log)"
   else
-    echo "=== BUILD FAILED — rolling back ==="
-    { echo "FAILED_BUILD"; tail -c 3000 /tmp/gb-build-error.log; } > "$STATUS_FILE"
-    git checkout -- . ; git clean -fd -e logs
+    echo "=== BUILD FAILED — stashing changes and rolling back ==="
+    STASH=$(stash_failed)
+    {
+      echo "FAILED_BUILD"
+      if [ -n "$STASH" ]; then
+        echo "Your changes were STASHED, not deleted: $STASH"
+        echo "Restore with:  git stash pop   (or: git stash list)"
+        echo ""
+      fi
+      tail -c 3000 /tmp/gb-build-error.log
+    } > "$STATUS_FILE"
   fi
   sleep 2
 done

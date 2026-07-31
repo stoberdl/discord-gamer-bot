@@ -13,12 +13,33 @@ public final class RivalsWinOdds {
   /** Pseudo-games mixed into the overall record before it is trusted as a prior. */
   private static final double K_BASELINE = 20;
   
-  private static final double K_MATCHUP = 8;
+  private static final boolean USE_MAP = false;
   
-  private static final double K_MAP = 8;
+  private static final double K_MAP = 200;
+  /**
+   * Damping on the summed draft advantage. The one knob here that is NOT
+   * measured, so it is set conservatively.
+   *
+   * <p>Theory says it should be near 1.0: hero strengths are fitted from games
+   * where the other ten players are random, so each already means "the effect of
+   * one slot", and the Jensen attenuation from averaging over those ten works out
+   * to only about 4%. Three things argue for less than that, none of them
+   * quantified yet:
+   * <ul>
+   *   <li>stronger players tend to pick stronger heroes, so part of the draft gap
+   *       is really a skill gap that {@link #RS_SCALE} already charges for;</li>
+   *   <li>the scoreboard reports one hero per player, so mid-match swaps are
+   *       invisible;</li>
+   *   <li>both teams draft from the same meta, so picks are correlated.</li>
+   * </ul>
+   *
+   * <p>Calibrate it the same way as {@link #RS_SCALE}: cached boards in
+   * {@code logs/rivals_scoreboards/} hold every lineup plus the outcome.
+   */
+  private static final double DRAFT_SCALE = 0.7;
   /** RS difference equal to one logit. Uncalibrated; deliberately conservative. */
   private static final double RS_SCALE = 400;
-  
+  /** Set false to drop the rank-gap term. */
   private static final boolean USE_RANK_GAP = true;
   /** Nothing is claimed outside this band - the inputs cannot support it. */
   private static final double FLOOR = 0.05;
@@ -27,8 +48,8 @@ public final class RivalsWinOdds {
   private RivalsWinOdds() {}
 
   /** An estimate plus the breakdown, so the reasoning stays inspectable. */
-  public record Odds(double probability, double baseline, double matchupDelta,
-      double mapDelta, double rankDelta, int matchupSamples, int mapSamples) {
+  public record Odds(double probability, double baseline, double draftDelta,
+      double counterDelta, double mapDelta, double rankDelta, int mapSamples) {
 
     /** Estimate as a percent to one decimal, e.g. {@code 63.4}. */
     public double percent() {
@@ -57,8 +78,20 @@ public final class RivalsWinOdds {
     }
   }
 
-  
-  public static Odds estimate(final JsonObject odds, final List<Integer> enemyHeroIds,
+  /**
+   * Estimates {@code player}'s win probability for a match.
+   *
+   * @param odds         the player's {@code odds} block from the scraper (ranked
+   *                     record); null or an empty record yields null
+   * @param ourHeroId    the hero this player was on, or 0 if unknown
+   * @param ourHeroIds   hero ids on the player's team
+   * @param enemyHeroIds hero ids on the opposing team
+   * @param mapId        the match's map id, or null to skip the map term
+   * @param teamRs       mean rank score of the player's team, or 0 to skip
+   * @param enemyRs      mean rank score of the enemy team, or 0 to skip
+   */
+  public static Odds estimate(final JsonObject odds, final int ourHeroId,
+      final List<Integer> ourHeroIds, final List<Integer> enemyHeroIds,
       final String mapId, final double teamRs, final double enemyRs) {
     if (odds == null) {
       return null;
@@ -72,49 +105,44 @@ public final class RivalsWinOdds {
     final double baseline = shrink(rankedWins, rankedMatches, 0.5, K_BASELINE);
     final double baseLogit = logit(baseline);
 
-    double matchupSum = 0;
-    int matchupCells = 0;
-    int matchupSamples = 0;
-    for (final int heroId : enemyHeroIds == null ? List.<Integer>of() : enemyHeroIds) {
-      final int[] wl = matchupFor(odds, heroId);
-      if (wl == null) {
-        continue;
-      }
-      matchupSum += logit(shrink(wl[0], wl[1], baseline, K_MATCHUP)) - baseLogit;
-      matchupCells++;
-      matchupSamples += wl[1];
-    }
-    final double matchupDelta = matchupCells > 0 ? matchupSum / matchupCells : 0;
+    final double draftDelta =
+        DRAFT_SCALE * RivalsGlobalStats.draftDelta(ourHeroIds, enemyHeroIds);
+    final double counterDelta = RivalsGlobalStats.counterDelta(ourHeroId, enemyHeroIds);
 
     double mapDelta = 0;
     int mapSamples = 0;
     final int[] mapWl = mapFor(odds, mapId);
     if (mapWl != null) {
-      mapDelta = logit(shrink(mapWl[0], mapWl[1], baseline, K_MAP)) - baseLogit;
       mapSamples = mapWl[1];
+      if (USE_MAP) {
+        mapDelta = logit(shrink(mapWl[0], mapWl[1], baseline, K_MAP)) - baseLogit;
+      }
     }
 
     final double rankDelta = USE_RANK_GAP && teamRs > 0 && enemyRs > 0
         ? (teamRs - enemyRs) / RS_SCALE : 0;
 
-    final double p = clamp(sigmoid(baseLogit + matchupDelta + mapDelta + rankDelta));
-    return new Odds(p, baseline, matchupDelta, mapDelta, rankDelta,
-        matchupSamples, mapSamples);
+    final double p = clamp(sigmoid(
+        baseLogit + draftDelta + counterDelta + mapDelta + rankDelta));
+    return new Odds(p, baseline, draftDelta, counterDelta, mapDelta, rankDelta, mapSamples);
   }
 
-  /** {@code {wins, matches}} against a hero, or null when never faced. */
-  private static int[] matchupFor(final JsonObject odds, final int heroId) {
-    if (!odds.has("matchups") || !odds.get("matchups").isJsonArray()) {
-      return null;
-    }
-    for (final JsonElement el : odds.getAsJsonArray("matchups")) {
-      final JsonObject m = el.getAsJsonObject();
-      if (optInt(m, "hero_id", -1) == heroId) {
-        final int n = optInt(m, "matches", 0);
-        return n > 0 ? new int[] {optInt(m, "wins", 0), n} : null;
-      }
-    }
-    return null;
+  /** Convenience overload for callers with no lineup information. */
+  public static Odds estimate(final JsonObject odds, final List<Integer> enemyHeroIds,
+      final String mapId, final double teamRs, final double enemyRs) {
+    return estimate(odds, 0, null, enemyHeroIds, mapId, teamRs, enemyRs);
+  }
+
+  
+  public static Odds teamEstimate(final double meanBaseline, final List<Integer> ourHeroIds,
+      final List<Integer> enemyHeroIds, final double teamRs, final double enemyRs) {
+    final double baseLogit = logit(meanBaseline <= 0 ? 0.5 : meanBaseline);
+    final double draftDelta =
+        DRAFT_SCALE * RivalsGlobalStats.draftDelta(ourHeroIds, enemyHeroIds);
+    final double rankDelta = USE_RANK_GAP && teamRs > 0 && enemyRs > 0
+        ? (teamRs - enemyRs) / RS_SCALE : 0;
+    final double p = clamp(sigmoid(baseLogit + draftDelta + rankDelta));
+    return new Odds(p, meanBaseline, draftDelta, 0, 0, rankDelta, 0);
   }
 
   /** {@code {wins, matches}} on a map, or null when never played. */

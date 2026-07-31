@@ -34,13 +34,27 @@ public final class RebuildSummaryReporter {
   private static final int CLAUDE_TIMEOUT_SEC = 150;
   private static final int MAX_DISCORD_CHARS = 1800;
 
+  /**
+   * Asks for a bulleted changelog rather than prose, and explicitly scales the
+   * length to the size of the change - a one-line tweak should read as one short
+   * bullet, not a paragraph padded out to meet a sentence count.
+   */
   private static final String SYSTEM_PROMPT =
       "You summarize git commits for a software project's developer channel. "
-          + "[text kept private]"
-          + "[text kept private]"
-          + "[text kept private]"
-          + "[text kept private]"
-          + "the summary.";
+          + "You will be given commit message(s), a list of changed files, and a code diff.\n\n"
+          + "Output ONLY a markdown bulleted list. One bullet per distinct change, each "
+          + "starting with '- '. Describe changes piece by piece - do not merge unrelated "
+          + "changes into one bullet, and do not split one change across several bullets.\n\n"
+          + "Scale the output to the size of the change:\n"
+          + "- Tiny change (a constant, a typo, one line): ONE bullet, under 10 words.\n"
+          + "- Small change: 1-3 short bullets.\n"
+          + "- Medium change: 3-6 bullets, one line each.\n"
+          + "- Large or massive change: as many bullets as it genuinely takes, grouped under "
+          + "bold '**Area**' headings, and say briefly WHY for anything non-obvious.\n\n"
+          + "Lead with what changed in behaviour, not which files moved. Name the specific "
+          + "thing (command, constant, class) rather than saying 'various' or 'several'. "
+          + "Ignore log files, generated data and routine noise. "
+          + "No preamble, no persona, no sign-off, no closing summary line - bullets only.";
 
   private RebuildSummaryReporter() {}
 

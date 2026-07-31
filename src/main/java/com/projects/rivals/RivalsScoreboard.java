@@ -41,21 +41,34 @@ public final class RivalsScoreboard {
   
   public static MessageEmbed build(final JsonObject detail, final Set<String> trackedUids,
       final java.util.Map<String, String> oddsByUid) {
+    return build(detail, trackedUids, oddsByUid, null);
+  }
+
+  /**
+   * Same, with a pager position ("Match 3 of 9") prefixed to the title so the
+   * paged view says where you are without spending a whole embed field on it.
+   */
+  public static MessageEmbed build(final JsonObject detail, final Set<String> trackedUids,
+      final java.util.Map<String, String> oddsByUid, final String position) {
     final List<JsonObject> ours = new ArrayList<>();
     final List<JsonObject> theirs = new ArrayList<>();
     splitTeams(detail, trackedUids, ours, theirs);
-    return buildFrom(detail, trackedUids, oddsByUid, ours, theirs);
+    return buildFrom(detail, trackedUids, oddsByUid, ours, theirs, position);
   }
 
   private static MessageEmbed buildFrom(final JsonObject detail,
       final Set<String> trackedUids, final java.util.Map<String, String> oddsByUid,
-      final List<JsonObject> ours, final List<JsonObject> theirs) {
+      final List<JsonObject> ours, final List<JsonObject> theirs, final String position) {
 
     final boolean won = !ours.isEmpty() && bool(ours.get(0), "is_win");
     final String mode = optString(detail, "mode");
     final int secs = optInt(detail, "duration_secs", 0);
 
-    final StringBuilder title = new StringBuilder(won ? "🟢 VICTORY" : "🔴 DEFEAT");
+    final StringBuilder title = new StringBuilder();
+    if (position != null && !position.isBlank()) {
+      title.append(position).append("  ·  ");
+    }
+    title.append(won ? "🟢 VICTORY" : "🔴 DEFEAT");
     if (!mode.isEmpty()) {
       title.append("  ·  ").append(mode);
     }
@@ -63,13 +76,20 @@ public final class RivalsScoreboard {
       title.append("  ·  ").append(secs / 60).append('m').append(secs % 60).append('s');
     }
 
+    // Timestamp is WHEN THE GAME WAS PLAYED, not when we posted it - matches can
+    // surface hours after the fact, so Discord's "Today at HH:MM" on the post
+    // time was actively misleading.
+    final long played = optLong(detail, "timestamp", 0);
     final EmbedBuilder eb = new EmbedBuilder()
         .setTitle(title.toString())
         .setColor(won ? COLOR_WIN : COLOR_LOSS)
-        .setTimestamp(Instant.now());
+        .setTimestamp(played > 0 ? Instant.ofEpochSecond(played) : Instant.now());
 
-    eb.addField(won ? "🏆 Your team" : "Your team",
-        teamBlock(ours, trackedUids, oddsByUid), false);
+    // Team expected win rate, same emoji+decimal style as the per-player number.
+    final String team = oddsByUid.get("_team");
+    final String ourLabel = (won ? "🏆 Your team" : "Your team")
+        + (team != null ? "  ·  expected " + team : "");
+    eb.addField(ourLabel, teamBlock(ours, trackedUids, oddsByUid), false);
     eb.addField(won ? "Enemy team" : "🏆 Enemy team",
         teamBlock(theirs, trackedUids, oddsByUid), false);
 
@@ -114,10 +134,27 @@ public final class RivalsScoreboard {
       final JsonObject p = el.getAsJsonObject();
       (optInt(p, "camp", 0) == camp ? ours : theirs).add(p);
     }
-    final Comparator<JsonObject> byKills =
-        Comparator.comparingInt((JsonObject p) -> optInt(p, "kills", 0)).reversed();
-    ours.sort(byKills);
-    theirs.sort(byKills);
+    // Role order, like the in-game scoreboard, so the comp reads at a glance:
+    // Tank (Vanguard) -> Damage (Duelist) -> Support (Strategist), kills within.
+    final Comparator<JsonObject> byComp =
+        Comparator.comparingInt((JsonObject p) -> roleRank(optString(p, "role")))
+            .thenComparing(Comparator.comparingInt(
+                (JsonObject p) -> optInt(p, "kills", 0)).reversed());
+    ours.sort(byComp);
+    theirs.sort(byComp);
+  }
+
+  /** Tank 0, Damage 1, Support 2, unknown last. Package-private for tests. */
+  static int roleRank(final String role) {
+    if (role == null) {
+      return 3;
+    }
+    return switch (role.toLowerCase(java.util.Locale.ROOT)) {
+      case "tank", "vanguard" -> 0;
+      case "damage", "duelist", "dps" -> 1;
+      case "support", "strategist", "healer" -> 2;
+      default -> 3;
+    };
   }
 
   /** One team's rows, clipped to Discord's field limit. Package-private for tests. */
@@ -172,6 +209,16 @@ public final class RivalsScoreboard {
     if (heal > 0) {
       sb.append(" · ").append(compact(heal)).append(" heal");
     }
+    // Final blows / solo kills ride along in the same /api/matches payload - no
+    // extra request. In game these sit behind the expanded scoreboard.
+    final int fb = optInt(p, "final_blows", 0);
+    final int sk = optInt(p, "solo_kills", 0);
+    if (fb > 0 || sk > 0) {
+      sb.append(" · ").append(fb).append("fb");
+      if (sk > 0) {
+        sb.append('/').append(sk).append("sk");
+      }
+    }
     if (bool(p, "mvp")) {
       sb.append(' ').append(RivalsRankEmoji.mvp().stripTrailing());
     } else if (bool(p, "svp")) {
@@ -199,6 +246,10 @@ public final class RivalsScoreboard {
 
   private static int optInt(final JsonObject o, final String key, final int def) {
     return has(o, key) ? o.get(key).getAsInt() : def;
+  }
+
+  private static long optLong(final JsonObject o, final String key, final long def) {
+    return has(o, key) ? o.get(key).getAsLong() : def;
   }
 
   private static boolean bool(final JsonObject o, final String key) {

@@ -191,6 +191,47 @@ class RivalsMatchTrackerTest {
   }
 
   @Test
+  void matchLineCarriesADiscordTimestampWhenTheMatchTimeIsKnown() {
+    final JsonObject withTime = match(WIN_FULL);
+    withTime.addProperty("timestamp", 1785197775L);
+    assertTrue(RivalsMatchTracker.buildMatchLines(List.of(withTime))
+        .startsWith("<t:1785197775:t> "),
+        RivalsMatchTracker.buildMatchLines(List.of(withTime)));
+    // absent timestamp -> no stray "<t:0:t>"
+    assertFalse(RivalsMatchTracker.buildMatchLines(List.of(match(WIN_COMP))).contains("<t:"));
+  }
+
+  @Test
+  void listGroupsSquadGamesIntoOneRowPerMatch() {
+    // Same match_uid played by two tracked players must appear ONCE.
+    final JsonObject a = match(WIN_FULL);
+    final JsonObject b = match(WIN_FULL);
+    a.addProperty("_player", "Player2");
+    b.addProperty("_player", "Player3");
+    b.addProperty("kills", 25);
+    final String out = RivalsMatchTracker.buildGroupedList(List.of(a, b));
+    assertEquals(1, out.split("\n").length, out);
+    assertTrue(out.contains("25/6/4"), out);
+  }
+
+  @Test
+  void listKeepsTheNewestWhenItOverflows() {
+    final List<JsonObject> many = new ArrayList<>();
+    for (int i = 0; i < 20; i++) {
+      final JsonObject m = match(WIN_FULL);
+      m.addProperty("match_uid", "m" + i);
+      m.addProperty("kills", i);
+      many.add(m);
+    }
+    final String out = RivalsMatchTracker.buildGroupedList(many);
+    assertTrue(out.startsWith("_…7 earlier_"), out.substring(0, 40));
+    assertTrue(out.contains("19/6/4"), "newest match must survive");
+    // marker line + 13 rows. (Substring checks are unsafe here: "10/6/4"
+    // contains "0/6/4", so counting rows is the honest assertion.)
+    assertEquals(14, out.split("\n").length, out);
+  }
+
+  @Test
   void jitterSpreadsDelaysAroundTheNominalValue() {
     // 60 should land roughly 40-80, 15 roughly 7-25 (the spec'd shape).
     for (final long base : new long[] {60, 15, 3, 12, 20}) {
@@ -214,6 +255,34 @@ class RivalsMatchTrackerTest {
     for (int i = 0; i < 100; i++) {
       assertTrue(RivalsMatchTracker.jitter(1) >= 1);
       assertTrue(RivalsMatchTracker.jitter(0) >= 1);
+    }
+  }
+
+  @Test
+  void betweenCoversItsWholeRangeInclusive() {
+    // The shared ranged-RNG primitive - the global stats refresh leans on it for
+    // its 5-to-7-day window, so both ends have to actually be reachable.
+    long lo = Long.MAX_VALUE;
+    long hi = Long.MIN_VALUE;
+    for (int i = 0; i < 20000; i++) {
+      final long v = RivalsMatchTracker.between(5, 7);
+      assertTrue(v >= 5 && v <= 7, "out of range: " + v);
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+    }
+    assertEquals(5, lo, "low end must be reachable");
+    assertEquals(7, hi, "high end must be reachable");
+  }
+
+  @Test
+  void betweenToleratesReversedAndDegenerateRanges() {
+    for (int i = 0; i < 200; i++) {
+      final long rev = RivalsMatchTracker.between(7, 5);
+      assertTrue(rev >= 5 && rev <= 7, "reversed range should still work: " + rev);
+      // A zero-width range still has to return something schedulable.
+      assertTrue(RivalsMatchTracker.between(9, 9) >= 9);
+      assertTrue(RivalsMatchTracker.between(0, 0) >= 1);
+      assertTrue(RivalsMatchTracker.between(-5, -1) >= 1);
     }
   }
 

@@ -50,6 +50,46 @@ public final class ButtonListener extends ListenerAdapter {
     "🍔 Member9's Choice"
   };
 
+  /**
+   * Rivals session pager: flip to a match scoreboard, or shift the button
+   * window on a long session. Renders from the on-disk board cache, so the
+   * interaction is acked well inside Discord's 3s budget - re-scraping here
+   * would take ~20s and the interaction would already be dead.
+   */
+  private void handleRivalsPage(final ButtonInteractionEvent event, final String buttonId) {
+    final String[] parts = com.projects.rivals.RivalsSessionPager.parseId(buttonId);
+    if (parts == null) {
+      event.deferEdit().queue();
+      return;
+    }
+    final String session = parts[0];
+    final String arg = parts[1];
+    final boolean ok;
+    if ("win-".equals(arg)) {
+      ok = com.projects.rivals.RivalsSessionPager.shiftWindow(session, -5);
+    } else if ("win+".equals(arg)) {
+      ok = com.projects.rivals.RivalsSessionPager.shiftWindow(session, 5);
+    } else {
+      int idx;
+      try {
+        idx = Integer.parseInt(arg);
+      } catch (final NumberFormatException e) {
+        idx = -1;
+      }
+      ok = com.projects.rivals.RivalsSessionPager.selectPage(session, idx);
+    }
+    if (!ok) {
+      // Stale buttons from a previous session - acknowledge so Discord does not
+      // show "interaction failed", but change nothing.
+      event.deferEdit().queue();
+      return;
+    }
+    final java.util.Set<String> tracked = new java.util.HashSet<>();
+    com.projects.rivals.RivalsRoster.all().forEach(r -> tracked.add(r.uid));
+    event.editMessage(com.projects.rivals.RivalsSessionPager.render(tracked)).queue(null,
+        err -> logger.warn("Rivals pager: edit failed: {}", err.getMessage()));
+  }
+
   @Override
   public void onButtonInteraction(final ButtonInteractionEvent event) {
     final String buttonId = event.getComponentId();
@@ -68,6 +108,8 @@ public final class ButtonListener extends ListenerAdapter {
         handleSaveReadyButton(event, extractReadyCheckId(buttonId, SAVE_READY_PREFIX));
       } else if (buttonId.startsWith(RANDOM_GAME_PREFIX)) {
         handleRandomGameButton(event);
+      } else if (buttonId.startsWith(com.projects.rivals.RivalsSessionPager.PAGE_PREFIX)) {
+        handleRivalsPage(event, buttonId);
       } else if (buttonId.startsWith(EmojiListPaginator.PAGE_PREFIX)) {
         handleEmojiPageButton(event, buttonId);
       } else if (buttonId.startsWith(CODING_PREFIX)) {

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -18,14 +19,34 @@ class RivalsWinOddsTest {
     return JsonParser.parseString(s).getAsJsonObject();
   }
 
-  
+  /** 37W/60 ranked, with a heavily-played map and a one-off map. */
   private static final String ODDS = """
       {"ranked_matches":60,"ranked_wins":37,
-       "matchups":[{"hero_id":1018,"matches":30,"wins":9},
-                   {"hero_id":1036,"matches":7,"wins":2},
-                   {"hero_id":1063,"matches":9,"wins":4}],
        "maps":{"1245":{"matches":1,"wins":1},
                "1311":{"matches":40,"wins":34}}}""";
+
+  /** Strongest / weakest hero in the live table, so tests survive a re-pull. */
+  private static int[] extremes() {
+    int best = 0;
+    int worst = 0;
+    double hi = Double.NEGATIVE_INFINITY;
+    double lo = Double.POSITIVE_INFINITY;
+    for (int id = 1000; id < 11000; id++) {
+      final double s = RivalsGlobalStats.strength(id);
+      if (s == 0) {
+        continue;
+      }
+      if (s > hi) {
+        hi = s;
+        best = id;
+      }
+      if (s < lo) {
+        lo = s;
+        worst = id;
+      }
+    }
+    return new int[] {best, worst};
+  }
 
   @Test
   void nullOrEmptyRecordYieldsNoEstimate() {
@@ -38,56 +59,79 @@ class RivalsWinOddsTest {
   void shrinkagePullsTinySamplesTowardThePrior() {
     // 1 game, 1 win, prior 0.5, k=8 -> (1 + 4) / (1 + 8) = 0.556, nowhere near 100%
     assertEquals(0.556, RivalsWinOdds.shrink(1, 1, 0.5, 8), 0.001);
+    // (34 + 8*0.5) / (40 + 8) = 38/48
     assertEquals(38.0 / 48.0, RivalsWinOdds.shrink(34, 40, 0.5, 8), 1e-9);
   }
 
   @Test
-  void aOneGameMapIsNearlyInert() {
-    final RivalsWinOdds.Odds withMap =
-        RivalsWinOdds.estimate(json(ODDS), List.of(), "1245", 0, 0);
-    assertNotNull(withMap);
-    assertTrue(Math.abs(withMap.mapDelta()) < 0.25,
-        "1-game map should barely move the estimate, was " + withMap.mapDelta());
-    assertEquals(1, withMap.mapSamples());
+  void theBaselineIsTheShrunkPersonalRecord() {
+    // 37/60 shrunk toward a coin flip with k=20: (37 + 10) / (60 + 20) = 0.5875.
+    final RivalsWinOdds.Odds o = RivalsWinOdds.estimate(json(ODDS), List.of(), null, 0, 0);
+    assertNotNull(o);
+    assertEquals(47.0 / 80.0, o.baseline(), 1e-9);
   }
 
   @Test
-  void aWellSampledMapActuallyMovesTheEstimate() {
-    final RivalsWinOdds.Odds thin =
-        RivalsWinOdds.estimate(json(ODDS), List.of(), "1245", 0, 0);
-    final RivalsWinOdds.Odds thick =
-        RivalsWinOdds.estimate(json(ODDS), List.of(), "1311", 0, 0);
-    assertTrue(thick.mapDelta() > thin.mapDelta() * 2,
-        "thick=" + thick.mapDelta() + " thin=" + thin.mapDelta());
-    assertTrue(thick.probability() > thin.probability());
+  void mapsContributeExactlyNothingHoweverWellSampled() {
+    final RivalsWinOdds.Odds none =
+        RivalsWinOdds.estimate(json(ODDS), List.of(), null, 0, 0);
+    for (final String map : new String[] {"1311", "1245"}) {
+      final RivalsWinOdds.Odds withMap =
+          RivalsWinOdds.estimate(json(ODDS), List.of(), map, 0, 0);
+      assertEquals(0.0, withMap.mapDelta(), 1e-12, "map " + map + " must be inert");
+      assertEquals(none.probability(), withMap.probability(), 1e-12);
+    }
+    assertEquals(40, RivalsWinOdds.estimate(json(ODDS), List.of(), "1311", 0, 0)
+        .mapSamples());
+    assertEquals(1, RivalsWinOdds.estimate(json(ODDS), List.of(), "1245", 0, 0)
+        .mapSamples());
   }
 
   @Test
-  void badMatchupsDragTheEstimateDown() {
-    final RivalsWinOdds.Odds base = RivalsWinOdds.estimate(json(ODDS), List.of(), null, 0, 0);
-    final RivalsWinOdds.Odds bad =
-        RivalsWinOdds.estimate(json(ODDS), List.of(1018), null, 0, 0);
-    assertTrue(bad.probability() < base.probability(),
-        "bad=" + bad.probability() + " base=" + base.probability());
-    assertTrue(bad.matchupDelta() < 0);
+  void aStrongerDraftRaisesTheEstimate() {
+    assumeTrue(RivalsGlobalStats.loaded());
+    final int[] e = extremes();
+    final RivalsWinOdds.Odds good = RivalsWinOdds.estimate(json(ODDS), 0,
+        List.of(e[0], e[0], e[0]), List.of(e[1], e[1], e[1]), null, 0, 0);
+    final RivalsWinOdds.Odds bad = RivalsWinOdds.estimate(json(ODDS), 0,
+        List.of(e[1], e[1], e[1]), List.of(e[0], e[0], e[0]), null, 0, 0);
+    assertTrue(good.draftDelta() > 0 && bad.draftDelta() < 0);
+    assertTrue(good.probability() > bad.probability(),
+        "good=" + good.probability() + " bad=" + bad.probability());
   }
 
   @Test
-  void unseenEnemyHeroesContributeNothing() {
-    final RivalsWinOdds.Odds base = RivalsWinOdds.estimate(json(ODDS), List.of(), null, 0, 0);
-    final RivalsWinOdds.Odds same =
-        RivalsWinOdds.estimate(json(ODDS), List.of(9999), null, 0, 0);
+  void mirroredLineupsContributeNothing() {
+    assumeTrue(RivalsGlobalStats.loaded());
+    final int[] e = extremes();
+    final RivalsWinOdds.Odds o = RivalsWinOdds.estimate(json(ODDS), 0,
+        List.of(e[0], e[1]), List.of(e[1], e[0]), null, 0, 0);
+    assertEquals(0.0, o.draftDelta(), 1e-12);
+  }
+
+  @Test
+  void draftIsSummedAcrossSlotsNotAveraged() {
+    assumeTrue(RivalsGlobalStats.loaded());
+    final int[] e = extremes();
+    // Each hero strength is a per-slot effect, so a lineup stacked in every role
+    // must count more than a single favourable pick.
+    final RivalsWinOdds.Odds one = RivalsWinOdds.estimate(
+        json(ODDS), 0, List.of(e[0]), List.of(e[1]), null, 0, 0);
+    final RivalsWinOdds.Odds six = RivalsWinOdds.estimate(json(ODDS), 0,
+        List.of(e[0], e[0], e[0], e[0], e[0], e[0]),
+        List.of(e[1], e[1], e[1], e[1], e[1], e[1]), null, 0, 0);
+    assertEquals(6 * one.draftDelta(), six.draftDelta(), 1e-9);
+  }
+
+  @Test
+  void unknownHeroesLeaveTheEstimateUntouched() {
+    final RivalsWinOdds.Odds base =
+        RivalsWinOdds.estimate(json(ODDS), List.of(), null, 0, 0);
+    final RivalsWinOdds.Odds same = RivalsWinOdds.estimate(
+        json(ODDS), 999999, List.of(999998), List.of(999999), null, 0, 0);
     assertEquals(base.probability(), same.probability(), 1e-9);
-    assertEquals(0, same.matchupSamples());
-  }
-
-  @Test
-  void sixEnemiesAreAveragedNotSummed() {
-    final RivalsWinOdds.Odds one =
-        RivalsWinOdds.estimate(json(ODDS), List.of(1018), null, 0, 0);
-    final RivalsWinOdds.Odds six = RivalsWinOdds.estimate(
-        json(ODDS), List.of(1018, 1018, 1018, 1018, 1018, 1018), null, 0, 0);
-    assertEquals(one.matchupDelta(), six.matchupDelta(), 1e-9);
+    assertEquals(0.0, same.draftDelta(), 1e-12);
+    assertEquals(0.0, same.counterDelta(), 1e-12);
   }
 
   @Test
@@ -104,13 +148,49 @@ class RivalsWinOddsTest {
 
   @Test
   void estimateStaysInsideTheHonestBand() {
-    final String lopsided = """
-[text kept private]
-""";
-    final RivalsWinOdds.Odds o =
-        RivalsWinOdds.estimate(json(lopsided), List.of(1), "9", 9999, 1);
+    assumeTrue(RivalsGlobalStats.loaded());
+    final int[] e = extremes();
+    final String perfect = """
+        {"ranked_matches":200,"ranked_wins":200,"maps":{"9":{"matches":200,"wins":200}}}""";
+    final RivalsWinOdds.Odds o = RivalsWinOdds.estimate(json(perfect), 0,
+        List.of(e[0], e[0], e[0], e[0], e[0], e[0]),
+        List.of(e[1], e[1], e[1], e[1], e[1], e[1]), "9", 9999, 1);
     assertTrue(o.probability() <= 0.95, "was " + o.probability());
     assertTrue(o.probability() >= 0.05);
+  }
+
+  @Test
+  void teamEstimateSharesTheDraftInsteadOfCompoundingIt() {
+    assumeTrue(RivalsGlobalStats.loaded());
+    final int[] e = extremes();
+    final List<Integer> ours = List.of(e[0], e[0], e[0]);
+    final List<Integer> theirs = List.of(e[1], e[1], e[1]);
+    final RivalsWinOdds.Odds team =
+        RivalsWinOdds.teamEstimate(0.5, ours, theirs, 0, 0);
+    final RivalsWinOdds.Odds solo =
+        RivalsWinOdds.estimate(json(ODDS), 0, ours, theirs, null, 0, 0);
+    // Same shared draft term for the team as for any individual on it.
+    assertEquals(solo.draftDelta(), team.draftDelta(), 1e-12);
+    assertTrue(team.probability() > 0.5, "was " + team.probability());
+    assertTrue(team.probability() < 0.95);
+  }
+
+  @Test
+  void teamEstimateDefaultsToACoinFlipWithNoInformation() {
+    final RivalsWinOdds.Odds o = RivalsWinOdds.teamEstimate(0.5, List.of(), List.of(), 0, 0);
+    assertEquals(0.5, o.probability(), 1e-9);
+    final RivalsWinOdds.Odds zero =
+        RivalsWinOdds.teamEstimate(0, List.of(), List.of(), 0, 0);
+    assertEquals(0.5, zero.probability(), 1e-9, "a zero baseline must not become logit(0)");
+  }
+
+  @Test
+  void teamEstimateTracksTheTeamsSkill() {
+    final RivalsWinOdds.Odds weak =
+        RivalsWinOdds.teamEstimate(0.40, List.of(), List.of(), 0, 0);
+    final RivalsWinOdds.Odds strong =
+        RivalsWinOdds.teamEstimate(0.60, List.of(), List.of(), 0, 0);
+    assertTrue(strong.probability() > weak.probability());
   }
 
   @Test

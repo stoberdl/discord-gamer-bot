@@ -117,6 +117,65 @@ class RivalsScoreboardTest {
   }
 
   @Test
+  void teamsAreOrderedTankThenDamageThenSupport() {
+    final String comp = """
+        {"mode":"Competitive","timestamp":1785197775,"players":[
+         {"uid":"a","name":"supp","camp":1,"is_win":true,"role":"Support","kills":5,"hero_id":1},
+         {"uid":"b","name":"dps1","camp":1,"is_win":true,"role":"Damage","kills":20,"hero_id":2},
+         {"uid":"c","name":"tank","camp":1,"is_win":true,"role":"Tank","kills":9,"hero_id":3},
+         {"uid":"d","name":"dps2","camp":1,"is_win":true,"role":"Damage","kills":30,"hero_id":4}]}""";
+    final List<JsonObject> ours = new ArrayList<>();
+    final List<JsonObject> theirs = new ArrayList<>();
+    RivalsScoreboard.splitTeams(JsonParser.parseString(comp).getAsJsonObject(),
+        Set.of("a"), ours, theirs);
+    assertEquals(List.of("tank", "dps2", "dps1", "supp"),
+        ours.stream().map(p -> p.get("name").getAsString()).toList());
+  }
+
+  @Test
+  void roleRankHandlesBothNamingSchemesAndUnknowns() {
+    assertEquals(0, RivalsScoreboard.roleRank("Tank"));
+    assertEquals(0, RivalsScoreboard.roleRank("Vanguard"));
+    assertEquals(1, RivalsScoreboard.roleRank("Damage"));
+    assertEquals(1, RivalsScoreboard.roleRank("Duelist"));
+    assertEquals(2, RivalsScoreboard.roleRank("Support"));
+    assertEquals(2, RivalsScoreboard.roleRank("Strategist"));
+    assertEquals(3, RivalsScoreboard.roleRank(null));
+    assertEquals(3, RivalsScoreboard.roleRank("Mystery"));
+  }
+
+  @Test
+  void embedTimestampIsWhenTheGameWasPlayedNotWhenWePosted() {
+    final JsonObject m = match();
+    m.addProperty("timestamp", 1785197775L);
+    final MessageEmbed e = RivalsScoreboard.build(m, Set.of("1488714675"));
+    assertEquals(1785197775L, e.getTimestamp().toEpochSecond());
+  }
+
+  @Test
+  void finalBlowsAndSoloKillsRenderWhenPresent() {
+    final String withStats = """
+        {"mode":"Competitive","players":[
+         {"uid":"a","name":"punish","camp":1,"is_win":true,"role":"Damage","hero_id":1014,
+          "kills":49,"deaths":7,"assists":17,"damage":25595,"final_blows":25,"solo_kills":10}]}""";
+    final List<JsonObject> ours = new ArrayList<>();
+    final List<JsonObject> theirs = new ArrayList<>();
+    RivalsScoreboard.splitTeams(JsonParser.parseString(withStats).getAsJsonObject(),
+        Set.of("a"), ours, theirs);
+    assertTrue(RivalsScoreboard.playerRow(ours.get(0), true).endsWith("· 25fb/10sk"),
+        RivalsScoreboard.playerRow(ours.get(0), true));
+  }
+
+  @Test
+  void finalBlowsSectionIsOmittedWhenBothAreZero() {
+    final List<JsonObject> ours = new ArrayList<>();
+    final List<JsonObject> theirs = new ArrayList<>();
+    RivalsScoreboard.splitTeams(match(), Set.of("1488714675"), ours, theirs);
+    assertFalse(RivalsScoreboard.playerRow(ours.get(0), true).contains("fb"),
+        RivalsScoreboard.playerRow(ours.get(0), true));
+  }
+
+  @Test
   void compactShortensThousands() {
     assertEquals("805", RivalsScoreboard.compact(805));
     assertEquals("25.6k", RivalsScoreboard.compact(25595));
