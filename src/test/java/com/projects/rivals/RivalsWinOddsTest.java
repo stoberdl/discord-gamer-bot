@@ -1,6 +1,7 @@
 package com.projects.rivals;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -113,10 +114,29 @@ class RivalsWinOddsTest {
   }
 
   @Test
-  void renderPutsTheScoreEmojiBeforeOneDecimalAndAPercent() {
+  void renderLetsTheEmojiSupplyTheWholeNumber() {
+    // The ai_NN emoji IS the number, so the text after it must be only ".N%" -
+    // anything matching a digit before the dot means the score got printed twice.
     final RivalsWinOdds.Odds o = RivalsWinOdds.estimate(json(ODDS), List.of(), null, 0, 0);
     final String s = o.render();
-    assertTrue(s.matches("^(<a?:ai_\\d+:\\d+>|\\*\\*\\d+\\*\\*) \\d+\\.\\d%$"), s);
+    assertTrue(s.matches("^(<a?:ai_\\d+:\\d+>|\\*\\*\\d+\\*\\*)\\.\\d%$"), s);
+    assertFalse(s.matches(".*>\\s*\\d.*"), "score duplicated after the emoji: " + s);
+  }
+
+  @Test
+  void renderFloorsSoTheEmojiMatchesTheDecimalShown() {
+    // 41.6% must render as ai_41 + ".6%" (= "41.6%"), never ai_42 + ".6%".
+    for (final double p : new double[] {0.416, 0.419, 0.4999, 0.501, 0.05, 0.95}) {
+      final var o = new RivalsWinOdds.Odds(p, 0.5, 0, 0, 0, 0, 0);
+      final String s = o.render();
+      final var m = java.util.regex.Pattern
+          .compile("ai_(\\d+):\\d+>\\.(\\d)%|\\*\\*(\\d+)\\*\\*\\.(\\d)%").matcher(s);
+      assertTrue(m.find(), s);
+      final int whole = Integer.parseInt(m.group(1) != null ? m.group(1) : m.group(3));
+      final int tenth = Integer.parseInt(m.group(2) != null ? m.group(2) : m.group(4));
+      assertEquals(o.percent(), whole + tenth / 10.0, 1e-9,
+          "emoji+decimal must reconstruct the real percent, got " + s);
+    }
   }
 
   @Test

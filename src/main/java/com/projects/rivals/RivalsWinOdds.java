@@ -35,10 +35,25 @@ public final class RivalsWinOdds {
       return Math.round(probability * 1000) / 10.0;
     }
 
-    
+    /**
+     * {@code <:ai_63:id>.4%} - which READS as "63.4%".
+     *
+     * <p>The ai_NN emoji is an image of the number itself, so printing the score
+     * again after it renders as "63 63.4%". The emoji supplies the whole part and
+     * only the decimal and the percent sign follow it.
+     *
+     * <p>The whole part is FLOORED, not rounded, so it always matches the digit
+     * the emoji shows: 41.6% must be ai_41 + ".6%", never ai_42 + ".6%".
+     */
     public String render() {
-      return ImpactScore.scoreTag((int) Math.round(probability * 100))
-          + " " + String.format("%.1f", percent()) + "%";
+      final double pct = percent();
+      int whole = (int) Math.floor(pct);
+      int tenth = (int) Math.round((pct - whole) * 10);
+      if (tenth >= 10) {        whole++;
+        tenth = 0;
+      }
+      whole = Math.max(0, Math.min(100, whole));
+      return ImpactScore.scoreTag(whole) + "." + tenth + "%";
     }
   }
 
