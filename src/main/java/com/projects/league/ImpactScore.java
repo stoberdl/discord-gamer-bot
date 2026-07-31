@@ -331,7 +331,7 @@ public final class ImpactScore {
   }
 
   /** Emoji tag for a score, falling back to bold text when the mapping is unavailable. */
-  static String scoreTag(final int score) {
+  public static String scoreTag(final int score) {
     final String tag = emojiTag(score);
     return tag != null ? tag : "**" + score + "**";
   }

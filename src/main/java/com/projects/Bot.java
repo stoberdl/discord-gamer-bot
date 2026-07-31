@@ -226,7 +226,7 @@ public final class Bot {
                 .addSubcommands(
                     new SubcommandData("add", "Track a player by rivalsmeta UID")
                         .addOption(OptionType.STRING, "uid",
-                            "rivalsmeta player UID (from the profile URL)", true)
+                            "rivalsmeta player UID - suggests the crew's regular duos", true, true)
                         .addOption(OptionType.STRING, "name",
                             "Display name (defaults to in-game name)", false)
                         .addOption(OptionType.USER, "discord", "Discord user to link (optional)", false),
@@ -239,6 +239,11 @@ public final class Bot {
                     new SubcommandData("refresh", "Click the rivalsmeta update button and show the fresh profile")
                         .addOption(OptionType.STRING, "player",
                             "Tracked player name or rivalsmeta UID", true),
+                    new SubcommandData("live", "Toggle live match posts (tracking keeps running)")
+                        .addOption(OptionType.BOOLEAN, "on",
+                            "Match history posts on/off (omit to check current state)", false)
+                        .addOption(OptionType.BOOLEAN, "scoreboard",
+                            "Full 12-player scoreboard per match (default on)", false),
                     new SubcommandData("channel", "Set the channel for Rivals tracking output")
                         .addOption(
                             OptionType.CHANNEL, "channel", "Target channel (defaults to here)", false)),

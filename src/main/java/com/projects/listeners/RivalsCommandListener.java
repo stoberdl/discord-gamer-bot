@@ -10,10 +10,13 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import net.dv8tion.jda.api.events.interaction.command.CommandAutoCompleteInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
+import net.dv8tion.jda.api.interactions.commands.Command;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
@@ -29,6 +32,10 @@ public final class RivalsCommandListener extends ListenerAdapter {
       .build();
   private static final String UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
       + "(KHTML, like Gecko) Chrome/126.0 Safari/537.36";
+
+  /** Discord hard-caps autocomplete at 25 choices and 100 chars per label. */
+  private static final int MAX_CHOICES = 25;
+  private static final int MAX_LABEL = 100;
 
   @Override
   public void onSlashCommandInteraction(@NotNull final SlashCommandInteractionEvent event) {
@@ -48,6 +55,7 @@ public final class RivalsCommandListener extends ListenerAdapter {
         case "channel" -> handleChannel(event);
         case "lookup" -> handleProfile(event, false);
         case "refresh" -> handleProfile(event, true);
+        case "live" -> handleLive(event);
         default -> event.reply("Unknown subcommand.").setEphemeral(true).queue();
       }
     } catch (final RuntimeException e) {
@@ -58,6 +66,75 @@ public final class RivalsCommandListener extends ListenerAdapter {
         event.reply("❌ Something went wrong running that command.").setEphemeral(true).queue();
       }
     }
+  }
+
+  /**
+   * Suggests UIDs for {@code /rivalstrack add} from the people the tracked crew
+   * actually queues with, so nobody has to go dig a UID out of rivalsmeta.
+   *
+   * <p>Served entirely from cached tracker state - Discord gives autocomplete a
+   * ~3s budget, which rules out scraping. The duo list is refreshed as a
+   * side effect of every normal tracker cycle.
+   *
+   * <p>Choice labels are plain text: Discord renders neither markdown nor custom
+   * app emoji here (a {@code <:x:1>} tag would show literally), so the ranking
+   * cue is a Unicode medal and the UID rides along in the label since there is
+   * no secondary-text field in the API.
+   */
+  @Override
+  public void onCommandAutoCompleteInteraction(
+      @NotNull final CommandAutoCompleteInteractionEvent event) {
+    if (!"rivalstrack".equals(event.getName())
+        || !"add".equals(event.getSubcommandName())
+        || !"uid".equals(event.getFocusedOption().getName())) {
+      return;
+    }
+    try {
+      final String typed = event.getFocusedOption().getValue().trim().toLowerCase();
+      final List<RivalsMatchTracker.RivalsDuo> duos = RivalsMatchTracker.duoSuggestions();
+      final List<Command.Choice> choices = new ArrayList<>();
+      int rank = 0;
+      for (final RivalsMatchTracker.RivalsDuo d : duos) {
+        rank++;
+        if (choices.size() >= MAX_CHOICES) {
+          break;
+        }
+        final String name = d.name() == null || d.name().isBlank() ? "uid:" + d.uid() : d.name();
+        if (!typed.isEmpty()
+            && !name.toLowerCase().contains(typed)
+            && !d.uid().startsWith(typed)) {
+          continue;
+        }
+        choices.add(new Command.Choice(label(rank, name, d), d.uid()));
+      }
+      event.replyChoices(choices).queue(null,
+          err -> logger.warn("Rivals autocomplete: reply failed: {}", err.getMessage()));
+    } catch (final RuntimeException e) {
+      logger.warn("Rivals autocomplete failed", e);
+      event.replyChoices(List.of()).queue(null, err -> { });
+    }
+  }
+
+  /**
+   * {@code 🥇 PIDF Agent · 29 w/ crew · 55% · 1332643180}, clipped to Discord's
+   * 100-char label cap. Package-private for tests.
+   */
+  static String label(final int rank, final String name,
+      final RivalsMatchTracker.RivalsDuo duo) {
+    final String medal = switch (rank) {
+      case 1 -> "🥇";
+      case 2 -> "🥈";
+      case 3 -> "🥉";
+      default -> "👥";
+    };
+    final int wr = duo.winRate();
+    final StringBuilder sb = new StringBuilder(medal).append(' ').append(name)
+        .append(" · ").append(duo.matches()).append(" w/ crew");
+    if (wr >= 0) {
+      sb.append(" · ").append(wr).append('%');
+    }
+    sb.append(" · ").append(duo.uid());
+    return sb.length() > MAX_LABEL ? sb.substring(0, MAX_LABEL) : sb.toString();
   }
 
   private void handleAdd(final SlashCommandInteractionEvent event) {
@@ -164,6 +241,47 @@ public final class RivalsCommandListener extends ListenerAdapter {
             err -> logger.warn("Rivals profile: failed to send embed: {}", err.getMessage())),
         reason -> event.getHook().sendMessage("❌ " + reason).queue(null,
             err -> logger.warn("Rivals profile: failed to send error: {}", err.getMessage())));
+  }
+
+  /**
+   * {@code /rivalstrack live [on]} - toggles per-match session embeds. With no
+   * option it just reports the current state. Tracking keeps running either way;
+   * off only mutes the posting, and matches are still marked seen so flipping it
+   * back on never dumps a backlog.
+   */
+  private void handleLive(final SlashCommandInteractionEvent event) {
+    final OptionMapping opt = event.getOption("on");
+    final OptionMapping boards = event.getOption("scoreboard");
+    if (opt == null && boards == null) {
+      event.reply("🕷️ Live match posts **" + onOff(RivalsConfig.isLivePosts())
+          + "** · per-match scoreboards **" + onOff(RivalsConfig.isScoreboards())
+          + "**.").queue();
+      return;
+    }
+    final StringBuilder sb = new StringBuilder();
+    if (opt != null) {
+      final boolean on = opt.getAsBoolean();
+      RivalsConfig.setLivePosts(on);
+      sb.append(on
+          ? "▶️ Live match posts **on** - sessions will post as games land."
+          : "⏸️ Live match posts **off** - still tracking, just not posting. "
+              + "Matches stay marked seen, so turning this back on won't dump a backlog.");
+    }
+    if (boards != null) {
+      final boolean on = boards.getAsBoolean();
+      RivalsConfig.setScoreboards(on);
+      if (sb.length() > 0) {
+        sb.append('\n');
+      }
+      sb.append(on
+          ? "🧾 Per-match scoreboards **on** - every game gets its full 12-player board."
+          : "🧾 Per-match scoreboards **off** - match history only.");
+    }
+    event.reply(sb.toString()).queue();
+  }
+
+  private static String onOff(final boolean b) {
+    return b ? "on" : "off";
   }
 
   private void handleChannel(final SlashCommandInteractionEvent event) {

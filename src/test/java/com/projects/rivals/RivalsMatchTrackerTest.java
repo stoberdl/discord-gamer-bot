@@ -4,9 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -37,6 +37,20 @@ class RivalsMatchTrackerTest {
        "kills":4,"deaths":2,"assists":21,"kda":12.5,
        "mvp":false,"svp":false,"rs_delta":null,"rs_total":null,"rank":null}""";
 
+  /** Shape the rewritten scraper actually emits: round score, duration, escaped. */
+  private static final String WIN_FULL = """
+      {"match_uid":"m4","seen":false,"game_mode_id":2,"mode":"Competitive",
+       "map":"TOKYO 2099","duration_secs":884,"score_self":3,"score_enemy":2,
+       "hero_id":1059,"hero":"Elsa Bloodstone","result":"W",
+       "kills":25,"deaths":6,"assists":4,"kda":4.8,"escaped":false,
+       "mvp":true,"svp":false,"rs_delta":32,"rs_total":4204,"rank":"Diamond 3"}""";
+
+  private static final String LEAVER = """
+      {"match_uid":"m5","game_mode_id":2,"mode":"Competitive","map":"KLYNTAR",
+       "hero_id":1029,"hero":"Magik","result":"L","kills":1,"deaths":7,"assists":0,
+       "kda":0.1,"escaped":true,"mvp":false,"svp":false,
+       "rs_delta":-30,"rs_total":3950,"rank":"Diamond 3"}""";
+
   @BeforeEach
   void injectEmojis() {
     RivalsHeroEmoji.setTagsForTest(Map.of(
@@ -66,6 +80,26 @@ class RivalsMatchTrackerTest {
   }
 
   @Test
+  void matchLineIncludesRoundScoreWhenPresent() {
+    final String lines = RivalsMatchTracker.buildMatchLines(List.of(match(WIN_FULL)));
+    assertTrue(lines.contains("· TOKYO 2099 · 3-2 · **+32 RS** (Diamond 3) · 🏅 MVP"),
+        lines);
+  }
+
+  @Test
+  void matchLineOmitsRoundScoreWhenAbsent() {
+    // Older payloads have no score_info: the line must not grow a stray "0-0".
+    final String lines = RivalsMatchTracker.buildMatchLines(List.of(match(WIN_COMP)));
+    assertFalse(lines.contains("0-0"), lines);
+  }
+
+  @Test
+  void matchLineFlagsLeavers() {
+    final String lines = RivalsMatchTracker.buildMatchLines(List.of(match(LEAVER)));
+    assertTrue(lines.contains("🚪 left"), lines);
+  }
+
+  @Test
   void summaryCountsRecordAndRs() {
     final String summary = RivalsMatchTracker.buildSummary(
         List.of(match(WIN_COMP), match(LOSS_COMP), match(WIN_QP)));
@@ -79,6 +113,23 @@ class RivalsMatchTrackerTest {
     final String summary = RivalsMatchTracker.buildSummary(List.of(match(WIN_QP)));
     assertEquals("**1W-0L** (100%)", summary);
     assertFalse(summary.contains("net"));
+  }
+
+  @Test
+  void summaryAddsPlaytimeOnlyWhenDurationsArePresent() {
+    assertTrue(RivalsMatchTracker.buildSummary(List.of(match(WIN_FULL))).endsWith(" · 15m"));
+    // no duration_secs in the batch -> no trailing time segment at all
+    // (plain contains("m") would false-positive on "Platinum")
+    assertFalse(RivalsMatchTracker.buildSummary(List.of(match(WIN_COMP)))
+        .matches(".* · \\d+[hm].*"));
+  }
+
+  @Test
+  void formatDurationRollsOverIntoHours() {
+    assertEquals("15m", RivalsMatchTracker.formatDuration(884));
+    assertEquals("47m", RivalsMatchTracker.formatDuration(47 * 60));
+    assertEquals("1h 24m", RivalsMatchTracker.formatDuration(84 * 60));
+    assertEquals("2h 0m", RivalsMatchTracker.formatDuration(120 * 60));
   }
 
   @Test
@@ -98,6 +149,22 @@ class RivalsMatchTrackerTest {
   }
 
   @Test
+  void longSessionDropsOldestLinesButKeepsTheNewestAndTheFullRecord() {
+    // A marathon session must not blow the 4096 embed cap.
+    final List<JsonObject> many = new ArrayList<>();
+    for (int i = 0; i < 60; i++) {
+      many.add(match(WIN_FULL));
+    }
+    many.add(match(LOSS_COMP));    final String desc = RivalsMatchTracker.buildProfileDescription(many);
+
+    assertTrue(desc.length() <= 4000, "was " + desc.length());
+    assertTrue(desc.contains("earlier_"), desc.substring(0, 60));
+    assertTrue(desc.contains("**L** Magik"), "newest match was trimmed");
+    // the summary still reflects every match, not just the rendered ones
+    assertTrue(desc.contains("**60W-1L**"), desc.substring(desc.length() - 120));
+  }
+
+  @Test
   void updateLabelMapsScraperStatuses() {
     assertEquals("profile refreshed", RivalsMatchTracker.updateLabel("refreshed"));
     assertEquals("update on cooldown (30min) - showing latest",
@@ -108,19 +175,58 @@ class RivalsMatchTrackerTest {
   }
 
   @Test
-  void newestTimestampPicksTheLatestAcrossBatch() {
-    final JsonArray batch = new JsonArray();
-    batch.add(match("{\"match_uid\":\"a\",\"timestamp\":1784322951}"));
-    batch.add(match("{\"match_uid\":\"b\",\"timestamp\":1784763868}"));    batch.add(match("{\"match_uid\":\"c\",\"timestamp\":1784067729}"));
-    assertEquals(1784763868L, RivalsMatchTracker.newestTimestamp(batch));
+  void duoMergePoolsMatchesAcrossPlayersAndComputesWinRate() {
+    final var a = new RivalsMatchTracker.RivalsDuo("42", "PIDF Agent", 29, 16);
+    final var b = new RivalsMatchTracker.RivalsDuo("42", "PIDF Agent", 11, 4);
+    final var merged = a.merge(b);
+    assertEquals(40, merged.matches());
+    assertEquals(20, merged.wins());
+    assertEquals(50, merged.winRate());
+    assertEquals("PIDF Agent", merged.name());
   }
 
   @Test
-  void newestTimestampIsZeroForEmptyOrMissing() {
-    assertEquals(0L, RivalsMatchTracker.newestTimestamp(new JsonArray()));
-    final JsonArray noTs = new JsonArray();
-    noTs.add(match("{\"match_uid\":\"a\"}"));
-    assertEquals(0L, RivalsMatchTracker.newestTimestamp(noTs));
+  void duoWinRateIsNegativeWithNoGames() {
+    assertEquals(-1, new RivalsMatchTracker.RivalsDuo("7", "Nobody", 0, 0).winRate());
+  }
+
+  @Test
+  void jitterSpreadsDelaysAroundTheNominalValue() {
+    // 60 should land roughly 40-80, 15 roughly 7-25 (the spec'd shape).
+    for (final long base : new long[] {60, 15, 3, 12, 20}) {
+      long lo = Long.MAX_VALUE;
+      long hi = Long.MIN_VALUE;
+      for (int i = 0; i < 4000; i++) {
+        final long v = RivalsMatchTracker.jitter(base);
+        lo = Math.min(lo, v);
+        hi = Math.max(hi, v);
+        assertTrue(v >= 1, "jitter must never schedule sooner than a minute: " + v);
+      }
+      assertTrue(lo < base && hi > base,
+          "base " + base + " should span it, got " + lo + ".." + hi);
+      assertTrue(lo >= Math.round(base * 0.5) && hi <= Math.round(base * 1.6),
+          "base " + base + " ranged " + lo + ".." + hi);
+    }
+  }
+
+  @Test
+  void jitterNeverReturnsZeroForTinyBases() {
+    for (int i = 0; i < 100; i++) {
+      assertTrue(RivalsMatchTracker.jitter(1) >= 1);
+      assertTrue(RivalsMatchTracker.jitter(0) >= 1);
+    }
+  }
+
+  @Test
+  void squadGamesPostOnlyOneScoreboard() {
+    // Three tracked players in one lobby share a match_uid - the first cycle to
+    // reach it claims the board, the other two must not repost it.
+    final String shared = "squad_" + System.nanoTime();
+    assertTrue(RivalsMatchTracker.markScoreboardPosted(shared));
+    assertFalse(RivalsMatchTracker.markScoreboardPosted(shared));
+    assertFalse(RivalsMatchTracker.markScoreboardPosted(shared));
+    // a different match is unaffected
+    assertTrue(RivalsMatchTracker.markScoreboardPosted(shared + "_b"));
   }
 
   @Test

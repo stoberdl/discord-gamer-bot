@@ -1112,12 +1112,12 @@ public final class ClaudeCliRunner {
     cmd.add("--print");
     cmd.add("--dangerously-skip-permissions");
     cmd.add("--model");
-    cmd.add("claude-haiku-4-5");
+    cmd.add("haiku");
     cmd.add("--system-prompt");
     cmd.add(HAIKU_DECISION_PROMPT);
     cmd.add(context);
 
-    ClaudeCallLog.emit("lurker-haiku", "claude-haiku-4-5", null);
+    ClaudeCallLog.emit("lurker-haiku", "haiku", null);
     logCommandSizes("[lurker-haiku]", cmd);
     try {
       final ProcessBuilder pb = new ProcessBuilder(cmd);
@@ -1268,7 +1268,7 @@ public final class ClaudeCliRunner {
     }
     // Resolve short aliases to explicit model names
     final String actualModel = switch (baseModel) {
-      case "opus" -> "claude-opus-4-6";
+      case "opus" -> "claude-opus-4-8";
       default -> baseModel;
     };
 
