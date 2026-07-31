@@ -13,9 +13,11 @@ public final class RivalsWinOdds {
   /** Pseudo-games mixed into the overall record before it is trusted as a prior. */
   private static final double K_BASELINE = 20;
   
-  private static final boolean USE_MAP = false;
+  private static final boolean USE_MAP = true;
   
-  private static final double K_MAP = 200;
+  private static final double K_MAP = 40;
+  
+  private static final double MAX_PERSONAL_MAP = 0.15;
   /**
    * Damping on the summed draft advantage. The one knob here that is NOT
    * measured, so it is set conservatively.
@@ -53,7 +55,8 @@ public final class RivalsWinOdds {
 
   /** An estimate plus the breakdown, so the reasoning stays inspectable. */
   public record Odds(double probability, double baseline, double draftDelta,
-      double counterDelta, double matchupDelta, double rankDelta, int matchupSamples) {
+      double counterDelta, double matchupDelta, double mapDelta, double rankDelta,
+      int matchupSamples) {
 
     /** Estimate as a percent to one decimal, e.g. {@code 63.4}. */
     public double percent() {
@@ -163,10 +166,13 @@ public final class RivalsWinOdds {
       }
     }
 
-    if (USE_MAP) {
+    // Personal map skill - see K_MAP for why this is small but not zero.
+    double mapDelta = 0;
+    if (USE_MAP && haveRecord) {
       final int[] mapWl = mapFor(odds, mapId);
       if (mapWl != null) {
-        matchupDelta += logit(shrink(mapWl[0], mapWl[1], baseline, K_MAP)) - baseLogit;
+        final double raw = logit(shrink(mapWl[0], mapWl[1], baseline, K_MAP)) - baseLogit;
+        mapDelta = Math.max(-MAX_PERSONAL_MAP, Math.min(MAX_PERSONAL_MAP, raw));
       }
     }
 
@@ -174,9 +180,9 @@ public final class RivalsWinOdds {
         ? (teamRs - enemyRs) / RS_SCALE : 0) + soloRank;
 
     final double p = clamp(sigmoid(
-        baseLogit + draftDelta + counterDelta + matchupDelta + rankDelta));
-    return new Odds(p, baseline, draftDelta, counterDelta, matchupDelta, rankDelta,
-        matchupSamples);
+        baseLogit + draftDelta + counterDelta + matchupDelta + mapDelta + rankDelta));
+    return new Odds(p, baseline, draftDelta, counterDelta, matchupDelta, mapDelta,
+        rankDelta, matchupSamples);
   }
 
   /** Convenience overload for callers with no lineup information. */
@@ -209,7 +215,7 @@ public final class RivalsWinOdds {
     final double rankDelta = USE_RANK_GAP && teamRs > 0 && enemyRs > 0
         ? (teamRs - enemyRs) / RS_SCALE : 0;
     final double p = clamp(sigmoid(baseLogit + draftDelta + rankDelta));
-    return new Odds(p, meanBaseline, draftDelta, 0, 0, rankDelta, 0);
+    return new Odds(p, meanBaseline, draftDelta, 0, 0, 0, rankDelta, 0);
   }
 
   /** {@code {wins, matches}} on a map, or null when never played. */

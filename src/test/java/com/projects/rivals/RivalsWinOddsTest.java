@@ -75,15 +75,33 @@ class RivalsWinOddsTest {
   }
 
   @Test
-  void mapsContributeExactlyNothingHoweverWellSampled() {
+  void aWellPlayedMapHelpsAndAOneGameMapDoesNot() {
+    // Personal map skill counts, but has to be earned: 34W/40 on 1311 registers,
+    // while 1W/1 on 1245 is a coin flip dressed up as a 100% record.
     final RivalsWinOdds.Odds none =
         RivalsWinOdds.estimate(json(ODDS), List.of(), null, 0, 0);
-    for (final String map : new String[] {"1311", "1245"}) {
-      final RivalsWinOdds.Odds withMap =
-          RivalsWinOdds.estimate(json(ODDS), List.of(), map, 0, 0);
-      assertEquals(none.probability(), withMap.probability(), 1e-12,
-          "map " + map + " must be inert");
-    }
+    final RivalsWinOdds.Odds thick =
+        RivalsWinOdds.estimate(json(ODDS), List.of(), "1311", 0, 0);
+    final RivalsWinOdds.Odds thin =
+        RivalsWinOdds.estimate(json(ODDS), List.of(), "1245", 0, 0);
+    assertTrue(thick.mapDelta() > 0, "a 34/40 map should help, was " + thick.mapDelta());
+    assertTrue(thick.probability() > none.probability());
+    // 1W/1 is worth ~0.04 logits, about one percentage point - present, but not
+    // something anyone would notice, which is the whole point of k=40.
+    assertTrue(Math.abs(thin.mapDelta()) < 0.05,
+        "a 1-game map should stay near-silent, was " + thin.mapDelta());
+    assertTrue(thick.mapDelta() > thin.mapDelta() * 3);
+  }
+
+  @Test
+  void thePersonalMapTermIsCapped() {
+    // A perfect record on a map must not be able to outweigh the draft.
+    final String perfectMap = """
+        {"ranked_matches":300,"ranked_wins":150,
+         "maps":{"1311":{"matches":200,"wins":200}}}""";
+    final RivalsWinOdds.Odds o =
+        RivalsWinOdds.estimate(json(perfectMap), List.of(), "1311", 0, 0);
+    assertTrue(o.mapDelta() <= 0.15001, "map term must stay capped, was " + o.mapDelta());
   }
 
   @Test
@@ -279,7 +297,7 @@ class RivalsWinOddsTest {
   void renderFloorsSoTheEmojiMatchesTheDecimalShown() {
     // 41.6% must render as ai_41 + ".6%" (= "41.6%"), never ai_42 + ".6%".
     for (final double p : new double[] {0.416, 0.419, 0.4999, 0.501, 0.05, 0.95}) {
-      final var o = new RivalsWinOdds.Odds(p, 0.5, 0, 0, 0, 0, 0);
+      final var o = new RivalsWinOdds.Odds(p, 0.5, 0, 0, 0, 0, 0, 0);
       final String s = o.render();
       final var m = java.util.regex.Pattern
           .compile("ai_(\\d+):\\d+>\\.(\\d)%|\\*\\*(\\d+)\\*\\*\\.(\\d)%").matcher(s);
