@@ -132,7 +132,7 @@ const FALLBACK_BG = `background: linear-gradient(135deg, #0f0f1a 0%, #1a1a2e 50%
  * card body rather than going through the title/sections/footer shell, because that
  * shell stacks vertically and cannot put the poster beside the title.
  */
-function buildLetterboxd(d, posterData) {
+function buildLetterboxd(d, posterData, avatarData) {
   const genres = Array.isArray(d.genres) ? d.genres.slice(0, 4) : [];
   const tags = genres
     .map((g) => `<span class="lb-tag">${escapeHtml(g)}</span>`)
@@ -164,6 +164,7 @@ function buildLetterboxd(d, posterData) {
         </div>
         <div class="lb-rule"></div>
         <div class="lb-rating">
+          ${avatarData ? `<img class="lb-avatar" src="${avatarData}">` : ''}
           <span class="lb-stars">${escapeHtml(d.stars || '')}</span>
           <span class="lb-score">${escapeHtml(String(d.rating))}/5</span>
           ${was}
@@ -176,6 +177,7 @@ function buildLetterboxd(d, posterData) {
 async function buildHtml() {
   const isLetterboxd = template === 'letterboxd';
   const posterData = isLetterboxd ? await toBase64(data.poster_url || imageUrl) : null;
+  const avatarData = isLetterboxd ? await toBase64(data.avatar_url) : null;
   const base64Bg = await toBase64(imageUrl);
   const bgImage = base64Bg
     ? `background-image: url('${base64Bg}'); background-size: cover; background-position: center;`
@@ -518,7 +520,19 @@ async function buildHtml() {
     margin: 15px 0 13px;
   }
 
-  .lb-rating { display: flex; align-items: baseline; gap: 11px; }
+  /* Centre-aligned, not baseline: the avatar is a replaced element and would sit
+     wrong against a text baseline. */
+  .lb-rating { display: flex; align-items: center; gap: 11px; }
+
+  /* Whose rating this is. Sits level with the stars, immediately left of them. */
+  .lb-avatar {
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1px solid rgba(255,255,255,0.22);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+  }
 
   .lb-stars {
     font-size: 23px;
@@ -555,7 +569,7 @@ async function buildHtml() {
 <body>
   <div class="card${isLetterboxd ? ' lb-card' : ''}">
     <div class="card-bg"></div>
-    ${isLetterboxd ? buildLetterboxd(data, posterData) : `<div class="card-content">
+    ${isLetterboxd ? buildLetterboxd(data, posterData, avatarData) : `<div class="card-content">
       <div class="accent-line"></div>
       ${title ? `<div class="title">${escapeHtml(stripMarkdown(title))}</div>` : ''}
       ${buildBody()}

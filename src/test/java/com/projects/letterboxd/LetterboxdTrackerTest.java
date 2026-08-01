@@ -25,6 +25,9 @@ import org.junit.jupiter.api.Test;
  */
 class LetterboxdTrackerTest {
 
+  private static final String AVATAR =
+      "https://cdn.discordapp.com/avatars/100000000000000021/abc.png?size=128";
+
   private static RatingEvent event(final String id, final String slug, final double rating) {
     return new RatingEvent(id, "2026-08-01T03:40:22.266Z", slug, "Some Film", "1995",
         rating, "https://letterboxd.com/film/" + slug + "/",
@@ -202,7 +205,8 @@ class LetterboxdTrackerTest {
   @Test
   void buildsCardPayloadForANewRating() {
     final JsonObject card =
-        LetterboxdTracker.buildCardPayload(event("1", "the-usual-suspects", 3.5), null);
+        LetterboxdTracker.buildCardPayload(
+            event("1", "the-usual-suspects", 3.5), null, AVATAR);
 
     assertEquals("letterboxd", card.get("template").getAsString());
     assertEquals("Some Film", card.get("title").getAsString());
@@ -220,7 +224,8 @@ class LetterboxdTrackerTest {
   @Test
   void buildsCardPayloadForARerate() {
     final JsonObject card =
-        LetterboxdTracker.buildCardPayload(event("1", "the-odyssey-2026", 4.0), 3.5);
+        LetterboxdTracker.buildCardPayload(
+            event("1", "the-odyssey-2026", 4.0), 3.5, AVATAR);
 
     assertEquals("3.5", card.get("rerate_from").getAsString());
     assertEquals("4", card.get("rating").getAsString());
@@ -228,9 +233,21 @@ class LetterboxdTrackerTest {
   }
 
   @Test
+  void putsTheTrackedPersonsAvatarOnTheCard() {
+    final JsonObject card = LetterboxdTracker.buildCardPayload(
+        event("1", "the-usual-suspects", 3.5), null, AVATAR);
+    assertEquals(AVATAR, card.get("avatar_url").getAsString());
+
+    // A failed avatar lookup must not block the card; it just renders without one.
+    final JsonObject noAvatar = LetterboxdTracker.buildCardPayload(
+        event("1", "the-usual-suspects", 3.5), null, null);
+    assertFalse(noAvatar.has("avatar_url"));
+  }
+
+  @Test
   void buildsCardPayloadWithoutMetadata() {
     // Nothing must throw when the film page lookup came back empty.
-    final JsonObject card = LetterboxdTracker.buildCardPayload(bareEvent(4.0), null);
+    final JsonObject card = LetterboxdTracker.buildCardPayload(bareEvent(4.0), null, null);
     assertFalse(card.has("poster_url"));
     assertFalse(card.has("runtime"));
     assertFalse(card.has("year"));

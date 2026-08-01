@@ -28,6 +28,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.utils.FileUpload;
 import okhttp3.MediaType;
@@ -86,6 +87,8 @@ public final class LetterboxdTracker {
   private static final String CARD_ACCENT = "#00e054";
 
   private static final String DEFAULT_CHANNEL_ID = "1514781278208000036";  private static final String DEFAULT_USERNAME = "member4";
+  /** The tracked person's Discord account, whose avatar goes on the card. */
+  private static final String DEFAULT_DISCORD_USER_ID = "100000000000000021";
 
   private static final Path SCRAPER =
       Paths.get(AppPaths.PROJECT_DIR, "scripts/scrape-letterboxd.js");
@@ -112,6 +115,7 @@ public final class LetterboxdTracker {
       });
 
   private static JDA jda;
+  private static volatile String cachedAvatarUrl;
 
   private LetterboxdTracker() {}
 
@@ -386,11 +390,15 @@ public final class LetterboxdTracker {
    * top-left, title and tags beside it, the rating under those, time of rating as
    * minor text bottom-right.
    */
-  static JsonObject buildCardPayload(final RatingEvent e, final Double previous) {
+  static JsonObject buildCardPayload(
+      final RatingEvent e, final Double previous, final String avatarUrl) {
     final JsonObject o = new JsonObject();
     o.addProperty("template", "letterboxd");
     o.addProperty("color", CARD_ACCENT);
     o.addProperty("title", e.title());
+    if (avatarUrl != null) {
+      o.addProperty("avatar_url", avatarUrl);
+    }
     if (e.year() != null) {
       o.addProperty("year", e.year());
     }
@@ -427,8 +435,8 @@ public final class LetterboxdTracker {
     if (e.poster() == null && e.runtime() == null) {
       return Optional.empty();    }
     try {
-      final ProcessBuilder pb = new ProcessBuilder(
-          "node", CARD_SCRIPT.toString(), GSON.toJson(buildCardPayload(e, previous)));
+      final ProcessBuilder pb = new ProcessBuilder("node", CARD_SCRIPT.toString(),
+          GSON.toJson(buildCardPayload(e, previous, trackedAvatarUrl())));
       pb.directory(new File(AppPaths.PROJECT_DIR));
       final Process p = pb.start();
       p.getOutputStream().close();
@@ -659,6 +667,38 @@ public final class LetterboxdTracker {
   private static String getWebhookUrl() {
     final String env = System.getenv("LETTERBOXD_WEBHOOK_URL");
     return (env != null && !env.isBlank()) ? env.trim() : null;
+  }
+
+  /**
+   * The tracked person's Discord avatar, drawn beside the stars so it is obvious
+   * whose rating the card shows. Resolved once and cached; null if the lookup fails,
+   * in which case the card simply renders without it.
+   */
+  private static String trackedAvatarUrl() {
+    if (cachedAvatarUrl != null) {
+      return cachedAvatarUrl;
+    }
+    if (jda == null) {
+      return null;
+    }
+    try {
+      final User user = jda.retrieveUserById(getTrackedDiscordUserId()).complete();
+      if (user == null) {
+        return null;
+      }
+      // Animated avatars come back as .gif; the card is a still render, so take the
+      // PNG frame rather than handing the renderer an animation.
+      cachedAvatarUrl = user.getEffectiveAvatarUrl().replace(".gif", ".png") + "?size=128";
+      return cachedAvatarUrl;
+    } catch (final Exception e) {
+      logger.warn("Letterboxd: could not resolve tracked user avatar: {}", e.getMessage());
+      return null;
+    }
+  }
+
+  private static String getTrackedDiscordUserId() {
+    final String env = System.getenv("LETTERBOXD_DISCORD_USER_ID");
+    return (env != null && !env.isBlank()) ? env.trim() : DEFAULT_DISCORD_USER_ID;
   }
 
   private static String getChannelId() {
