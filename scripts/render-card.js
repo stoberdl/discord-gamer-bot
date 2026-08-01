@@ -126,7 +126,56 @@ function buildFields(fields) {
 
 const FALLBACK_BG = `background: linear-gradient(135deg, #0f0f1a 0%, #1a1a2e 50%, #16213e 100%);`;
 
+/**
+ * Letterboxd rating card: poster top-left, title and tags to its right, the rating
+ * under those, and the time of rating as minor text bottom-right. Owns the whole
+ * card body rather than going through the title/sections/footer shell, because that
+ * shell stacks vertically and cannot put the poster beside the title.
+ */
+function buildLetterboxd(d, posterData) {
+  const genres = Array.isArray(d.genres) ? d.genres.slice(0, 4) : [];
+  const tags = genres
+    .map((g) => `<span class="lb-tag">${escapeHtml(g)}</span>`)
+    .join('');
+  const poster = posterData
+    ? `<img class="lb-poster" src="${posterData}">`
+    : '<div class="lb-poster lb-poster-empty">🎬</div>';
+  // A re-rate shows where the score moved from; a first rating has no "was".
+  // Scores arrive pre-formatted as strings ("3.5", "4"), so compare numerically.
+  const hasPrevious = d.rerate_from !== undefined && d.rerate_from !== null
+    && d.rerate_from !== '';
+  const was = hasPrevious
+    ? `<span class="lb-was">${Number(d.rerate_from) > Number(d.rating) ? '↓' : '↑'}`
+      + ` was ${escapeHtml(String(d.rerate_from))}</span>`
+    : '';
+
+  return `
+    <div class="lb-row">
+      ${poster}
+      <div class="lb-main">
+        <div class="lb-head">
+          <span class="lb-title">${escapeHtml(stripMarkdown(d.title || ''))}</span>
+          ${d.year ? `<span class="lb-year">${escapeHtml(String(d.year))}</span>` : ''}
+        </div>
+        <div class="lb-meta">
+          ${d.runtime ? `<span class="lb-runtime">${escapeHtml(d.runtime)}</span>` : ''}
+          ${d.runtime && tags ? '<span class="lb-dot"></span>' : ''}
+          ${tags}
+        </div>
+        <div class="lb-rule"></div>
+        <div class="lb-rating">
+          <span class="lb-stars">${escapeHtml(d.stars || '')}</span>
+          <span class="lb-score">${escapeHtml(String(d.rating))}/5</span>
+          ${was}
+        </div>
+      </div>
+    </div>
+    ${d.rated_at ? `<div class="lb-time">${escapeHtml(d.rated_at)}</div>` : ''}`;
+}
+
 async function buildHtml() {
+  const isLetterboxd = template === 'letterboxd';
+  const posterData = isLetterboxd ? await toBase64(data.poster_url || imageUrl) : null;
   const base64Bg = await toBase64(imageUrl);
   const bgImage = base64Bg
     ? `background-image: url('${base64Bg}'); background-size: cover; background-position: center;`
@@ -361,17 +410,157 @@ async function buildHtml() {
     color: rgba(255,255,255,0.35);
     letter-spacing: 0.02em;
   }
+
+  /* ── letterboxd rating card ─────────────────────────────────────────── */
+
+  .lb-card { width: 600px; }
+
+  /* The poster doubles as the backdrop: blown up, blurred and dimmed hard so the
+     text stays readable over any poster, bright or dark. */
+  .lb-card .card-bg { filter: blur(26px) saturate(1.3); transform: scale(1.25); }
+  .lb-card .card-bg::after {
+    background: linear-gradient(
+      100deg,
+      rgba(12,14,17,0.93) 0%,
+      rgba(12,14,17,0.84) 48%,
+      rgba(12,14,17,0.62) 100%
+    );
+  }
+
+  .lb-row {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    gap: 20px;
+    padding: 22px 24px 26px;
+  }
+
+  .lb-poster {
+    width: 104px;
+    height: 156px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    object-fit: cover;
+    border: 1px solid rgba(255,255,255,0.14);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.65);
+  }
+
+  .lb-poster-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 34px;
+    background: rgba(255,255,255,0.07);
+  }
+
+  .lb-main { flex: 1; min-width: 0; }
+
+  /* Plain text flow, not flex: a two-line title must let the year follow the last
+     word instead of being pushed onto a line of its own. */
+  .lb-head { line-height: 1.15; }
+
+  .lb-title {
+    display: inline;
+    font-size: 25px;
+    font-weight: 800;
+    color: #ffffff;
+    letter-spacing: -0.025em;
+    line-height: 1.15;
+    text-shadow: 0 2px 10px rgba(0,0,0,0.55);
+  }
+
+  .lb-year {
+    display: inline;
+    font-size: 16px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.42);
+    margin-left: 8px;
+    white-space: nowrap;
+  }
+
+  .lb-meta {
+    margin-top: 11px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+
+  .lb-runtime {
+    font-size: 12px;
+    font-weight: 700;
+    color: rgba(255,255,255,0.62);
+    letter-spacing: 0.02em;
+  }
+
+  .lb-dot {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.3);
+  }
+
+  .lb-tag {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: rgba(255,255,255,0.78);
+    background: rgba(255,255,255,0.09);
+    border: 1px solid rgba(255,255,255,0.11);
+    padding: 3px 8px;
+    border-radius: 5px;
+  }
+
+  .lb-rule {
+    height: 1px;
+    background: rgba(255,255,255,0.11);
+    margin: 15px 0 13px;
+  }
+
+  .lb-rating { display: flex; align-items: baseline; gap: 11px; }
+
+  .lb-stars {
+    font-size: 23px;
+    line-height: 1;
+    color: ${color};
+    letter-spacing: 1px;
+    text-shadow: 0 0 14px ${color}55;
+  }
+
+  .lb-score {
+    font-size: 14px;
+    font-weight: 700;
+    color: rgba(255,255,255,0.55);
+  }
+
+  .lb-was {
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.42);
+  }
+
+  .lb-time {
+    position: absolute;
+    z-index: 1;
+    right: 24px;
+    bottom: 14px;
+    font-size: 10px;
+    font-weight: 500;
+    color: rgba(255,255,255,0.34);
+    letter-spacing: 0.04em;
+  }
 </style>
 </head>
 <body>
-  <div class="card">
+  <div class="card${isLetterboxd ? ' lb-card' : ''}">
     <div class="card-bg"></div>
-    <div class="card-content">
+    ${isLetterboxd ? buildLetterboxd(data, posterData) : `<div class="card-content">
       <div class="accent-line"></div>
       ${title ? `<div class="title">${escapeHtml(stripMarkdown(title))}</div>` : ''}
       ${buildBody()}
       ${footer ? `<div class="footer">${escapeHtml(stripMarkdown(footer))}</div>` : ''}
-    </div>
+    </div>`}
   </div>
 </body>
 </html>`;
@@ -429,7 +618,9 @@ async function buildHtml() {
   const browser = await puppeteer.launch(launchOpts);
 
   const page = await browser.newPage();
-  await page.setViewport({ width: 600, height: 800, deviceScaleFactor: 2 });
+  // Viewport must be at least as wide as the card or the screenshot clips it.
+  const cardWidth = template === 'letterboxd' ? 640 : 600;
+  await page.setViewport({ width: cardWidth, height: 800, deviceScaleFactor: 2 });
   await page.setContent(html, { waitUntil: 'networkidle2', timeout: 15000 }).catch(() =>
     page.setContent(html, { waitUntil: 'domcontentloaded' })
   );

@@ -1,0 +1,294 @@
+package com.projects.letterboxd;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonObject;
+import com.projects.letterboxd.LetterboxdTracker.RatingEvent;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Covers the parts of the tracker that decide what gets posted and what the card is
+ * told to draw. Nothing here touches the network, the state file or Discord - the
+ * scraper and renderer are exercised by running their scripts directly.
+ *
+ * <p>The regression these guard: the old tracker read a RELEASE-DATE sorted page and
+ * stopped at a high-water slug, so a newly rated older film was never announced.
+ * Selection is now driven by activity id plus a per-slug rating map, which has no
+ * ordering assumption at all.
+ */
+class LetterboxdTrackerTest {
+
+  private static RatingEvent event(final String id, final String slug, final double rating) {
+    return new RatingEvent(id, "2026-08-01T03:40:22.266Z", slug, "Some Film", "1995",
+        rating, "https://letterboxd.com/film/" + slug + "/",
+        "https://a.ltrbxd.com/poster.jpg", "1h 46m", List.of("Thriller", "Crime"));
+  }
+
+  /** An event whose film-page lookup failed: no poster, no runtime, no genres. */
+  private static RatingEvent bareEvent(final double rating) {
+    return new RatingEvent("1", "2026-08-01T03:40:22.266Z", "some-film", "Some Film",
+        null, rating, null, null, null, List.of());
+  }
+
+  // ── scraper payload ─────────────────────────────────────────────────────
+
+  @Test
+  void parsesScraperPayload() {
+    final String json = """
+        {"user":"member4","mode":"activity","scrapedAt":"2026-08-01T14:15:16.856Z",
+         "events":[
+          {"activityId":"12493897747","at":"2026-07-31T02:47:58.225Z",
+           "slug":"spider-man-brand-new-day","title":"Spider-Man: Brand New Day",
+           "year":"2026","rating":3.5,
+           "link":"https://letterboxd.com/film/spider-man-brand-new-day/",
+           "poster":"https://a.ltrbxd.com/spidey.jpg","runtime":"2h 25m",
+           "genres":["Science Fiction","Action","Adventure"]},
+          {"activityId":"12507021406","at":"2026-08-01T03:40:22.266Z",
+           "slug":"the-usual-suspects","title":"The Usual Suspects",
+           "year":"1995","rating":3.5,
+           "link":"https://letterboxd.com/film/the-usual-suspects/",
+           "poster":"https://a.ltrbxd.com/usual.jpg","runtime":"1h 46m",
+           "genres":["Thriller","Drama","Crime"]}]}
+        """;
+    final List<RatingEvent> events = LetterboxdTracker.parseEvents(json);
+
+    assertEquals(2, events.size());
+    // Scraper emits oldest first; that order must survive parsing so posts read
+    // chronologically in the channel.
+    assertEquals("12493897747", events.get(0).activityId());
+    assertEquals("2h 25m", events.get(0).runtime());
+    assertEquals(List.of("Thriller", "Drama", "Crime"), events.get(1).genres());
+    assertEquals("The Usual Suspects", events.get(1).title());
+    assertEquals(3.5, events.get(1).rating());
+  }
+
+  @Test
+  void parsesAnEventWhoseFilmPageLookupFailed() {
+    // The scraper leaves an event bare rather than dropping it, so the rating still
+    // gets posted as text.
+    final String json = """
+        {"events":[{"activityId":"1","slug":"some-film","title":"Some Film",
+                    "rating":4.0}]}
+        """;
+    final List<RatingEvent> events = LetterboxdTracker.parseEvents(json);
+    assertEquals(1, events.size());
+    assertEquals(List.of(), events.get(0).genres());
+    assertEquals(null, events.get(0).poster());
+  }
+
+  @Test
+  void parsesEmptyFeed() {
+    assertTrue(LetterboxdTracker.parseEvents("{\"events\":[]}").isEmpty());
+    assertTrue(LetterboxdTracker.parseEvents("").isEmpty());
+  }
+
+  @Test
+  void skipsEventsWithoutARating() {
+    // Watchlist adds link a film but carry no rating; the scraper filters them, and
+    // the parser must not trip over one if a payload ever contains it.
+    final String json =
+        "{\"events\":[{\"activityId\":\"1\",\"slug\":\"victoria\",\"rating\":null}]}";
+    assertTrue(LetterboxdTracker.parseEvents(json).isEmpty());
+  }
+
+  // ── selection ───────────────────────────────────────────────────────────
+
+  @Test
+  void announcesOnlyEventsAboveTheHighWaterMark() {
+    final List<RatingEvent> feed = List.of(
+        event("100", "old-film", 3.0),
+        event("200", "mid-film", 4.0),
+        event("300", "new-film", 2.5));
+
+    final List<RatingEvent> fresh =
+        LetterboxdTracker.selectNewEvents(feed, "200", Map.of("old-film", 3.0));
+
+    assertEquals(1, fresh.size());
+    assertEquals("new-film", fresh.get(0).slug());
+  }
+
+  @Test
+  void announcesAnOlderReleaseRatedToday() {
+    // The exact case the old release-date walk dropped: a 1995 film rated after a
+    // 2026 film. Activity ids are chronological, so release year is irrelevant.
+    final List<RatingEvent> feed = List.of(
+        event("12493897747", "spider-man-brand-new-day", 3.5),
+        event("12507021406", "the-usual-suspects", 3.5));
+
+    final List<RatingEvent> fresh = LetterboxdTracker.selectNewEvents(
+        feed, "12493897747", Map.of("spider-man-brand-new-day", 3.5));
+
+    assertEquals(1, fresh.size());
+    assertEquals("the-usual-suspects", fresh.get(0).slug());
+  }
+
+  @Test
+  void announcesAChangedRatingForAnAlreadySeenFilm() {
+    final List<RatingEvent> feed = List.of(event("400", "the-odyssey-2026", 5.0));
+
+    final List<RatingEvent> fresh = LetterboxdTracker.selectNewEvents(
+        feed, "300", Map.of("the-odyssey-2026", 4.0));
+
+    assertEquals(1, fresh.size());
+    assertEquals(5.0, fresh.get(0).rating());
+  }
+
+  @Test
+  void ignoresARepeatedEventAtTheSameRating() {
+    final List<RatingEvent> feed = List.of(event("400", "the-odyssey-2026", 4.0));
+
+    assertTrue(LetterboxdTracker.selectNewEvents(
+        feed, "300", Map.of("the-odyssey-2026", 4.0)).isEmpty());
+  }
+
+  @Test
+  void doesNotMutateTheCallersSeenMap() {
+    final Map<String, Double> seen = new LinkedHashMap<>(Map.of("a-film", 3.0));
+    LetterboxdTracker.selectNewEvents(List.of(event("500", "b-film", 4.0)), "1", seen);
+    assertEquals(1, seen.size());
+    assertFalse(seen.containsKey("b-film"));
+  }
+
+  @Test
+  void collapsesTwoRatingsOfTheSameFilmInOneFeed() {
+    // Rate, then re-rate, then re-rate back before the next poll: only the changes
+    // that actually differ from what was last announced should post.
+    final List<RatingEvent> feed = List.of(
+        event("600", "a-film", 3.0),
+        event("700", "a-film", 4.0),
+        event("800", "a-film", 4.0));
+
+    final List<RatingEvent> fresh =
+        LetterboxdTracker.selectNewEvents(feed, "500", Map.of());
+
+    assertEquals(2, fresh.size());
+    assertEquals(3.0, fresh.get(0).rating());
+    assertEquals(4.0, fresh.get(1).rating());
+  }
+
+  // ── quiet hours ─────────────────────────────────────────────────────────
+
+  @Test
+  void skipsScanningBetweenOneAndEightAm() {
+    for (int hour = 1; hour < 8; hour++) {
+      assertTrue(LetterboxdTracker.isQuietHour(hour), "hour " + hour + " should be quiet");
+    }
+    // Boundaries: 1am is in, 8am is back out, midnight is still awake.
+    assertFalse(LetterboxdTracker.isQuietHour(0));
+    assertFalse(LetterboxdTracker.isQuietHour(8));
+    assertFalse(LetterboxdTracker.isQuietHour(23));
+  }
+
+  @Test
+  void defersToTheEndOfTheQuietWindow() {
+    final ZoneId zone = ZoneId.of("America/New_York");
+    final ZonedDateTime threeAm = ZonedDateTime.of(2026, 8, 1, 3, 0, 0, 0, zone);
+    assertEquals(5 * 3600, LetterboxdTracker.secondsUntilHour(threeAm, 8));
+
+    // Past 8am today, the next 8am is tomorrow rather than a negative delay.
+    final ZonedDateTime tenAm = ZonedDateTime.of(2026, 8, 1, 10, 0, 0, 0, zone);
+    assertEquals(22 * 3600, LetterboxdTracker.secondsUntilHour(tenAm, 8));
+  }
+
+  // ── card payload ────────────────────────────────────────────────────────
+
+  @Test
+  void buildsCardPayloadForANewRating() {
+    final JsonObject card =
+        LetterboxdTracker.buildCardPayload(event("1", "the-usual-suspects", 3.5), null);
+
+    assertEquals("letterboxd", card.get("template").getAsString());
+    assertEquals("Some Film", card.get("title").getAsString());
+    assertEquals("1995", card.get("year").getAsString());
+    assertEquals("1h 46m", card.get("runtime").getAsString());
+    assertEquals("★★★½", card.get("stars").getAsString());
+    assertEquals("3.5", card.get("rating").getAsString());
+    assertEquals(2, card.getAsJsonArray("genres").size());
+    // The poster doubles as the blurred backdrop, so both keys must be set.
+    assertEquals(card.get("poster_url"), card.get("image_url"));
+    assertFalse(card.has("rerate_from"));
+    assertTrue(card.get("rated_at").getAsString().startsWith("rated "));
+  }
+
+  @Test
+  void buildsCardPayloadForARerate() {
+    final JsonObject card =
+        LetterboxdTracker.buildCardPayload(event("1", "the-odyssey-2026", 4.0), 3.5);
+
+    assertEquals("3.5", card.get("rerate_from").getAsString());
+    assertEquals("4", card.get("rating").getAsString());
+    assertTrue(card.get("rated_at").getAsString().startsWith("rerated "));
+  }
+
+  @Test
+  void buildsCardPayloadWithoutMetadata() {
+    // Nothing must throw when the film page lookup came back empty.
+    final JsonObject card = LetterboxdTracker.buildCardPayload(bareEvent(4.0), null);
+    assertFalse(card.has("poster_url"));
+    assertFalse(card.has("runtime"));
+    assertFalse(card.has("year"));
+    assertEquals(0, card.getAsJsonArray("genres").size());
+  }
+
+  @Test
+  void formatsTheRatedAtStamp() {
+    final String stamp = LetterboxdTracker.formatRatedAt("2026-08-01T03:40:22.266Z");
+    assertFalse(stamp.isBlank());
+    // Unparseable input must degrade to blank rather than blowing up the card.
+    assertEquals("", LetterboxdTracker.formatRatedAt("not-a-date"));
+    assertEquals("", LetterboxdTracker.formatRatedAt(null));
+  }
+
+  // ── text fallback formatting ────────────────────────────────────────────
+
+  @Test
+  void formatsStarsAndScores() {
+    assertEquals("★★★½", LetterboxdTracker.toStars(3.5));
+    assertEquals("★★★★", LetterboxdTracker.toStars(4.0));
+    assertEquals("½", LetterboxdTracker.toStars(0.5));
+    assertEquals("3.5", LetterboxdTracker.formatScore(3.5));
+    assertEquals("4", LetterboxdTracker.formatScore(4.0));
+  }
+
+  @Test
+  void formatsANewRating() {
+    final String msg = LetterboxdTracker.formatRating(event("1", "the-usual-suspects", 3.5));
+    assertTrue(msg.startsWith("🎬 **Some Film** (1995)"), msg);
+    assertTrue(msg.contains("★★★½  -  3.5/5"), msg);
+    assertTrue(msg.endsWith("https://letterboxd.com/film/the-usual-suspects/"), msg);
+  }
+
+  @Test
+  void omitsAMissingYearRatherThanPrintingNull() {
+    final String msg = LetterboxdTracker.formatRating(bareEvent(4.0));
+    assertFalse(msg.contains("null"), msg);
+    assertTrue(msg.startsWith("🎬 **Some Film**\n"), msg);
+  }
+
+  @Test
+  void formatsARerateWithTheOldScore() {
+    final String msg =
+        LetterboxdTracker.formatRerate(event("1", "the-odyssey-2026", 4.5), 4.0);
+    assertTrue(msg.contains("rerated"), msg);
+    assertTrue(msg.contains("★★★★½  -  4.5/5"), msg);
+    assertTrue(msg.contains("was 4/5"), msg);
+    assertTrue(msg.contains("↑"), msg);
+    assertTrue(LetterboxdTracker.formatRerate(event("1", "x", 2.0), 4.0).contains("↓"));
+  }
+
+  @Test
+  void usesNoEmDashesAnywhere() {
+    // Server-wide style rule: em dashes are banned in everything the bot posts.
+    final String neu = LetterboxdTracker.formatRating(event("1", "a-film", 3.5));
+    final String re = LetterboxdTracker.formatRerate(event("1", "a-film", 3.5), 2.0);
+    assertFalse(neu.contains("—"), neu);
+    assertFalse(re.contains("—"), re);
+  }
+}

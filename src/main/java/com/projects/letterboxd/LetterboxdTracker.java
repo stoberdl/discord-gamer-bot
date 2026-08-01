@@ -1,24 +1,35 @@
 package com.projects.letterboxd;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.projects.botconfig.AppPaths;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import net.dv8tion.jda.api.utils.FileUpload;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -27,28 +38,66 @@ import okhttp3.Response;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Polls a Letterboxd user's public activity feed and announces new film ratings -
+ * and changes to existing ratings - to a Discord channel as rendered cards.
+ *
+ * <p><b>Why the activity feed and not the films page.</b> This tracker used to scrape
+ * {@code letterboxd.com/<user>/films/}, walking it top-down and stopping at the last
+ * announced film. That page is sorted by <i>release date</i>, not by when anything was
+ * watched, so the only film that could ever be announced was one whose release date beat
+ * the previous high-water mark. Everything else sorted <i>below</i> the mark and was
+ * invisible forever: in six weeks it announced 3 of 220 rated films. The activity feed
+ * ({@code /activity/}) is a real event log - unique monotonic ids, exact timestamps, and
+ * a fresh event for every re-rating - so it catches both new ratings and rating changes.
+ *
+ * <p>Cloudflare 403s every sorted/paginated Letterboxd view for non-browser clients, so
+ * the scrape runs through {@code scripts/scrape-letterboxd.js} (Playwright) rather than
+ * OkHttp. See that file for the browser-channel trap.
+ *
+ * <p>State ({@code logs/letterboxd_state.json}) keeps a per-slug map of the last
+ * announced rating alongside the activity high-water mark. The map is what makes
+ * re-ratings detectable and what stops a feed reorder from re-announcing old films.
+ */
 public final class LetterboxdTracker {
   private static final Logger logger = LoggerFactory.getLogger(LetterboxdTracker.class);
 
-  private static final long POLL_MINUTES = 15;
+  /**
+   * Base gap between polls. Each poll is a single page load of the activity feed
+   * (~70KB) unless something new turned up, so at this cadence Letterboxd sees about
+   * a dozen requests a day. Jitter keeps them off a robotic two-hour grid.
+   */
+  private static final long POLL_MINUTES = 120;
+  private static final long JITTER_MINUTES = 20;
   private static final long INITIAL_DELAY_SEC = 30;
-  private static final int MAX_ANNOUNCE_PER_POLL = 5;
+  /** Nothing is scraped between these hours; a poll landing inside defers to 8am. */
+  private static final int QUIET_START_HOUR = 1;
+  private static final int QUIET_END_HOUR = 8;
+  /** Same zone the rivals tracker uses for its quiet window. */
+  private static final ZoneId TRACKER_ZONE = ZoneId.of("America/New_York");
+  /** Sanity guard only - the activity feed itself holds ~a month of events. */
+  private static final int MAX_ANNOUNCE_PER_POLL = 25;
+  private static final long POST_SPACING_MS = 1200;
+  /** Generous: a poll with several new films fetches a film page for each of them. */
+  private static final long SCRAPER_TIMEOUT_SEC = 300;
+  private static final long RENDER_TIMEOUT_SEC = 60;
+  private static final int STATE_VERSION = 2;
+  /** Letterboxd's green, used for the stars on the card. */
+  private static final String CARD_ACCENT = "#00e054";
+
   private static final String DEFAULT_CHANNEL_ID = "1514781278208000036";  private static final String DEFAULT_USERNAME = "member4";
 
-  private static final Pattern GRIDITEM_PATTERN =
-      Pattern.compile("<li class=\"griditem\">(.*?)</li>", Pattern.DOTALL);
-  private static final Pattern ITEM_NAME_PATTERN =
-      Pattern.compile("data-item-name=\"([^\"]+)\"");
-  private static final Pattern ITEM_SLUG_PATTERN =
-      Pattern.compile("data-item-slug=\"([^\"]+)\"");
-  private static final Pattern ITEM_LINK_PATTERN =
-      Pattern.compile("data-item-link=\"([^\"]+)\"");
-  private static final Pattern RATED_PATTERN =
-      Pattern.compile("rated-(\\d+)");
-
+  private static final Path SCRAPER =
+      Paths.get(AppPaths.PROJECT_DIR, "scripts/scrape-letterboxd.js");
+  private static final Path CARD_SCRIPT =
+      Paths.get(AppPaths.PROJECT_DIR, "scripts/render-card.js");
   private static final Path STATE_FILE =
       Paths.get(AppPaths.PROJECT_DIR, "logs/letterboxd_state.json");
+
+  private static final DateTimeFormatter RATED_AT =
+      DateTimeFormatter.ofPattern("MMM d 'at' h:mm a", Locale.ENGLISH);
+
+  private static final Gson GSON = new Gson();
 
   private static final OkHttpClient HTTP = new OkHttpClient.Builder()
       .connectTimeout(10, TimeUnit.SECONDS)
@@ -66,30 +115,82 @@ public final class LetterboxdTracker {
 
   private LetterboxdTracker() {}
 
+  /**
+   * A "user rated film" event from the activity feed. Everything from {@code poster}
+   * onward comes from the film page and is null when that lookup failed, which is what
+   * makes the plain-text fallback possible.
+   */
+  record RatingEvent(
+      String activityId, String at, String slug, String title, String year,
+      double rating, String link, String poster, String runtime, List<String> genres) {}
+
+  /** Persisted tracker state. {@code seen} maps film slug to its last announced rating. */
+  record State(String lastActivityId, Map<String, Double> seen) {}
+
+  // ── lifecycle ───────────────────────────────────────────────────────────
+
   /** Called once on bot startup. */
   public static void start(final JDA jdaInstance) {
     jda = jdaInstance;
     final String username = getUsername();
-    logger.info("Letterboxd tracker starting for user '{}', polling every {} min",
-        username, POLL_MINUTES);
-    SCHED.scheduleAtFixedRate(
-        LetterboxdTracker::poll, INITIAL_DELAY_SEC, POLL_MINUTES * 60, TimeUnit.SECONDS);
-    SCHED.schedule(LetterboxdTracker::validateFeedOnStartup, 5, TimeUnit.SECONDS);
+    logger.info("Letterboxd tracker starting for user '{}', polling activity every "
+        + "{}±{} min, quiet {}:00-{}:00", username, POLL_MINUTES, JITTER_MINUTES,
+        QUIET_START_HOUR, QUIET_END_HOUR);
+    SCHED.schedule(LetterboxdTracker::pollAndReschedule, INITIAL_DELAY_SEC,
+        TimeUnit.SECONDS);
   }
 
-  
-  private static void validateFeedOnStartup() {
+  /**
+   * Self-rescheduling poll. Each run picks its own next delay so the requests land on
+   * a jittered cadence rather than the same second of every other hour; a fixed-rate
+   * schedule would also stack runs if a scrape ever ran long.
+   */
+  private static void pollAndReschedule() {
+    long nextSec;
     try {
-      final String username = getUsername();
-      final List<RatedFilm> films = scrapeFilmsPage(username);
-      if (!films.isEmpty()) {
-        logger.info("Letterboxd startup check: OK, {} rated films on /films/ page", films.size());
-      } else {
-        logger.warn("Letterboxd startup check: no rated films found on /films/ page");
-      }
+      nextSec = runOnce();
     } catch (final Exception e) {
-      logger.error("Letterboxd startup validation failed", e);
+      logger.error("Letterboxd poll cycle failed", e);
+      nextSec = jitteredDelaySec();
     }
+    SCHED.schedule(LetterboxdTracker::pollAndReschedule, nextSec, TimeUnit.SECONDS);
+  }
+
+  /** Runs one cycle unless it lands in the quiet window. Returns seconds until the next. */
+  private static long runOnce() {
+    final ZonedDateTime now = ZonedDateTime.now(TRACKER_ZONE);
+    if (isQuietHour(now.getHour())) {
+      // Defer rather than scrape: nobody is reading the channel at 4am, and it keeps
+      // the overnight request count at zero.
+      final long wait = secondsUntilHour(now, QUIET_END_HOUR)
+          + ThreadLocalRandom.current().nextLong(0, JITTER_MINUTES * 60);
+      logger.info("Letterboxd: quiet hours ({}:00-{}:00), deferring {} min",
+          QUIET_START_HOUR, QUIET_END_HOUR, wait / 60);
+      return wait;
+    }
+    poll();
+    return jitteredDelaySec();
+  }
+
+  /** True when the hour falls in the quiet window. Wrap-safe if it ever crosses midnight. */
+  static boolean isQuietHour(final int hour) {
+    return QUIET_START_HOUR <= QUIET_END_HOUR
+        ? hour >= QUIET_START_HOUR && hour < QUIET_END_HOUR
+        : hour >= QUIET_START_HOUR || hour < QUIET_END_HOUR;
+  }
+
+  /** Seconds from {@code now} to the next occurrence of {@code hour}:00. */
+  static long secondsUntilHour(final ZonedDateTime now, final int hour) {
+    ZonedDateTime target = now.withHour(hour).withMinute(0).withSecond(0).withNano(0);
+    if (!target.isAfter(now)) {
+      target = target.plusDays(1);
+    }
+    return Duration.between(now, target).toSeconds();
+  }
+
+  private static long jitteredDelaySec() {
+    return POLL_MINUTES * 60 + ThreadLocalRandom.current()
+        .nextLong(-JITTER_MINUTES * 60, JITTER_MINUTES * 60 + 1);
   }
 
   // ── polling ─────────────────────────────────────────────────────────────
@@ -97,145 +198,323 @@ public final class LetterboxdTracker {
   private static void poll() {
     try {
       final String username = getUsername();
-      final List<RatedFilm> films = scrapeFilmsPage(username);
+      final State state = loadState();
 
-      if (films.isEmpty()) {
-        logger.info("Letterboxd: no rated films found on /films/ page");
+      // Hand the high-water mark to the scraper: with nothing new it skips both the
+      // film pages and the year lookup, so a quiet poll costs exactly one request.
+      final Optional<List<RatingEvent>> scraped =
+          scrapeActivity(username, state.lastActivityId());
+      if (scraped.isEmpty()) {
+        return;      }
+      final List<RatingEvent> events = scraped.get();      if (events.isEmpty()) {
+        logger.info("Letterboxd: no new ratings since last check");
         return;
       }
 
-      final String lastSeenGuid = loadLastSeenGuid();
-      final List<RatedFilm> newFilms = findNewFilms(films, lastSeenGuid);
+      final String newestId = events.get(events.size() - 1).activityId();
 
-      if (newFilms.isEmpty()) {
-        if (lastSeenGuid == null) {
-          saveLastSeenGuid(films.get(0).guid);
-          logger.info("Letterboxd: first run, saved baseline state ({})", films.get(0).guid);
-        } else {
-          logger.info("Letterboxd: no new ratings since last check");
-        }
+      if (state.lastActivityId() == null) {
+        // No baseline yet: adopt the current feed head without announcing a month of
+        // back-history. Rated films are seeded so re-rate detection starts clean.
+        final Map<String, Double> seeded = new LinkedHashMap<>(state.seen());
+        events.forEach(e -> seeded.put(e.slug(), e.rating()));
+        saveState(new State(newestId, seeded));
+        logger.info("Letterboxd: first run, baseline set at activity {}", newestId);
         return;
       }
 
-      final List<RatedFilm> toAnnounce = newFilms.size() > MAX_ANNOUNCE_PER_POLL
-          ? newFilms.subList(newFilms.size() - MAX_ANNOUNCE_PER_POLL, newFilms.size())
-          : newFilms;
-
-      if (newFilms.size() > MAX_ANNOUNCE_PER_POLL) {
-        logger.warn("Letterboxd: {} new ratings found, capping to newest {}",
-            newFilms.size(), MAX_ANNOUNCE_PER_POLL);
+      final List<RatingEvent> fresh =
+          selectNewEvents(events, state.lastActivityId(), state.seen());
+      if (fresh.isEmpty()) {
+        logger.info("Letterboxd: no new ratings since last check");
+        saveState(new State(newestId, state.seen()));
+        return;
       }
 
-      for (final RatedFilm film : toAnnounce) {
-        postRating(film);
+      final List<RatingEvent> toAnnounce = fresh.size() > MAX_ANNOUNCE_PER_POLL
+          ? fresh.subList(fresh.size() - MAX_ANNOUNCE_PER_POLL, fresh.size())
+          : fresh;
+      if (fresh.size() > MAX_ANNOUNCE_PER_POLL) {
+        logger.warn("Letterboxd: {} new rating events, capping to newest {}",
+            fresh.size(), MAX_ANNOUNCE_PER_POLL);
       }
 
-      saveLastSeenGuid(films.get(0).guid);
-      logger.info("Letterboxd: announced {} new rating(s)", toAnnounce.size());
+      // Oldest first, so the channel reads chronologically.
+      final Map<String, Double> seen = new LinkedHashMap<>(state.seen());
+      for (final RatingEvent e : toAnnounce) {
+        post(e, seen.get(e.slug()));
+        seen.put(e.slug(), e.rating());
+        sleep(POST_SPACING_MS);
+      }
+
+      saveState(new State(newestId, seen));
+      logger.info("Letterboxd: announced {} rating event(s), high-water {}",
+          toAnnounce.size(), newestId);
 
     } catch (final Exception e) {
       logger.error("Letterboxd poll failed", e);
     }
   }
 
-  
-  private record RatedFilm(
-      String guid, String title, String year, String rating,
-      String watchedDate, String link) {}
+  /**
+   * Filters the feed down to events worth announcing: newer than the high-water mark,
+   * and either a film we have never announced or one whose rating actually changed.
+   * A repeated event at the same rating (Letterboxd re-emits these) is dropped.
+   */
+  static List<RatingEvent> selectNewEvents(
+      final List<RatingEvent> events, final String lastActivityId,
+      final Map<String, Double> seen) {
+    final long mark = parseId(lastActivityId);
+    final Map<String, Double> known = new LinkedHashMap<>(seen);
+    final List<RatingEvent> out = new ArrayList<>();
+    for (final RatingEvent e : events) {
+      if (parseId(e.activityId()) <= mark) {
+        continue;
+      }
+      final Double previous = known.get(e.slug());
+      if (previous != null && previous == e.rating()) {
+        continue;
+      }
+      out.add(e);
+      known.put(e.slug(), e.rating());
+    }
+    return out;
+  }
 
-
-  
-  static List<RatedFilm> scrapeFilmsPage(final String username) {
+  private static long parseId(final String id) {
     try {
-      final String url = "https://letterboxd.com/" + username + "/films/";
-      final Request req = new Request.Builder()
-          .url(url).header("User-Agent", "Mozilla/5.0 (GamerBot Letterboxd Tracker)").build();
-
-      final String html;
-      try (Response resp = HTTP.newCall(req).execute()) {
-        if (!resp.isSuccessful()) {
-          logger.warn("Letterboxd HTML scraper: /films/ returned HTTP {}", resp.code());
-          return List.of();
-        }
-        html = resp.body().string();
-      }
-
-      final List<RatedFilm> result = new ArrayList<>();
-      final Matcher gridMatcher = GRIDITEM_PATTERN.matcher(html);
-
-      while (gridMatcher.find()) {
-        final String block = gridMatcher.group(1);
-
-        final Matcher ratedMatcher = RATED_PATTERN.matcher(block);
-        if (!ratedMatcher.find()) {
-          continue;        }
-        final double ratingVal = Integer.parseInt(ratedMatcher.group(1)) / 2.0;
-        final String rating = ratingVal == (int) ratingVal
-            ? String.valueOf((int) ratingVal) : String.valueOf(ratingVal);
-
-        final Matcher slugMatcher = ITEM_SLUG_PATTERN.matcher(block);
-        final Matcher nameMatcher = ITEM_NAME_PATTERN.matcher(block);
-        final Matcher linkMatcher = ITEM_LINK_PATTERN.matcher(block);
-        if (!slugMatcher.find() || !nameMatcher.find()) {
-          continue;
-        }
-
-        final String slug = slugMatcher.group(1);
-        final String rawName = nameMatcher.group(1)
-            .replace("&#039;", "'").replace("&amp;", "&").replace("&quot;", "\"");
-        final String link = linkMatcher.find()
-            ? "https://letterboxd.com" + linkMatcher.group(1) : null;
-
-        String title = rawName;
-        String year = null;
-        final int parenIdx = rawName.lastIndexOf('(');
-        if (parenIdx > 0 && rawName.endsWith(")")) {
-          title = rawName.substring(0, parenIdx).trim();
-          year = rawName.substring(parenIdx + 1, rawName.length() - 1);
-        }
-
-        result.add(new RatedFilm(slug, title, year, rating, null, link));
-      }
-
-      return result;
-    } catch (final Exception e) {
-      logger.error("Letterboxd HTML scraper scrape failed", e);
-      return List.of();
+      return id == null ? -1L : Long.parseLong(id);
+    } catch (final NumberFormatException e) {
+      return -1L;
     }
   }
 
+  // ── scraping ────────────────────────────────────────────────────────────
 
-  
-  private static List<RatedFilm> findNewFilms(
-      final List<RatedFilm> films, final String lastSeenGuid) {
-    if (lastSeenGuid == null || lastSeenGuid.isBlank()) {
-      return List.of();
+  /**
+   * Runs the Playwright scraper and returns rating events newer than {@code since},
+   * oldest first. A null {@code since} returns the whole feed (first run only).
+   */
+  private static Optional<List<RatingEvent>> scrapeActivity(
+      final String username, final String since) {
+    try {
+      final List<String> cmd = new ArrayList<>(List.of(
+          "node", SCRAPER.toString(), "--user", username,
+          "--mode", "activity", "--with-details"));
+      if (since != null) {
+        cmd.add("--since");
+        cmd.add(since);
+      }
+      final ProcessBuilder pb = new ProcessBuilder(cmd);
+      pb.directory(new File(AppPaths.PROJECT_DIR));
+      final Process p = pb.start();
+      p.getOutputStream().close();
+
+      final StringBuilder out = new StringBuilder();
+      final StringBuilder err = new StringBuilder();
+      final Thread outReader = Thread.startVirtualThread(() -> {
+        try (var r = p.inputReader(StandardCharsets.UTF_8)) {
+          r.lines().forEach(l -> out.append(l).append('\n'));
+        } catch (final IOException e) {
+          logger.warn("Letterboxd: stdout read failed: {}", e.getMessage());
+        }
+      });
+      Thread.startVirtualThread(() -> {
+        try (var r = p.errorReader(StandardCharsets.UTF_8)) {
+          r.lines().forEach(l -> err.append(l).append('\n'));
+        } catch (final IOException e) {
+        }
+      });
+
+      if (!p.waitFor(SCRAPER_TIMEOUT_SEC, TimeUnit.SECONDS)) {
+        p.destroyForcibly();
+        logger.warn("Letterboxd: scraper timed out after {}s", SCRAPER_TIMEOUT_SEC);
+        return Optional.empty();
+      }
+      outReader.join(3000);
+
+      if (p.exitValue() != 0) {
+        logger.warn("Letterboxd: scraper exited {} - {}",
+            p.exitValue(), err.toString().trim());
+        return Optional.empty();
+      }
+      return Optional.of(parseEvents(out.toString()));
+
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return Optional.empty();
+    } catch (final Exception e) {
+      logger.error("Letterboxd: scraper invocation failed", e);
+      return Optional.empty();
     }
+  }
 
-    final List<RatedFilm> newFilms = new ArrayList<>();
-    for (final RatedFilm film : films) {
-      if (film.guid.equals(lastSeenGuid)) {
-        break;      }
-      newFilms.add(film);
+  /** Parses the scraper's JSON payload. Returns events in the order given (oldest first). */
+  static List<RatingEvent> parseEvents(final String json) {
+    final List<RatingEvent> out = new ArrayList<>();
+    if (json == null || json.isBlank()) {
+      return out;
     }
+    final JsonObject root = JsonParser.parseString(json.trim()).getAsJsonObject();
+    final JsonArray events = root.has("events")
+        ? root.getAsJsonArray("events") : new JsonArray();
+    for (final JsonElement el : events) {
+      final JsonObject o = el.getAsJsonObject();
+      if (!o.has("rating") || o.get("rating").isJsonNull()) {
+        continue;
+      }
+      final List<String> genres = new ArrayList<>();
+      if (o.has("genres") && o.get("genres").isJsonArray()) {
+        o.getAsJsonArray("genres").forEach(g -> genres.add(g.getAsString()));
+      }
+      out.add(new RatingEvent(
+          str(o, "activityId"), str(o, "at"), str(o, "slug"), str(o, "title"),
+          str(o, "year"), o.get("rating").getAsDouble(), str(o, "link"),
+          str(o, "poster"), str(o, "runtime"), List.copyOf(genres)));
+    }
+    return out;
+  }
 
-    Collections.reverse(newFilms);
-    return newFilms;
+  private static String str(final JsonObject o, final String key) {
+    return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsString() : null;
+  }
+
+  // ── card rendering ──────────────────────────────────────────────────────
+
+  /**
+   * Builds the payload for {@code render-card.js}'s letterboxd template: poster
+   * top-left, title and tags beside it, the rating under those, time of rating as
+   * minor text bottom-right.
+   */
+  static JsonObject buildCardPayload(final RatingEvent e, final Double previous) {
+    final JsonObject o = new JsonObject();
+    o.addProperty("template", "letterboxd");
+    o.addProperty("color", CARD_ACCENT);
+    o.addProperty("title", e.title());
+    if (e.year() != null) {
+      o.addProperty("year", e.year());
+    }
+    if (e.runtime() != null) {
+      o.addProperty("runtime", e.runtime());
+    }
+    if (e.poster() != null) {
+      o.addProperty("poster_url", e.poster());
+      o.addProperty("image_url", e.poster());    }
+    final JsonArray genres = new JsonArray();
+    e.genres().forEach(genres::add);
+    o.add("genres", genres);
+    o.addProperty("stars", toStars(e.rating()));
+    o.addProperty("rating", formatScore(e.rating()));
+    if (previous != null) {
+      o.addProperty("rerate_from", formatScore(previous));
+    }
+    o.addProperty("rated_at",
+        (previous == null ? "rated " : "rerated ") + formatRatedAt(e.at()));
+    return o;
+  }
+
+  /** ISO instant to "Jul 31 at 11:40 PM" in the host's zone. Blank if unparseable. */
+  static String formatRatedAt(final String iso) {
+    try {
+      return RATED_AT.format(Instant.parse(iso).atZone(ZoneId.systemDefault()));
+    } catch (final RuntimeException e) {
+      return "";
+    }
+  }
+
+  /** Renders the card and returns the PNG path, or empty if rendering failed. */
+  private static Optional<File> renderCard(final RatingEvent e, final Double previous) {
+    if (e.poster() == null && e.runtime() == null) {
+      return Optional.empty();    }
+    try {
+      final ProcessBuilder pb = new ProcessBuilder(
+          "node", CARD_SCRIPT.toString(), GSON.toJson(buildCardPayload(e, previous)));
+      pb.directory(new File(AppPaths.PROJECT_DIR));
+      final Process p = pb.start();
+      p.getOutputStream().close();
+
+      final StringBuilder out = new StringBuilder();
+      final Thread outReader = Thread.startVirtualThread(() -> {
+        try (var r = p.inputReader(StandardCharsets.UTF_8)) {
+          r.lines().forEach(out::append);
+        } catch (final IOException ignored) {
+          // handled by the emptiness check below
+        }
+      });
+      Thread.startVirtualThread(() -> {
+        try (var r = p.errorReader(StandardCharsets.UTF_8)) {
+          r.lines().forEach(l -> logger.warn("Letterboxd card render: {}", l));
+        } catch (final IOException ignored) {
+          // best effort
+        }
+      });
+
+      if (!p.waitFor(RENDER_TIMEOUT_SEC, TimeUnit.SECONDS)) {
+        p.destroyForcibly();
+        logger.warn("Letterboxd: card render timed out for {}", e.slug());
+        return Optional.empty();
+      }
+      outReader.join(3000);
+
+      final File png = new File(out.toString().trim());
+      if (p.exitValue() != 0 || !png.exists()) {
+        logger.warn("Letterboxd: card render produced nothing for {}", e.slug());
+        return Optional.empty();
+      }
+      return Optional.of(png);
+
+    } catch (final InterruptedException ie) {
+      Thread.currentThread().interrupt();
+      return Optional.empty();
+    } catch (final Exception ex) {
+      logger.error("Letterboxd: card render failed for {}", e.slug(), ex);
+      return Optional.empty();
+    }
   }
 
   // ── Discord posting ─────────────────────────────────────────────────────
 
-  private static void postRating(final RatedFilm film) {
-    final String message = formatRatingMessage(film);
-
+  
+  private static void post(final RatingEvent e, final Double previous) {
+    final String fallback = previous == null
+        ? formatRating(e) : formatRerate(e, previous);
+    final Optional<File> card = renderCard(e, previous);
     final TextChannel channel = getOutputChannel();
-    if (channel != null) {
-      channel.sendMessage(message).setSuppressEmbeds(true).queue(
-          null,
-          err -> logger.warn("Failed to post Letterboxd rating: {}", err.getMessage()));
+
+    if (card.isEmpty()) {
+      if (channel != null) {
+        channel.sendMessage(fallback).setSuppressEmbeds(true).queue(
+            null, err -> logger.warn("Failed to post Letterboxd rating: {}",
+                err.getMessage()));
+      }
+      forwardToWebhook(fallback);
+      return;
     }
 
-    forwardToWebhook(message);
+    final File png = card.get();
+    if (channel != null) {
+      final String link = e.link() == null ? "" : e.link();
+      channel.sendMessage(link)
+          .setSuppressEmbeds(true)
+          .setFiles(FileUpload.fromData(png, "rating.png"))
+          .queue(
+              ok -> deleteQuietly(png),
+              err -> {
+                logger.warn("Failed to post Letterboxd card: {}", err.getMessage());
+                deleteQuietly(png);
+              });
+    } else {
+      deleteQuietly(png);
+    }
+    forwardToWebhook(fallback);
+  }
+
+  private static void deleteQuietly(final File f) {
+    try {
+      Files.deleteIfExists(f.toPath());
+    } catch (final IOException e) {
+      logger.debug("Could not delete rendered card {}", f, e);
+    }
   }
 
   
@@ -244,26 +523,18 @@ public final class LetterboxdTracker {
     if (webhookUrl == null) {
       return;
     }
-
     try {
       final JsonObject payload = new JsonObject();
       payload.addProperty("content", message);
       payload.addProperty("username", "Letterboxd");
 
       final RequestBody body = RequestBody.create(
-          payload.toString(),
-          MediaType.get("application/json; charset=utf-8"));
-
-      final Request request = new Request.Builder()
-          .url(webhookUrl)
-          .post(body)
-          .build();
+          payload.toString(), MediaType.get("application/json; charset=utf-8"));
+      final Request request = new Request.Builder().url(webhookUrl).post(body).build();
 
       try (Response response = HTTP.newCall(request).execute()) {
         if (!response.isSuccessful()) {
           logger.warn("Letterboxd webhook forward failed: HTTP {}", response.code());
-        } else {
-          logger.info("Letterboxd rating forwarded to webhook");
         }
       }
     } catch (final Exception e) {
@@ -271,66 +542,110 @@ public final class LetterboxdTracker {
     }
   }
 
+  // ── message formatting (fallback when the card cannot render) ────────────
+
   
-  static String formatRatingMessage(final RatedFilm film) {
-    final String stars = toStars(film.rating);
+  static String formatRating(final RatingEvent film) {
     final StringBuilder sb = new StringBuilder();
-    sb.append("🎬 **").append(film.title).append("** (").append(film.year).append(")\n");
-    sb.append(stars).append("  -  ").append(film.rating).append("/5\n");
-    if (film.watchedDate != null) {
-      sb.append("📅 Watched: ").append(film.watchedDate).append('\n');
+    sb.append("🎬 **").append(film.title()).append('*').append('*');
+    if (film.year() != null && !film.year().isBlank()) {
+      sb.append(" (").append(film.year()).append(')');
     }
-    if (film.link != null) {
-      sb.append(film.link);
+    sb.append('\n')
+        .append(toStars(film.rating())).append("  -  ")
+        .append(formatScore(film.rating())).append("/5");
+    if (film.link() != null) {
+      sb.append('\n').append(film.link());
     }
     return sb.toString();
   }
 
-  
-  static String toStars(final String ratingStr) {
-    try {
-      final double rating = Double.parseDouble(ratingStr);
-      final int fullStars = (int) rating;
-      final boolean halfStar = (rating - fullStars) >= 0.5;
-      final StringBuilder sb = new StringBuilder();
-      for (int i = 0; i < fullStars; i++) {
-        sb.append("★");
-      }
-      if (halfStar) {
-        sb.append("½");
-      }
-      return sb.toString();
-    } catch (final NumberFormatException e) {
-      return ratingStr;
+  /** A changed rating on a film that was already announced. */
+  static String formatRerate(final RatingEvent film, final double previous) {
+    final String direction = film.rating() > previous ? "↑" : "↓";
+    final StringBuilder sb = new StringBuilder();
+    sb.append("🔄 **").append(film.title()).append('*').append('*');
+    if (film.year() != null && !film.year().isBlank()) {
+      sb.append(" (").append(film.year()).append(')');
     }
+    sb.append(" - rerated\n")
+        .append(toStars(film.rating())).append("  -  ")
+        .append(formatScore(film.rating())).append("/5  ")
+        .append(direction).append("  was ")
+        .append(formatScore(previous)).append("/5");
+    if (film.link() != null) {
+      sb.append('\n').append(film.link());
+    }
+    return sb.toString();
+  }
+
+  /** 3.5 -> "3.5", 4.0 -> "4". */
+  static String formatScore(final double rating) {
+    return rating == Math.rint(rating)
+        ? String.valueOf((int) rating) : String.valueOf(rating);
+  }
+
+  /** Converts a numeric rating like 3.5 to star text like "★★★½". */
+  static String toStars(final double rating) {
+    final int fullStars = (int) rating;
+    final StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < fullStars; i++) {
+      sb.append('★');
+    }
+    if (rating - fullStars >= 0.5) {
+      sb.append('½');
+    }
+    return sb.toString();
   }
 
   // ── state persistence ───────────────────────────────────────────────────
 
-  private static String loadLastSeenGuid() {
+  /**
+   * Reads state, tolerating the v1 format (a single {@code lastSeenGuid} high-water
+   * slug). v1 carries no usable activity mark, so it upgrades to "no baseline yet".
+   */
+  static State loadState() {
     try {
       if (Files.exists(STATE_FILE)) {
-        final JsonObject o = JsonParser.parseString(
-            Files.readString(STATE_FILE)).getAsJsonObject();
-        if (o.has("lastSeenGuid") && !o.get("lastSeenGuid").isJsonNull()) {
-          return o.get("lastSeenGuid").getAsString();
+        final JsonObject o =
+            JsonParser.parseString(Files.readString(STATE_FILE)).getAsJsonObject();
+        final Map<String, Double> seen = new LinkedHashMap<>();
+        if (o.has("seen") && o.get("seen").isJsonObject()) {
+          for (final var entry : o.getAsJsonObject("seen").entrySet()) {
+            if (!entry.getValue().isJsonNull()) {
+              seen.put(entry.getKey(), entry.getValue().getAsDouble());
+            }
+          }
         }
+        return new State(str(o, "lastActivityId"), seen);
       }
     } catch (final IOException | RuntimeException e) {
       logger.warn("Could not read letterboxd_state.json", e);
     }
-    return null;
+    return new State(null, new LinkedHashMap<>());
   }
 
-  private static void saveLastSeenGuid(final String guid) {
+  private static void saveState(final State state) {
     try {
       Files.createDirectories(STATE_FILE.getParent());
       final JsonObject o = new JsonObject();
-      o.addProperty("lastSeenGuid", guid);
+      o.addProperty("version", STATE_VERSION);
       o.addProperty("username", getUsername());
-      Files.writeString(STATE_FILE, new Gson().toJson(o), StandardCharsets.UTF_8);
+      o.addProperty("lastActivityId", state.lastActivityId());
+      final JsonObject seen = new JsonObject();
+      state.seen().forEach(seen::addProperty);
+      o.add("seen", seen);
+      Files.writeString(STATE_FILE, GSON.toJson(o), StandardCharsets.UTF_8);
     } catch (final IOException e) {
       logger.error("Failed to write letterboxd_state.json", e);
+    }
+  }
+
+  private static void sleep(final long ms) {
+    try {
+      Thread.sleep(ms);
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
     }
   }
 
