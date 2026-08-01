@@ -1,6 +1,7 @@
 package com.projects.letterboxd;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -96,11 +97,22 @@ public final class LetterboxdTracker {
       Paths.get(AppPaths.PROJECT_DIR, "scripts/render-card.js");
   private static final Path STATE_FILE =
       Paths.get(AppPaths.PROJECT_DIR, "logs/letterboxd_state.json");
+  /** Source of truth for any question about the tracked user's films. */
+  private static final Path RATINGS_FILE =
+      Paths.get(AppPaths.PROJECT_DIR, "data/letterboxd_ratings.json");
+  private static final int RATINGS_MAX_AGE_DAYS = 7;
 
   private static final DateTimeFormatter RATED_AT =
       DateTimeFormatter.ofPattern("MMM d 'at' h:mm a", Locale.ENGLISH);
 
   private static final Gson GSON = new Gson();
+  /**
+   * The ratings file must keep {@code "rating": null} for logged-but-unrated films.
+   * Plain Gson drops null members, which would leave those entries with no rating key
+   * at all and make "unrated" indistinguishable from a parse failure.
+   */
+  private static final Gson GSON_KEEPING_NULLS =
+      new GsonBuilder().serializeNulls().create();
 
   private static final OkHttpClient HTTP = new OkHttpClient.Builder()
       .connectTimeout(10, TimeUnit.SECONDS)
@@ -212,6 +224,7 @@ public final class LetterboxdTracker {
         return;      }
       final List<RatingEvent> events = scraped.get();      if (events.isEmpty()) {
         logger.info("Letterboxd: no new ratings since last check");
+        refreshRatingsFile(false);
         return;
       }
 
@@ -232,6 +245,7 @@ public final class LetterboxdTracker {
       if (fresh.isEmpty()) {
         logger.info("Letterboxd: no new ratings since last check");
         saveState(new State(newestId, state.seen()));
+        refreshRatingsFile(false);
         return;
       }
 
@@ -254,6 +268,7 @@ public final class LetterboxdTracker {
       saveState(new State(newestId, seen));
       logger.info("Letterboxd: announced {} rating event(s), high-water {}",
           toAnnounce.size(), newestId);
+      refreshRatingsFile(true);
 
     } catch (final Exception e) {
       logger.error("Letterboxd poll failed", e);
@@ -301,14 +316,20 @@ public final class LetterboxdTracker {
    */
   private static Optional<List<RatingEvent>> scrapeActivity(
       final String username, final String since) {
+    final List<String> args = new ArrayList<>(
+        List.of("--user", username, "--mode", "activity", "--with-details"));
+    if (since != null) {
+      args.add("--since");
+      args.add(since);
+    }
+    return runScraper(args).map(LetterboxdTracker::parseEvents);
+  }
+
+  /** Runs the Playwright scraper with the given args and returns its stdout. */
+  private static Optional<String> runScraper(final List<String> args) {
     try {
-      final List<String> cmd = new ArrayList<>(List.of(
-          "node", SCRAPER.toString(), "--user", username,
-          "--mode", "activity", "--with-details"));
-      if (since != null) {
-        cmd.add("--since");
-        cmd.add(since);
-      }
+      final List<String> cmd = new ArrayList<>(List.of("node", SCRAPER.toString()));
+      cmd.addAll(args);
       final ProcessBuilder pb = new ProcessBuilder(cmd);
       pb.directory(new File(AppPaths.PROJECT_DIR));
       final Process p = pb.start();
@@ -342,7 +363,7 @@ public final class LetterboxdTracker {
             p.exitValue(), err.toString().trim());
         return Optional.empty();
       }
-      return Optional.of(parseEvents(out.toString()));
+      return Optional.of(out.toString());
 
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
@@ -350,6 +371,97 @@ public final class LetterboxdTracker {
     } catch (final Exception e) {
       logger.error("Letterboxd: scraper invocation failed", e);
       return Optional.empty();
+    }
+  }
+
+  // ── ratings data file ───────────────────────────────────────────────────
+
+  /**
+   * Rebuilds {@code data/letterboxd_ratings.json}, the file R answers movie questions
+   * from. Before this existed R was asked for the top 3 and scanned the channel for
+   * announcement messages, which meant reading a few hundred posts and missing the
+   * two 5-star films entirely. A single sorted file removes that failure mode.
+   *
+   * <p>Runs when the file is a week stale and again right after anything is announced,
+   * so at most a couple of full walks a week.
+   */
+  private static void refreshRatingsFile(final boolean force) {
+    if (!force && !ratingsFileIsStale()) {
+      return;
+    }
+    final Optional<String> raw = runScraper(List.of(
+        "--user", getUsername(), "--mode", "films", "--all", "--include-unrated"));
+    if (raw.isEmpty()) {
+      return;
+    }
+    try {
+      final JsonObject root = JsonParser.parseString(raw.get().trim()).getAsJsonObject();
+      if (root.has("truncated") && root.get("truncated").getAsBoolean()) {
+        logger.warn("Letterboxd: ratings scrape truncated, not overwriting data file");
+        return;
+      }
+      final JsonArray films = root.getAsJsonArray("films");
+
+      // Highest rated first so "top films" questions are answered by reading the head
+      // of the list rather than sorting 440 entries.
+      final List<JsonObject> sorted = new ArrayList<>();
+      films.forEach(f -> sorted.add(f.getAsJsonObject()));
+      sorted.sort((a, b) -> {
+        final double ra = ratingOf(a);
+        final double rb = ratingOf(b);
+        return ra != rb ? Double.compare(rb, ra)
+            : a.get("title").getAsString().compareToIgnoreCase(b.get("title").getAsString());
+      });
+
+      final JsonArray out = new JsonArray();
+      int rated = 0;
+      for (final JsonObject f : sorted) {
+        if (ratingOf(f) >= 0) {
+          rated++;
+        }
+        out.add(f);
+      }
+
+      final JsonObject doc = new JsonObject();
+      doc.addProperty("user", getUsername());
+      doc.addProperty("profile", "https://letterboxd.com/" + getUsername() + "/");
+      doc.addProperty("updated_at", Instant.now().toString());
+      doc.addProperty("logged_films", out.size());
+      doc.addProperty("rated_films", rated);
+      doc.addProperty("_how_to_use",
+          "Every film member4 has logged on Letterboxd, highest rating first. "
+          + "rating is out of 5 in half-star steps, or null when logged but not rated. "
+          + "Answer any question about his films from this file. Do NOT scan Discord "
+          + "channel history for it and do NOT web search.");
+      doc.add("films", out);
+
+      Files.createDirectories(RATINGS_FILE.getParent());
+      Files.writeString(
+          RATINGS_FILE, GSON_KEEPING_NULLS.toJson(doc), StandardCharsets.UTF_8);
+      logger.info("Letterboxd: ratings file refreshed, {} logged / {} rated",
+          out.size(), rated);
+    } catch (final IOException | RuntimeException e) {
+      logger.error("Letterboxd: could not write ratings file", e);
+    }
+  }
+
+  /** Rating as a number, or -1 for an unrated entry so it sorts to the bottom. */
+  private static double ratingOf(final JsonObject film) {
+    return film.has("rating") && !film.get("rating").isJsonNull()
+        ? film.get("rating").getAsDouble() : -1;
+  }
+
+  private static boolean ratingsFileIsStale() {
+    try {
+      if (!Files.exists(RATINGS_FILE)) {
+        return true;
+      }
+      final JsonObject o =
+          JsonParser.parseString(Files.readString(RATINGS_FILE)).getAsJsonObject();
+      final Instant updated = Instant.parse(o.get("updated_at").getAsString());
+      return updated.isBefore(Instant.now().minus(Duration.ofDays(RATINGS_MAX_AGE_DAYS)));
+    } catch (final IOException | RuntimeException e) {
+      return true;
     }
   }
 
