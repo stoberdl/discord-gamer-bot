@@ -11,6 +11,9 @@ import org.slf4j.LoggerFactory;
 
 public final class CcquotaTracker {
   private static final Logger logger = LoggerFactory.getLogger(CcquotaTracker.class);
+
+  
+  private static volatile String lastLoggedReading;
   private static final long CALL_TIMEOUT_SEC = 60;
   private static final long CACHE_TTL_MS = 5 * 60 * 1000L;
   /** Latest usage reading. percent fields are 0-100; -1 means unknown. */
@@ -106,8 +109,15 @@ public final class CcquotaTracker {
           percent(session), reset(session),
           percent(weekly), reset(weekly),
           System.currentTimeMillis());
-      logger.info("ccquota: session {}% ({}), weekly {}%",
-          usage.sessionPercent(), usage.sessionReset(), usage.weeklyPercent());
+      final String reading = usage.sessionPercent() + "/" + usage.weeklyPercent();
+      if (reading.equals(lastLoggedReading)) {
+        logger.debug("ccquota: session {}% ({}), weekly {}% (unchanged)",
+            usage.sessionPercent(), usage.sessionReset(), usage.weeklyPercent());
+      } else {
+        lastLoggedReading = reading;
+        logger.info("ccquota: session {}% ({}), weekly {}%",
+            usage.sessionPercent(), usage.sessionReset(), usage.weeklyPercent());
+      }
       return usage;
     } catch (final Exception e) {
       logger.warn("ccquota call failed: {}", e.getMessage());

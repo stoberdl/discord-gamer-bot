@@ -125,24 +125,42 @@ public final class LeagueMatchTracker {
     }
   }
 
-  
+  /**
+   * Resolves Riot IDs to PUUIDs, using cached values where available.
+   *
+   * <p>Logs one summary line, not one per summoner: a cache hit is the normal case for
+   * every tracked player on every boot, so seven "PUUID cached" lines said nothing the
+   * following "N PUUID(s) resolved" line did not. Newly resolved ids and outright
+   * failures are still named individually - those are the ones you would act on.
+   */
   private static void resolvePuuids() {
+    int cached = 0;
+    final List<String> resolved = new ArrayList<>();
+    final List<String> failed = new ArrayList<>();
     for (final TrackedSummoner summoner : LeagueConfig.getTrackedSummoners()) {
       final String riotId = summoner.riotId();
       if (puuidCache.containsKey(riotId)) {
-        logger.info("League tracker: {} PUUID cached", riotId);
+        cached++;
         continue;
       }
       final Optional<String> puuid = RiotApiClient.getPuuid(
           summoner.gameName(), summoner.tagLine());
       if (puuid.isPresent()) {
         puuidCache.put(riotId, puuid.get());
-        logger.info("League tracker: resolved {} -> {}...", riotId,
-            puuid.get().substring(0, Math.min(8, puuid.get().length())));
+        resolved.add(riotId);
       } else {
-        logger.warn("League tracker: failed to resolve PUUID for {}", riotId);
+        failed.add(riotId);
       }
       RiotApiClient.pause();
+    }
+    if (resolved.isEmpty() && failed.isEmpty()) {
+      logger.info("League tracker: {} PUUID(s) from cache", cached);
+    } else {
+      logger.info("League tracker: PUUIDs - {} cached, {} newly resolved{}",
+          cached, resolved.size(), resolved.isEmpty() ? "" : " " + resolved);
+    }
+    if (!failed.isEmpty()) {
+      logger.warn("League tracker: failed to resolve PUUID for {}", failed);
     }
     saveState();
   }

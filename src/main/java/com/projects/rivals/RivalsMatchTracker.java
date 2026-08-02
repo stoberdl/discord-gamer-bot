@@ -6,6 +6,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.projects.botconfig.AiConfig;
 import com.projects.botconfig.AppPaths;
 import java.io.File;
 import java.io.IOException;
@@ -20,6 +21,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +34,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import org.slf4j.Logger;
@@ -57,6 +60,13 @@ public final class RivalsMatchTracker {
   private static final long SESSION_IDLE_CLOSE_MINUTES = 50;
   /** Minimum gap between any two players' cycles; colliding timers defer randomly. */
   private static final long MIN_GAP_MINUTES = 3;
+  
+  private static final long PRESENCE_FINAL_REFRESH_MINUTES = 9;
+  /**
+   * Slack on top of the sweep's own spacing before the session embed is
+   * finalised, so every player's closing cycle has landed first.
+   */
+  private static final long PRESENCE_CLOSE_SLACK_MINUTES = 6;
   /** No cycles run between midnight and this hour (ET). */
   private static final int QUIET_END_HOUR = 8;
   private static final long SCRAPER_TIMEOUT_MINUTES = 9;
@@ -319,14 +329,25 @@ public final class RivalsMatchTracker {
     return ThreadLocalRandom.current().nextLong(lo, hi + 1);
   }
 
+  /**
+   * Set by tests. Timers still book their due time (so scheduling logic stays
+   * assertable) but nothing is handed to the executor - a unit test must never
+   * be able to launch chromium against the live site or touch live state, and
+   * these delays are minutes, well inside a build's lifetime.
+   */
+  static volatile boolean testMode;
+
   private static synchronized void scheduleNext(final String uid, final long delayMinutes) {
     final ScheduledFuture<?> existing = nextRuns.get(uid);
     if (existing != null) {
       existing.cancel(false);
     }
+    nextRunDueMs.put(uid, System.currentTimeMillis() + delayMinutes * 60_000L);
+    if (testMode) {
+      return;
+    }
     nextRuns.put(uid,
         SCHED.schedule(() -> runPlayer(uid), delayMinutes, TimeUnit.MINUTES));
-    nextRunDueMs.put(uid, System.currentTimeMillis() + delayMinutes * 60_000L);
     logger.info("Rivals tracker: next check for {} in {}min", uid, delayMinutes);
   }
 
@@ -341,6 +362,137 @@ public final class RivalsMatchTracker {
     if (due != null && due <= wanted) {
       return;    }
     scheduleNext(uid, delayMinutes);
+  }
+
+  // ── Discord presence ────────────────────────────────────────────────────
+
+  /**
+   * Discord ids of linked roster members currently shown as playing Marvel
+   * Rivals. Deliberately NOT persisted: presence is re-delivered by the gateway
+   * on connect, and a stale "in game" across a restart would poll all night.
+   */
+  private static final Set<String> playersInGame = new HashSet<>();
+  /** Pending post-session refresh, cancelled if anyone starts playing again. */
+  private static ScheduledFuture<?> finalSweep;
+  /** Mirrors {@link #finalSweep}, so the booking is observable under testMode. */
+  private static boolean finalSweepPending;
+
+  
+  static synchronized boolean isPresenceLive() {
+    return !playersInGame.isEmpty();
+  }
+
+  
+  public static void onMemberRivalsStart(final Member member) {
+    if (member == null || !AiConfig.isFullToolsUser(member.getId())) {
+      return;
+    }
+    presenceStart(member.getId(), member.getEffectiveName());
+  }
+
+  /** The state machine behind {@link #onMemberRivalsStart}. Package-private for tests. */
+  static synchronized void presenceStart(final String discordId, final String display) {
+    if (!playersInGame.add(discordId)) {
+      return;    }
+    cancelFinalSweep();
+    logger.info("Rivals presence: {} started Marvel Rivals - live cadence (~{}min)",
+        display, SESSION_POLL_MINUTES);
+    final List<RivalsRoster.Entry> roster = RivalsRoster.all();
+    for (int i = 0; i < roster.size(); i++) {
+      nudgeSooner(roster.get(i).uid, 1 + i * MIN_GAP_MINUTES);
+    }
+  }
+
+  /**
+   * A linked roster member stopped playing. When the last one drops, one final
+   * refresh runs after {@link #PRESENCE_FINAL_REFRESH_MINUTES} so the night's
+   * last match still lands in the session embed, and the embed is finalised
+   * after that rather than waiting out {@link #SESSION_IDLE_CLOSE_MINUTES}.
+   */
+  public static void onMemberRivalsStop(final Member member) {
+    if (member == null || !AiConfig.isFullToolsUser(member.getId())) {
+      return;
+    }
+    presenceStop(member.getId(), member.getEffectiveName());
+  }
+
+  /** The state machine behind {@link #onMemberRivalsStop}. Package-private for tests. */
+  static synchronized void presenceStop(final String discordId, final String display) {
+    if (!playersInGame.remove(discordId)) {
+      return;    }
+    logger.info("Rivals presence: {} stopped Marvel Rivals ({} still in game)",
+        display, playersInGame.size());
+    if (playersInGame.isEmpty()) {
+      scheduleFinalSweep();
+    }
+  }
+
+  /** True while a post-session closing refresh is booked. Package-private for tests. */
+  static synchronized boolean isFinalSweepPending() {
+    return finalSweepPending;
+  }
+
+  /**
+   * Drops all presence state. Package-private for tests only - presence is
+   * event-driven in production and nothing there needs to force it back to idle.
+   */
+  static synchronized void resetPresenceForTest() {
+    playersInGame.clear();
+    cancelFinalSweep();
+  }
+
+  private static synchronized void scheduleFinalSweep() {
+    cancelFinalSweep();
+    finalSweepPending = true;
+    logger.info("Rivals presence: everyone off - closing refresh in {}min",
+        PRESENCE_FINAL_REFRESH_MINUTES);
+    if (testMode) {
+      return;
+    }
+    finalSweep = SCHED.schedule(RivalsMatchTracker::runFinalSweep,
+        PRESENCE_FINAL_REFRESH_MINUTES, TimeUnit.MINUTES);
+  }
+
+  private static synchronized void cancelFinalSweep() {
+    if (finalSweep != null) {
+      finalSweep.cancel(false);
+      finalSweep = null;
+    }
+    finalSweepPending = false;
+  }
+
+  /** The post-session refresh: one more pass over the roster, then finalise. */
+  private static synchronized void runFinalSweep() {
+    finalSweep = null;
+    finalSweepPending = false;
+    if (isPresenceLive()) {
+      return;    }
+    final List<RivalsRoster.Entry> roster = RivalsRoster.all();
+    for (int i = 0; i < roster.size(); i++) {
+      nudgeSooner(roster.get(i).uid, 1 + i * MIN_GAP_MINUTES);
+    }
+    SCHED.schedule(RivalsMatchTracker::closeAfterSweep,
+        1 + roster.size() * MIN_GAP_MINUTES + PRESENCE_CLOSE_SLACK_MINUTES,
+        TimeUnit.MINUTES);
+  }
+
+  /** Finalises the session embed once the closing sweep has landed. */
+  private static synchronized void closeAfterSweep() {
+    if (isPresenceLive() || !RivalsSessionPager.isOpen()) {
+      return;
+    }
+    logger.info("Rivals presence: finalising session after closing refresh");
+    for (final Map.Entry<String, PlayerState> e : players.entrySet()) {
+      if (e.getValue().sessionOpen) {
+        closeSession(e.getKey(), e.getKey(), e.getValue());
+      }
+    }
+    if (RivalsSessionPager.isOpen()) {
+      RivalsSessionPager.closeSession();
+      publishSession();
+      RivalsSessionPager.pruneCache();
+    }
+    saveState();
   }
 
   // ── the per-player cycle ────────────────────────────────────────────────
@@ -365,7 +517,7 @@ public final class RivalsMatchTracker {
 
     // Quiet window: nothing runs midnight-8am ET; defer to after 8am with jitter.
     final ZonedDateTime now = ZonedDateTime.now(EASTERN);
-    if (now.getHour() < QUIET_END_HOUR) {
+    if (now.getHour() < QUIET_END_HOUR && !isPresenceLive()) {
       final long untilEight = Duration.between(
           now, now.withHour(QUIET_END_HOUR).withMinute(0).withSecond(0)).toMinutes();
       final long delay = Math.max(1, untilEight) + ThreadLocalRandom.current().nextLong(0, 46);
@@ -400,7 +552,7 @@ public final class RivalsMatchTracker {
       final long delay;
       if (!ok) {
         delay = jitter(RETRY_MINUTES);
-      } else if (session) {
+      } else if (session || isPresenceLive()) {
         delay = jitter(SESSION_POLL_MINUTES);
       } else {
         delay = ThreadLocalRandom.current().nextLong(MIN_DELAY_MINUTES, MAX_DELAY_MINUTES + 1);
@@ -625,11 +777,6 @@ public final class RivalsMatchTracker {
               e2 -> logger.warn("Rivals tracker: repost failed: {}", e2.getMessage()));
     });
     return true;
-  }
-
-  
-  public static void refreshSessionMessage() {
-    SCHED.execute(RivalsMatchTracker::publishSession);
   }
 
   /**

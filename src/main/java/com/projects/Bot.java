@@ -12,7 +12,6 @@ import com.projects.ai.ReminderScheduler;
 import com.projects.ai.StartupMessageQueue;
 import com.projects.ai.WorldCupScheduler;
 import com.projects.coding.ThreadCleanupScheduler;
-import com.projects.apex.ApexPresenceListener;
 import com.projects.apex.ApexSessionManager;
 import com.projects.league.LeagueMatchTracker;
 import com.projects.letterboxd.LetterboxdTracker;
@@ -71,10 +70,9 @@ public final class Bot {
               .addEventListeners(new SelectionMenuListener())
               .addEventListeners(new MessageDeleteListener())
               .addEventListeners(new ReactionListener())
-              .addEventListeners(new ApexPresenceListener())
+              .addEventListeners(new GamePresenceListener())
               .addEventListeners(new ApexCommandListener())
               .addEventListeners(new RivalsCommandListener())
-              .addEventListeners(new CsPresenceListener())
               .build();
 
       jda.awaitReady();

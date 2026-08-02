@@ -116,13 +116,30 @@ public final class RecurringReminderScheduler {
     if (!r.has("source") || !"quote_or_fact".equals(r.get("source").getAsString())) {
       return fallback;
     }
-    final boolean quote = ThreadLocalRandom.current().nextBoolean();
-    try {
-      return quote ? fetchQuote() : fetchFunFact();
-    } catch (final Exception e) {
-      logger.warn("[text kept private]", e);
-      return fallback;
+    final boolean quoteFirst = ThreadLocalRandom.current().nextBoolean();
+    String firstFailure = null;
+    for (int attempt = 0; attempt < 2; attempt++) {
+      final boolean quote = quoteFirst == (attempt == 0);
+      try {
+        return quote ? fetchQuote() : fetchFunFact();
+      } catch (final Exception e) {
+        if (firstFailure == null) {
+          firstFailure = describe(e);
+        } else {
+          logger.warn("[text kept private]",
+              firstFailure, describe(e));
+        }
+      }
     }
+    return fallback;
+  }
+
+  
+  private static String describe(final Exception e) {
+    final String msg = e.getMessage();
+    return msg != null && !msg.isBlank()
+        ? e.getClass().getSimpleName() + ": " + msg
+        : e.getClass().getSimpleName();
   }
 
   private static String fetchQuote() throws Exception {

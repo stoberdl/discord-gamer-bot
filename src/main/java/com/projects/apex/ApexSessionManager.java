@@ -168,6 +168,7 @@ public final class ApexSessionManager {
     }
   }
 
+  // ── presence events (called by GamePresenceListener) ─────────────────────
 
   public static synchronized void onMemberApexStart(final Member member) {
     if (member == null || !AiConfig.isFullToolsUser(member.getId())) {

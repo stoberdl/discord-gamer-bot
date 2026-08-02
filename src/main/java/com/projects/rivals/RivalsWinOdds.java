@@ -7,7 +7,45 @@ import com.projects.league.ImpactScore;
 import java.util.ArrayList;
 import java.util.List;
 
-
+/**
+ * Retrospective win-probability estimate for one player in one match: given both
+ * hero lineups, the map, and the rank gap between the two teams, how likely was
+ * this player to win?
+ *
+ * <p>NOT a prediction. rivalsmeta has no live feed (every live endpoint 404s)
+ * and the enemy lineup only exists in the post-match payload, so this can only
+ * ever be computed after the game is over.
+ *
+ * <h2>The model</h2>
+ *
+ * Components combine in LOG-ODDS, not raw percentages: averaging percentages
+ * compresses badly near 0 and 1, and these effects do not compose additively.
+ *
+ * This estimator used to learn matchup effects from the player's own history -
+ * often two to five games against a given hero, where sampling noise alone is
+ * about +/-22 pp. A variance decomposition on a 165-game profile suggested a
+ * real effect, but pulling {@link RivalsGlobalStats} settled it against ~47M
+ * hero-vs-hero pairings:
+ *
+ * <pre>
+ *   hero strength            sd 3.6 pp    95% of all matchup variance
+ *   counter-pick interaction sd 1.3 pp    the real rock-paper-scissors part
+ * </pre>
+ *
+ *
+ * <h2>Why the map term is small but not zero</h2>
+ *
+ * Two independent measurements found nothing at the scale they could see.
+ * Per-player (214 games, 29 maps) the observed spread came in <i>below</i> its
+ * pure-noise expectation. Globally (4.5M games, 55 heroes x 16 maps) the map main
+ * effect is 0.28 pp and the hero x map interaction 0.44 pp - both noise. So no
+ * global map term exists here and none should.
+ *
+ * <p>What survives is the one quantity neither test measured with any power:
+ * PLAYER x map skill, taken only from the player's own record, weighted by
+ * {@link #K_MAP} and hard-capped by {@link #MAX_PERSONAL_MAP} at about +/-3.7 pp.
+ * See the {@link #K_MAP} javadoc for the full position.
+ */
 public final class RivalsWinOdds {
 
   /** Pseudo-games mixed into the overall record before it is trusted as a prior. */
