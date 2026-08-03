@@ -172,6 +172,9 @@ class RivalsMatchTrackerTest {
     assertEquals("refresh still processing - showing latest",
         RivalsMatchTracker.updateLabel("timeout"));
     assertEquals("no refresh requested", RivalsMatchTracker.updateLabel("skipped"));
+    assertEquals("matches via tracker.gg", RivalsMatchTracker.updateLabel("tracker"));
+    assertEquals("rivalsmeta refresh not landing - showing latest",
+        RivalsMatchTracker.updateLabel("stale"));
   }
 
   @Test

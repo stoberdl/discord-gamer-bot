@@ -53,6 +53,22 @@ class GamePresenceListenerTest {
     assertTrue(GamePresenceListener.gameFor(null).isEmpty());
   }
 
+  /**
+   * Seeding replays a start into the handler at boot, so only games whose handler is idempotent
+   * about that should opt in. Apex restores its own session from disk and must stay opted out.
+   */
+  @Test
+  void onlyOptedInGamesSeedAtStartup() {
+    for (final GamePresenceListener.Game g : GamePresenceListener.GAMES) {
+      if ("Apex Legends".equals(g.label())) {
+        assertFalse(g.seedOnStartup(), "Apex restores its own session; seeding would double-start");
+      }
+      if ("Marvel Rivals".equals(g.label())) {
+        assertTrue(g.seedOnStartup(), "a redeploy mid-session must not drop the live cadence");
+      }
+    }
+  }
+
   /** Every row must be reachable - a shadowed predicate is a silently dead tracker. */
   @Test
   void everyRegisteredGameIsReachable() {

@@ -1,5 +1,6 @@
 package com.projects.rivals;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -41,9 +42,11 @@ class RivalsPresenceTest {
     RivalsMatchTracker.presenceStart(A, "player a");
     RivalsMatchTracker.presenceStart(B, "player b");
     RivalsMatchTracker.presenceStop(A, "player a");
-    assertTrue(RivalsMatchTracker.isPresenceLive(), "one player still in game");
+    assertEquals(1, RivalsMatchTracker.inGameCount(), "one player still in game");
+    assertFalse(RivalsMatchTracker.isFinalSweepPending(), "not the last player out");
     RivalsMatchTracker.presenceStop(B, "player b");
-    assertFalse(RivalsMatchTracker.isPresenceLive());
+    assertEquals(0, RivalsMatchTracker.inGameCount());
+    assertTrue(RivalsMatchTracker.isFinalSweepPending(), "last one out books the closing refresh");
   }
 
   /** Discord re-delivers presence on every gateway reconnect. */
@@ -51,8 +54,9 @@ class RivalsPresenceTest {
   void repeatedStartsCountOnce() {
     RivalsMatchTracker.presenceStart(A, "player a");
     RivalsMatchTracker.presenceStart(A, "player a");
+    assertEquals(1, RivalsMatchTracker.inGameCount());
     RivalsMatchTracker.presenceStop(A, "player a");
-    assertFalse(RivalsMatchTracker.isPresenceLive(), "a duplicate start must not stick");
+    assertEquals(0, RivalsMatchTracker.inGameCount(), "a duplicate start must not stick");
   }
 
   @Test
@@ -61,6 +65,29 @@ class RivalsPresenceTest {
     assertFalse(RivalsMatchTracker.isPresenceLive());
     assertFalse(RivalsMatchTracker.isFinalSweepPending(),
         "a stop for someone never in game must not book a closing refresh");
+  }
+
+  /**
+   * A dropped status must not fall back to the idle cadence - Discord drops the game
+   * activity for a minute or two on alt-tab, and the closing refresh has not run yet.
+   */
+  @Test
+  void staysLiveThroughTheClosingRefreshWindow() {
+    RivalsMatchTracker.presenceStart(A, "player a");
+    RivalsMatchTracker.presenceStop(A, "player a");
+    assertTrue(RivalsMatchTracker.isFinalSweepPending());
+    assertTrue(RivalsMatchTracker.isPresenceLive(),
+        "cadence must hold until the closing refresh actually runs");
+  }
+
+  /**
+   * The closing refresh must outlast the site's own 30-min update cooldown, or it can only re-read
+   * a stale page instead of asking rivalsmeta to ingest the last game.
+   */
+  @Test
+  void closingRefreshOutlastsTheSiteUpdateCooldown() {
+    assertTrue(RivalsMatchTracker.PRESENCE_FINAL_REFRESH_MINUTES > 30,
+        "must be past UPDATE_COOLDOWN_SECS (30min) in scrape-rivalsmeta-player.js");
   }
 
   @Test

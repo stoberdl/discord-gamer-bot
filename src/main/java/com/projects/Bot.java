@@ -99,6 +99,9 @@ public final class Bot {
       LetterboxdTracker.start(jda);
       LeagueMatchTracker.start(jda);
       com.projects.rivals.RivalsMatchTracker.start(jda);
+      // Trackers are up; hand them anything already in progress (no start event ever fires
+      // for a game that was already running when we connected).
+      GamePresenceListener.seedFromPresence(jda);
       ThreadCleanupScheduler.start(jda);
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);

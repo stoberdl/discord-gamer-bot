@@ -60,8 +60,21 @@ public final class RivalsMatchTracker {
   private static final long SESSION_IDLE_CLOSE_MINUTES = 50;
   /** Minimum gap between any two players' cycles; colliding timers defer randomly. */
   private static final long MIN_GAP_MINUTES = 3;
-  
-  private static final long PRESENCE_FINAL_REFRESH_MINUTES = 9;
+  /**
+   * Grace after the last linked player's Discord presence drops before the closing refresh runs.
+   *
+   * <p>Sized off the SITE's cooldown, not off impatience. rivalsmeta only accepts an Update request
+   * every 30 minutes ({@code UPDATE_COOLDOWN_SECS} in the scraper), and the live cadence will have
+   * clicked it at some point during the session - possibly seconds before the last game ended. A
+   * closing refresh inside that window can only re-READ the same stale page; it cannot ask the site
+   * to ingest anything. 32 minutes is past the cooldown from the latest possible click, so the
+   * closing pass is guaranteed to be a real refresh rather than a wasted page load.
+   *
+   * <p>The tracker stays on the live ~12min cadence for this whole window (see
+   * {@link #isPresenceLive}), so a game the site ingests early is still picked up early - this
+   * delay is the deadline, not the only chance.
+   */
+  static final long PRESENCE_FINAL_REFRESH_MINUTES = 32;
   /**
    * Slack on top of the sweep's own spacing before the session embed is
    * finalised, so every player's closing cycle has landed first.
@@ -273,6 +286,8 @@ public final class RivalsMatchTracker {
       case "on_cooldown" -> "update on cooldown (30min) - showing latest";
       case "timeout" -> "refresh still processing - showing latest";
       case "declined" -> "update rejected by site - showing latest";
+      case "stale" -> "rivalsmeta refresh not landing - showing latest";
+      case "tracker" -> "matches via tracker.gg";
       default -> "no refresh requested";
     };
   }
@@ -377,9 +392,14 @@ public final class RivalsMatchTracker {
   /** Mirrors {@link #finalSweep}, so the booking is observable under testMode. */
   private static boolean finalSweepPending;
 
-  
+  /**
+   * True while the crew should be treated as playing. That includes the window between the last
+   * player's presence dropping and the closing refresh actually running: Discord drops a game
+   * status for a minute or two when you alt-tab, and falling back to the 60-270min idle cadence on
+   * that would undo the whole point.
+   */
   static synchronized boolean isPresenceLive() {
-    return !playersInGame.isEmpty();
+    return !playersInGame.isEmpty() || finalSweepPending;
   }
 
   
@@ -425,6 +445,11 @@ public final class RivalsMatchTracker {
     if (playersInGame.isEmpty()) {
       scheduleFinalSweep();
     }
+  }
+
+  /** How many linked members are in-game right now. Package-private for tests. */
+  static synchronized int inGameCount() {
+    return playersInGame.size();
   }
 
   /** True while a post-session closing refresh is booked. Package-private for tests. */
@@ -581,11 +606,18 @@ public final class RivalsMatchTracker {
     final String update = optString(json, "update");
     final JsonArray matches = json.has("matches") ? json.getAsJsonArray("matches")
         : new JsonArray();
-    logger.info("Rivals tracker: {} scraped - update={}, {} match(es), {} unseen, "
+    final String source = optString(json, "match_source");
+    logger.info("Rivals tracker: {} scraped - source={}, update={}, {} match(es), {} unseen, "
         + "{} page(s), stopped_on={}{}",
-        uid, update, matches.size(), optInt(json, "unseen_count", 0),
-        optInt(json, "pages_fetched", 0), optString(json, "stopped_on"),
-        deep ? " (deep sweep)" : "");
+        uid, source.isEmpty() ? "rivalsmeta" : source, update, matches.size(),
+        optInt(json, "unseen_count", 0), optInt(json, "pages_fetched", 0),
+        optString(json, "stopped_on"), deep ? " (deep sweep)" : "");
+    // A fallback means tracker.gg did not answer - worth a WARN, because a run
+    // of these is the signal that the source needs looking at again.
+    final String sourceError = optString(json, "source_error");
+    if (!sourceError.isEmpty()) {
+      logger.warn("Rivals tracker: {} fell back to rivalsmeta - {}", uid, sourceError);
+    }
 
     rememberDuos(uid, json);
     if (json.has("odds") && json.get("odds").isJsonObject()) {
@@ -804,6 +836,15 @@ public final class RivalsMatchTracker {
       final JsonObject odds = new JsonObject();
       computeOdds(board, optString(match, "map_id")).forEach(odds::addProperty);
       board.add("_odds", odds);
+      // The map lives on the history row, not on the match detail (neither
+      // source puts a resolved map NAME on the scoreboard payload). Carry it
+      // across here so the board can show where the game was played.
+      if (has(match, "map")) {
+        board.addProperty("_map", optString(match, "map"));
+      }
+      if (has(match, "mode_name")) {
+        board.addProperty("_mode_name", optString(match, "mode_name"));
+      }
       return board;
     } catch (final RuntimeException e) {
       logger.warn("Rivals tracker: board fetch failed for {}: {}", matchUid, e.getMessage());
@@ -811,12 +852,21 @@ public final class RivalsMatchTracker {
     }
   }
 
-  
+  /**
+   * Hero-pick odds for ALL TWELVE players, plus the team expected win rate.
+   *
+   * <p>Every player is priced off the global hero table only - their hero
+   * against the opposing six. That is what makes twelve numbers affordable: the
+   * table is already in memory, so this costs zero requests and is never blank.
+   *
+   *
+   * <p>Keyed by uid, with {@code _team} holding the team estimate. Rows whose
+   * uid we could not resolve are keyed by {@code name:<lowercased name>} instead,
+   * because tracker.gg identifies strangers only by handle.
+   */
   private static Map<String, String> computeOdds(final JsonObject detail,
       final String mapId) {
     final Map<String, String> out = new HashMap<>();
-    double teamSum = 0;
-    int teamN = 0;
     if (!detail.has("players") || !detail.get("players").isJsonArray()) {
       return out;
     }
@@ -825,6 +875,8 @@ public final class RivalsMatchTracker {
     final Set<String> tracked = new java.util.HashSet<>();
     RivalsRoster.all().forEach(r -> tracked.add(r.uid));
 
+    // Our camp is whichever side the tracked crew is on; with nobody tracked in
+    // the lobby the winning camp leads, matching RivalsScoreboard.splitTeams.
     Integer ourCamp = null;
     for (final JsonElement el : players) {
       final JsonObject p = el.getAsJsonObject();
@@ -834,39 +886,77 @@ public final class RivalsMatchTracker {
       }
     }
     if (ourCamp == null) {
+      for (final JsonElement el : players) {
+        final JsonObject p = el.getAsJsonObject();
+        if (has(p, "is_win") && p.get("is_win").getAsBoolean()) {
+          ourCamp = optInt(p, "camp", 0);
+          break;
+        }
+      }
+    }
+    if (ourCamp == null) {
       return out;
     }
     final int enemyCamp = ourCamp == 0 ? 1 : 0;
-    final List<Integer> enemyHeroes = RivalsWinOdds.heroesOn(players, enemyCamp);
     final List<Integer> ourHeroes = RivalsWinOdds.heroesOn(players, ourCamp);
+    final List<Integer> enemyHeroes = RivalsWinOdds.heroesOn(players, enemyCamp);
     final double ourRs = RivalsWinOdds.meanRs(players, ourCamp);
     final double theirRs = RivalsWinOdds.meanRs(players, enemyCamp);
 
+    int priced = 0;
     for (final JsonElement el : players) {
       final JsonObject p = el.getAsJsonObject();
-      if (optInt(p, "camp", -1) != ourCamp) {
+      // Each player is measured against whoever is on the OTHER side of them.
+      final List<Integer> facing =
+          optInt(p, "camp", -1) == ourCamp ? enemyHeroes : ourHeroes;
+      final RivalsWinOdds.Odds o =
+          RivalsWinOdds.heroPick(optInt(p, "hero_id", 0), facing);
+      if (o == null) {
         continue;
       }
+      final String key = oddsKey(p);
+      if (key != null) {
+        out.put(key, o.render());
+        priced++;
+      }
+    }
+
+    double teamSum = 0;
+    int teamN = 0;
+    for (final JsonElement el : players) {
+      final JsonObject p = el.getAsJsonObject();
       final String uid = optString(p, "uid");
-      if (uid.isEmpty()) {
+      if (optInt(p, "camp", -1) != ourCamp || uid.isEmpty() || !tracked.contains(uid)) {
         continue;
       }
-      final JsonObject block = oddsBlockFor(uid, tracked.contains(uid));
-      final double playerRs = p.has("rs_total") && !p.get("rs_total").isJsonNull()
-          ? p.get("rs_total").getAsDouble() : 0;
-      final RivalsWinOdds.Odds o = RivalsWinOdds.estimate(block, optInt(p, "hero_id", 0),
-          ourHeroes, enemyHeroes, mapId, ourRs, theirRs, playerRs);
-      if (o != null) {
-        out.put(uid, o.render());
-        teamSum += o.baseline();
-        teamN++;
+      final JsonObject block = oddsBlockFor(uid, true);
+      if (block != null) {
+        final int n = optInt(block, "ranked_matches", 0);
+        if (n > 0) {
+          teamSum += (double) optInt(block, "ranked_wins", 0) / n;
+          teamN++;
+        }
       }
     }
-    if (teamN > 0) {
-      out.put("_team", RivalsWinOdds.teamEstimate(
-          teamSum / teamN, ourHeroes, enemyHeroes, ourRs, theirRs).render());
-    }
+    out.put("_team", RivalsWinOdds.teamEstimate(
+        teamN > 0 ? teamSum / teamN : 0.5, ourHeroes, enemyHeroes, ourRs, theirRs).render());
+    logger.debug("Rivals odds: priced {}/{} players from the global table (team baseline "
+        + "from {} tracked record(s))", priced, players.size(), teamN);
     return out;
+  }
+
+  /**
+   * Scoreboard odds key for a player row: uid when we have one, else
+   * {@code name:<lowercased handle>}. tracker.gg gives strangers no rivalsmeta
+   * uid, and those are precisely the rows that most needed a number.
+   */
+  static String oddsKey(final JsonObject p) {
+    final String uid = optString(p, "uid");
+    if (!uid.isEmpty()) {
+      return uid;
+    }
+    final String name = optString(p, "name");
+    return name.isEmpty() ? null : "name:" + name.toLowerCase(java.util.Locale.ROOT);
   }
 
   /** How long a fetched odds block stays usable before we re-read the profile. */
@@ -1032,6 +1122,13 @@ public final class RivalsMatchTracker {
         logger.warn("Rivals tracker: scraper exit {} for {}: {}",
             p.exitValue(), uid, err.toString().strip());
         return Optional.empty();
+      }
+      // The scraper narrates itself on stderr (source chosen, page counts,
+      // fallbacks). Surface it rather than throwing it away on success - it is
+      // the only view into which site actually answered.
+      final String trace = err.toString().strip();
+      if (!trace.isEmpty()) {
+        logger.info("Rivals scraper [{}]: {}", uid, trace.replace('\n', '|'));
       }
       return Optional.of(JsonParser.parseString(out.toString()).getAsJsonObject());
     } catch (final IOException | RuntimeException e) {

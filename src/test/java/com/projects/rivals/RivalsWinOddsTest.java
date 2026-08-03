@@ -51,6 +51,58 @@ class RivalsWinOddsTest {
     return new int[] {best, worst};
   }
 
+  // ── heroPick: the per-row number on the scoreboard, priced for all twelve ──
+
+  @Test
+  void heroPickIsACoinFlipInAMirrorMatch() {
+    // Strengths cancel and a hero's interaction with itself is 0, so facing six
+    // of yourself must be exactly 50%. This is the sanity anchor for the whole
+    // formula - if it drifts off 50 the strength term is being double-counted.
+    final RivalsWinOdds.Odds o =
+        RivalsWinOdds.heroPick(1029, List.of(1029, 1029, 1029, 1029, 1029, 1029));
+    assertNotNull(o);
+    assertEquals(50.0, o.percent(), 0.05);
+  }
+
+  @Test
+  void heroPickFavoursTheStrongerHeroAndIsSymmetric() {
+    final int[] ex = extremes();
+    assumeTrue(ex[0] > 0 && ex[1] > 0, "global stats not loaded");
+    final List<Integer> sixWorst = List.of(ex[1], ex[1], ex[1], ex[1], ex[1], ex[1]);
+    final List<Integer> sixBest = List.of(ex[0], ex[0], ex[0], ex[0], ex[0], ex[0]);
+
+    final RivalsWinOdds.Odds strong = RivalsWinOdds.heroPick(ex[0], sixWorst);
+    final RivalsWinOdds.Odds weak = RivalsWinOdds.heroPick(ex[1], sixBest);
+    assertNotNull(strong);
+    assertNotNull(weak);
+    assertTrue(strong.percent() > 50.0, "best into worst was " + strong.percent());
+    assertTrue(weak.percent() < 50.0, "worst into best was " + weak.percent());
+    // Same gap either way round, so the column reads consistently down the board.
+    assertEquals(strong.percent() - 50.0, 50.0 - weak.percent(), 0.2);
+  }
+
+  @Test
+  void heroPickCarriesTheStrengthGapSoTheReasoningStaysInspectable() {
+    final int[] ex = extremes();
+    assumeTrue(ex[0] > 0 && ex[1] > 0, "global stats not loaded");
+    final RivalsWinOdds.Odds o = RivalsWinOdds.heroPick(ex[0], List.of(ex[1]));
+    assertNotNull(o);
+    assertEquals(RivalsGlobalStats.strength(ex[0]) - RivalsGlobalStats.strength(ex[1]),
+        o.draftDelta(), 1e-9);
+    assertEquals(0.5, o.baseline(), 1e-9);
+    assertEquals(0.0, o.matchupDelta(), 1e-9);
+    assertEquals(0.0, o.rankDelta(), 1e-9);
+  }
+
+  @Test
+  void heroPickNeedsBothAHeroAndALineup() {
+    assertNull(RivalsWinOdds.heroPick(0, List.of(1018)));
+    assertNull(RivalsWinOdds.heroPick(1029, List.of()));
+    assertNull(RivalsWinOdds.heroPick(1029, null));
+    // A lineup of nothing but unknown ids has no usable opponent either.
+    assertNull(RivalsWinOdds.heroPick(1029, List.of(0, 0)));
+  }
+
   @Test
   void nullOrEmptyRecordYieldsNoEstimate() {
     assertNull(RivalsWinOdds.estimate(null, List.of(1018), "1245", 0, 0));

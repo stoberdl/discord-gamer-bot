@@ -38,7 +38,13 @@ public final class RivalsScoreboard {
     return build(detail, trackedUids, java.util.Map.of());
   }
 
-  
+  /**
+   * Same, with the per-player hero-pick win chance rendered on the RIGHT of each
+   * row. Keyed by {@link #oddsKey} (uid, else {@code name:<handle>}); a player
+   * absent from the map simply gets no number, so the row still renders.
+   * All twelve players are normally present - the estimate comes from the global
+   * hero table and needs no per-player lookup.
+   */
   public static MessageEmbed build(final JsonObject detail, final Set<String> trackedUids,
       final java.util.Map<String, String> oddsByUid) {
     return build(detail, trackedUids, oddsByUid, null);
@@ -72,6 +78,12 @@ public final class RivalsScoreboard {
     if (!mode.isEmpty()) {
       title.append("  ·  ").append(mode);
     }
+    // Where it was played. Stashed on the payload by the tracker from the
+    // history row - the match-detail endpoints carry a map id but no name.
+    final String map = optString(detail, "_map");
+    if (!map.isEmpty()) {
+      title.append("  ·  ").append(map);
+    }
     if (secs > 0) {
       title.append("  ·  ").append(secs / 60).append('m').append(secs % 60).append('s');
     }
@@ -93,8 +105,14 @@ public final class RivalsScoreboard {
     eb.addField(won ? "Enemy team" : "🏆 Enemy team",
         teamBlock(theirs, trackedUids, oddsByUid), false);
 
+    final String source = optString(detail, "match_source");
+    final StringBuilder footer = new StringBuilder(
+        "tracker".equals(source) ? "tracker.gg" : "rivalsmeta");
+    final String gameMode = optString(detail, "_mode_name");
+    if (!gameMode.isEmpty()) {
+      footer.append(" · ").append(gameMode);
+    }
     final String replay = optString(detail, "replay_id");
-    final StringBuilder footer = new StringBuilder("rivalsmeta");
     if (!replay.isEmpty()) {
       footer.append(" · replay ").append(replay);
     }
@@ -170,7 +188,7 @@ public final class RivalsScoreboard {
     final StringBuilder sb = new StringBuilder();
     for (final JsonObject p : team) {
       final String row = playerRow(p, trackedUids.contains(optString(p, "uid")),
-          oddsByUid.get(optString(p, "uid")));
+          oddsByUid.get(oddsKey(p)));
       if (sb.length() + row.length() + 1 > MAX_FIELD) {
         break;
       }
@@ -179,16 +197,38 @@ public final class RivalsScoreboard {
     return sb.toString().stripTrailing();
   }
 
+  /**
+   * Odds lookup key: uid, else {@code name:<lowercased handle>}. Mirrors
+   * RivalsMatchTracker.oddsKey - tracker.gg leaves strangers without a
+   * rivalsmeta uid, and those rows still get a hero-pick number.
+   * Package-private for tests.
+   */
+  static String oddsKey(final JsonObject p) {
+    final String uid = optString(p, "uid");
+    if (!uid.isEmpty()) {
+      return uid;
+    }
+    final String name = optString(p, "name");
+    return name.isEmpty() ? "" : "name:" + name.toLowerCase(java.util.Locale.ROOT);
+  }
+
   static String playerRow(final JsonObject p, final boolean tracked) {
     return playerRow(p, tracked, null);
   }
 
-  
+  /**
+   * {@code <hero><rank> **Name** 49/7/17 · 25.6k dmg <MVP>  <odds>}, with the
+   * hero-pick win chance TRAILING the row. Healing only shows for players who
+   * actually healed, so duelist rows stay short.
+   *
+   * <p>The odds sit on the right, and every one of the twelve players carries
+   * one, so the column reads down the board as "who is winning their matchup" -
+   * above 50% pulls the draft up, below drags it down. It used to lead the row
+   * and only ever appeared for the tracked crew.
+   * Package-private for tests.
+   */
   static String playerRow(final JsonObject p, final boolean tracked, final String odds) {
     final StringBuilder sb = new StringBuilder();
-    if (odds != null && !odds.isBlank()) {
-      sb.append(odds).append(' ');
-    }
     sb.append(RivalsHeroEmoji.tagFor(optInt(p, "hero_id", 0)));
     final int level = optInt(p, "level", 0);
     if (level > 0) {
@@ -223,6 +263,11 @@ public final class RivalsScoreboard {
       sb.append(' ').append(RivalsRankEmoji.mvp().stripTrailing());
     } else if (bool(p, "svp")) {
       sb.append(' ').append(RivalsRankEmoji.svp().stripTrailing());
+    }
+    // Hero-pick win chance, hard right - two spaces so it reads as its own
+    // column rather than trailing off the stat line.
+    if (odds != null && !odds.isBlank()) {
+      sb.append("  ").append(odds);
     }
     return sb.toString().stripTrailing();
   }

@@ -89,6 +89,52 @@ class RivalsScoreboardTest {
   }
 
   @Test
+  void oddsRenderOnTheRightOfTheRowNotTheLeft() {
+    final List<JsonObject> ours = new ArrayList<>();
+    final List<JsonObject> theirs = new ArrayList<>();
+    RivalsScoreboard.splitTeams(match(), Set.of("1488714675"), ours, theirs);
+    final String row = RivalsScoreboard.playerRow(ours.get(0), true, "<:ai_54:9>.9%");
+    assertTrue(row.endsWith("<:ai_54:9>.9%"), row);
+    assertTrue(row.startsWith("<:mr_the_punisher:1>"), row);
+  }
+
+  @Test
+  void everyPlayerOnBothTeamsGetsAnOddsColumn() {
+    // The whole point of the hero-pick number: the enemy team and untracked
+    // teammates used to render blank because pricing them needed a profile read.
+    final List<JsonObject> ours = new ArrayList<>();
+    final List<JsonObject> theirs = new ArrayList<>();
+    RivalsScoreboard.splitTeams(match(), Set.of("1488714675"), ours, theirs);
+    final Map<String, String> odds = Map.of(
+        "1488714675", "<:ai_54:9>.9%", "775211075", "<:ai_61:9>.0%",
+        "384076188", "<:ai_47:9>.3%", "6266814", "<:ai_45:9>.1%",
+        "999", "<:ai_38:9>.9%");
+    for (final String block : List.of(
+        RivalsScoreboard.teamBlock(ours, Set.of("1488714675"), odds),
+        RivalsScoreboard.teamBlock(theirs, Set.of("1488714675"), odds))) {
+      for (final String line : block.split("\n")) {
+        assertTrue(line.contains("%"), "row had no odds: " + line);
+      }
+    }
+  }
+
+  @Test
+  void oddsKeyFallsBackToTheHandleWhenThereIsNoUid() {
+    // tracker.gg identifies strangers only by handle, and those are exactly the
+    // rows that were blank before.
+    final JsonObject named = JsonParser.parseString(
+        "{\"name\":\"Bomb Voyage69\",\"hero_id\":1018}").getAsJsonObject();
+    assertEquals("name:bomb voyage69", RivalsScoreboard.oddsKey(named));
+
+    final JsonObject withUid = JsonParser.parseString(
+        "{\"uid\":\"42\",\"name\":\"Player1\"}").getAsJsonObject();
+    assertEquals("42", RivalsScoreboard.oddsKey(withUid));
+
+    final String row = RivalsScoreboard.playerRow(named, false, "<:ai_45:9>.1%");
+    assertTrue(row.endsWith("<:ai_45:9>.1%"), row);
+  }
+
+  @Test
   void untrackedPlayersAreNotBolded() {
     final List<JsonObject> ours = new ArrayList<>();
     final List<JsonObject> theirs = new ArrayList<>();
@@ -203,6 +249,29 @@ class RivalsScoreboardTest {
     assertEquals(0x2ecc71, e.getColorRaw());
     assertEquals(2, e.getFields().size());
     assertTrue(e.getFooter().getText().contains("replay 10309690985"));
+  }
+
+  @Test
+  void embedTitleCarriesTheMapAndTheFooterNamesTheSource() {
+    // The map is stashed on the payload by the tracker from the history row -
+    // neither match-detail endpoint resolves a map NAME.
+    final JsonObject m = match();
+    m.addProperty("_map", "KLYNTAR");
+    m.addProperty("_mode_name", "DOMINATION");
+    m.addProperty("match_source", "tracker");
+    final MessageEmbed e = RivalsScoreboard.build(m, Set.of("1488714675"));
+    assertEquals("🟢 VICTORY  ·  Competitive  ·  KLYNTAR  ·  14m44s", e.getTitle());
+    assertTrue(e.getFooter().getText().startsWith("tracker.gg"), e.getFooter().getText());
+    assertTrue(e.getFooter().getText().contains("DOMINATION"), e.getFooter().getText());
+  }
+
+  @Test
+  void embedOmitsTheMapWhenWeCouldNotResolveOne() {
+    // rivalsmeta's bundled map table is missing newer maps; the title must not
+    // grow a stray separator.
+    final MessageEmbed e = RivalsScoreboard.build(match(), Set.of("1488714675"));
+    assertEquals("🟢 VICTORY  ·  Competitive  ·  14m44s", e.getTitle());
+    assertTrue(e.getFooter().getText().startsWith("rivalsmeta"), e.getFooter().getText());
   }
 
   @Test

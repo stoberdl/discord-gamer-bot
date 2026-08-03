@@ -271,6 +271,29 @@ public final class RivalsWinOdds {
     return n > 0 ? new int[] {optInt(m, "wins", 0), n} : null;
   }
 
+  
+  public static Odds heroPick(final int heroId, final List<Integer> enemyHeroIds) {
+    if (heroId <= 0 || enemyHeroIds == null || enemyHeroIds.isEmpty()) {
+      return null;
+    }
+    double enemyStrength = 0;
+    int n = 0;
+    for (final int e : enemyHeroIds) {
+      if (e <= 0) {
+        continue;
+      }
+      enemyStrength += RivalsGlobalStats.strength(e);
+      n++;
+    }
+    if (n == 0) {
+      return null;
+    }
+    final double strengthGap = RivalsGlobalStats.strength(heroId) - enemyStrength / n;
+    final double counter = RivalsGlobalStats.counterDelta(heroId, enemyHeroIds);
+    final double p = clamp(sigmoid(strengthGap + counter));
+    return new Odds(p, 0.5, strengthGap, counter, 0, 0, 0, 0);
+  }
+
   /** Mean rank score of one camp in a scoreboard payload, or 0 if unavailable. */
   public static double meanRs(final JsonArray players, final int camp) {
     double sum = 0;
