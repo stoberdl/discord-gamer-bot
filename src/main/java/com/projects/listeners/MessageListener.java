@@ -212,6 +212,15 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
+    if (!R_PATTERN.matcher(messageContent).matches()
+        && com.projects.readycheck.utils.ReadyCheckIntentDetector.looksLikeReadyCheck(messageContent)) {
+      final java.time.ZoneId zone =
+          com.projects.readycheck.utils.UserTimezone.getTimezone(event.getAuthor().getId());
+      handleBotMention(event,
+          com.projects.readycheck.utils.ReadyCheckIntentDetector.detectionDirective(messageContent, zone));
+      return;
+    }
+
     if ((messageContent.startsWith("r ") || messageContent.startsWith("R "))
         && !R_PATTERN.matcher(messageContent).matches()) {
       handleBotMention(event, messageContent.substring(2).trim());
@@ -226,6 +235,16 @@ public final class MessageListener extends ListenerAdapter {
     if (matcher.matches()) {
       final String timeType = matcher.group(1);
       final String timeValue = matcher.group(2);
+      // "r at 5:15cst" - the deterministic parser can't handle a timezone token, so route it to
+      // the AI to resolve the zone (or confirm) instead of mis-firing / erroring on it.
+      if (timeValue != null
+          && com.projects.readycheck.utils.ReadyCheckIntentDetector.hasTimezoneToken(timeValue)) {
+        final java.time.ZoneId zone =
+            com.projects.readycheck.utils.UserTimezone.getTimezone(event.getAuthor().getId());
+        handleBotMention(event,
+            com.projects.readycheck.utils.ReadyCheckIntentDetector.detectionDirective(messageContent, zone));
+        return;
+      }
       handleRMessage(event, timeType, timeValue);
     }
   }

@@ -1,6 +1,8 @@
 package com.projects.ai;
 
 import com.projects.ReadyCheckScheduler;
+import com.projects.readycheck.utils.ReadyCheckIntentDetector;
+import com.projects.readycheck.utils.UserTimezone;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -12,6 +14,8 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -193,6 +197,10 @@ public final class DiscordCommandExecutor {
 
           // === REMINDERS ===
           case "set_reminder" -> resultText = executeSetReminder(cmd, channelId);
+
+          // === READY CHECKS ===
+          case "set_ready_check" -> resultText = executeSetReadyCheck(jda, channelId, cmd, requestingUser);
+          case "cancel_ready_check" -> resultText = executeCancelReadyCheck(jda, channelId, cmd);
 
           // === FLAIR WORD LIST ===
           case "flair_add_word" -> resultText = executeFlairAddWord(cmd);
@@ -1543,6 +1551,103 @@ public final class DiscordCommandExecutor {
       logger.error("Failed to set reminder", e);
       return "[set_reminder failed: " + e.getMessage() + "]";
     }
+  }
+
+  // ========== READY CHECKS ==========
+
+  
+  private static final String READY_CHECK_ROLE_ID = "1494849945600000073";
+
+  private static String executeSetReadyCheck(final JDA jda, final String channelId,
+      final JsonObject cmd, final Member requester) {
+    if (requester == null) {
+      return "[set_ready_check needs a requesting user]";
+    }
+    final String targetChannelId = cmd.has("channel_id")
+        ? cmd.get("channel_id").getAsString() : channelId;
+    final TextChannel channel = jda.getTextChannelById(targetChannelId);
+    if (channel == null) {
+      return "[set_ready_check: channel not found]";
+    }
+    final Guild guild = channel.getGuild();
+    final String roleId = cmd.has("role_id") ? cmd.get("role_id").getAsString() : READY_CHECK_ROLE_ID;
+    final Role role = guild.getRoleById(roleId);
+
+    final List<Member> targets = new ArrayList<>();
+    if (role != null) {
+      for (final Member m : guild.getMembersWithRoles(role)) {
+        if (!m.getUser().isBot()) {
+          targets.add(m);
+        }
+      }
+    }
+
+    final String description = cmd.has("message") && !cmd.get("message").getAsString().isBlank()
+        ? cmd.get("message").getAsString() : "**Ready Check**";
+
+    try {
+      final String rcId = com.projects.ReadyCheckManager.createReadyCheck(
+          guild.getId(), targetChannelId, requester.getId(), role != null ? roleId : null, targets);
+      com.projects.ReadyCheckManager.sendReadyCheck(rcId, channel, targets, requester, description);
+      logger.info("[text kept private]", rcId, channel.getName(), roleId);
+    } catch (final Exception e) {
+      logger.error("Failed to create ready check", e);
+      return "[set_ready_check failed: " + e.getMessage() + "]";
+    }
+
+    if (cmd.has("time") && !cmd.get("time").getAsString().isBlank()) {
+      try {
+        final OffsetDateTime trigger = resolveReadyCheckTime(cmd, requester.getId());
+        final String label = cmd.has("message") ? " " + cmd.get("message").getAsString() : "";
+        ReminderScheduler.schedule(requester.getId(), targetChannelId,
+            ("⏰ ready check time! <@&" + roleId + ">" + label).trim(), trigger);
+      } catch (final Exception e) {
+        logger.warn("set_ready_check: could not schedule reminder: {}", e.getMessage());
+        return "[ready check posted, but couldn't parse the time for a reminder: " + e.getMessage() + "]";
+      }
+    }
+    return null;
+  }
+
+  private static OffsetDateTime resolveReadyCheckTime(final JsonObject cmd, final String userId) {
+    final String time = cmd.get("time").getAsString().trim();
+    try {
+      return OffsetDateTime.parse(time);    } catch (final DateTimeParseException ignored) {
+      ZoneId zone = cmd.has("timezone")
+          ? ReadyCheckIntentDetector.resolveTimezone(cmd.get("timezone").getAsString()) : null;
+      if (zone == null) {
+        zone = ReadyCheckIntentDetector.timezoneFrom(time, UserTimezone.getTimezone(userId));
+      }
+      return ReadyCheckIntentDetector.nextOccurrence(time, zone, ZonedDateTime.now(zone));
+    }
+  }
+
+  private static String executeCancelReadyCheck(final JDA jda, final String channelId,
+      final JsonObject cmd) {
+    final TextChannel channel = jda.getTextChannelById(
+        cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId);
+    String rcId = cmd.has("id") ? cmd.get("id").getAsString() : null;
+    if (rcId == null && channel != null) {
+      rcId = com.projects.ReadyCheckManager.findActiveReadyCheckInChannel(
+          channel.getGuild().getId(), channel.getId());
+    }
+    if (rcId == null) {
+      return "[no active ready check to cancel]";
+    }
+    final com.projects.ReadyCheckManager.ReadyCheck check =
+        com.projects.ReadyCheckManager.getActiveReadyCheck(rcId);
+    if (check == null) {
+      return "[no active ready check to cancel]";
+    }
+    final String messageId = check.getMessageId();
+    if (messageId != null && channel != null) {
+      channel.deleteMessageById(messageId).queue(s -> {}, f -> {});
+    }
+    if (messageId != null) {
+      com.projects.ReadyCheckManager.removeReadyCheckByMessageId(messageId);
+    }
+    logger.info("Cancelled ready check {}", rcId);
+    return null;
   }
 
   // ========== EXISTING UTILITY METHODS ==========
