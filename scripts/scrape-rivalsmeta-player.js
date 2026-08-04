@@ -94,6 +94,8 @@
  */
 
 const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
 
 const BASE = 'https://rivalsmeta.com';
 const TRN = 'https://api.tracker.gg/api/v2/marvel-rivals/standard';
@@ -250,6 +252,47 @@ Options:
 
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
+// ── rivalsmeta cache ────────────────────────────────────────────────────────
+//
+// rivalsmeta is loaded ONLY for slow-moving reference data now: the hero
+// roster, the map table, and each player's IGN / duo list / odds block. None of
+// it changes between matches - the roster and map table change on patches, the
+// duo list when you play with someone new - yet it was being re-scraped every
+// cycle, from a site that currently times out roughly 40% of the time and takes
+// 60-90s when it does answer. That made a static hero list the single biggest
+// cost and the only failure source in the whole tracker.
+//
+// So it is cached on disk for a day, like data/rivals_global_stats.json. On a
+// hit the tracker never touches rivalsmeta at all: it goes straight to
+// tracker.gg and a cycle costs one page load instead of two.
+const CACHE_FILE = path.join(__dirname, '..', 'data', 'rivals_meta_cache.json');
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+function loadCache() {
+  try {
+    const c = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
+    return c && typeof c === 'object' ? c : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveCache(cache) {
+  try {
+    fs.mkdirSync(path.dirname(CACHE_FILE), { recursive: true });
+    // Write-then-rename: a half-written cache read by a concurrent cycle would
+    // look like a corrupt one and force everybody back onto the live site.
+    const tmp = CACHE_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(cache, null, 2));
+    fs.renameSync(tmp, CACHE_FILE);
+  } catch (e) {
+    log(`cache write failed (${e.message}) - continuing`);
+  }
+}
+
+const cacheFresh = (ts) => typeof ts === 'number' && Date.now() - ts < CACHE_TTL_MS;
+const cacheAgeH = (ts) => ((Date.now() - ts) / 3600000).toFixed(1);
+
 const START_MS = Date.now();
 /**
  * Progress logging. ALWAYS stderr, never stdout - stdout is the JSON payload
@@ -275,8 +318,10 @@ function ensureDisplay() {
     ['-a', '--server-args=-screen 0 1280x800x24',
       process.execPath, __filename, ...process.argv.slice(2)],
     { stdio: 'inherit', env: { ...process.env, RIVALS_XVFB_CHILD: '1' } });
-  if (r.error) return false;  process.exit(r.status == null ? 1 : r.status);
-  return true;}
+  if (r.error) return false; // xvfb-run not installed - carry on without it
+  process.exit(r.status == null ? 1 : r.status);
+  return true; // unreachable
+}
 
 /** Reads newline-separated match_uids from stdin. Empty set if nothing piped. */
 function readSeenFromStdin() {
@@ -428,7 +473,7 @@ async function clickUpdate(page) {
     await btn.first().click();
     const resp = await respPromise;
     let body = null;
-    try { body = await resp.json(); } catch (e) {  }
+    try { body = await resp.json(); } catch (e) { /* non-JSON */ }
     if (body && body.status === 'success') return 'queued';
     return 'declined';
   } catch (e) {
@@ -617,7 +662,8 @@ function parseTrnMatch(raw, roster, mapTable, seenSet) {
     kda: +kda.toFixed(1),
     mvp: sm.isMvp === true,
     svp: sm.isSvp === true,
-    escaped: false,    score_self: scoreSelf,
+    escaped: false, // not exposed by tracker.gg
+    score_self: scoreSelf,
     score_enemy: scoreEnemy,
     rs_delta: comp && sv('rankedDelta') != null ? Math.round(sv('rankedDelta')) : null,
     rs_total: comp && sv('ranked') != null ? Math.round(sv('ranked')) : null,
@@ -661,7 +707,8 @@ async function fetchTrnUntilSeen(page, ign, seenSet, deep) {
     if (rows.length >= PAGE_CAP) { stoppedOn = 'cap'; break; }
     next = (data.metadata || {}).next;
     if (next == null) { stoppedOn = 'exhausted'; break; }
-    await sleep(1200);  }
+    await sleep(1200); // be polite; TRN blocks hard
+  }
   return { rows: rows.slice(0, PAGE_CAP), pages, stoppedOn };
 }
 
@@ -946,6 +993,87 @@ function buildNameToUid(payload, uid) {
   return map;
 }
 
+/** Roster array -> the {hero_id -> {name, role}} Map the parsers want. */
+function rosterMap(rosterArr) {
+  const roster = new Map();
+  for (const h of rosterArr || []) {
+    if (h && h.hero_id) {
+      roster.set(num(h.hero_id), { name: h.name, role: h.role || HERO_CLASS[h.class] || null });
+    }
+  }
+  return roster;
+}
+
+/**
+ * Everything we need from rivalsmeta, served from the day-old cache when it is
+ * fresh and scraped otherwise. `navigate` is called at most once, and only on a
+ * miss - that laziness is the point: a cache hit means the tracker never opens
+ * rivalsmeta at all.
+ *
+ * Returns { roster, mapTable, ign, teammates, odds, fromCache }.
+ */
+async function resolveMeta(cache, uid, navigate) {
+  const players = cache.players || {};
+  const entry = uid != null ? players[String(uid)] : null;
+  const staticOk = cacheFresh(cache.fetched_at) && Array.isArray(cache.roster) && cache.roster.length;
+  const playerOk = uid == null || (entry && cacheFresh(entry.fetched_at));
+
+  if (staticOk && playerOk) {
+    log(`rivalsmeta cache HIT (static ${cacheAgeH(cache.fetched_at)}h old`
+      + (entry ? `, player ${cacheAgeH(entry.fetched_at)}h` : '') + ') - not loading the site');
+    return {
+      roster: rosterMap(cache.roster),
+      mapTable: cache.map_table || null,
+      ign: entry ? entry.name : null,
+      teammates: entry ? entry.teammates || [] : [],
+      odds: entry ? entry.odds || null : null,
+      fromCache: true,
+    };
+  }
+
+  log('rivalsmeta cache MISS'
+    + (staticOk ? ' (player entry stale)' : ' (roster/map table stale)') + ' - loading the site');
+  const page = await navigate();
+
+  let rosterArr = staticOk ? cache.roster : await extractRoster(page);
+  let mapTable = staticOk ? cache.map_table : await extractMapTable(page);
+  if (!rosterArr || !rosterArr.length) {
+    // Never overwrite a good cached roster with a failed scrape.
+    if (Array.isArray(cache.roster) && cache.roster.length) {
+      rosterArr = cache.roster;
+      mapTable = cache.map_table || mapTable;
+      log('roster scrape failed - reusing the stale cached roster');
+    } else {
+      throw new Error('Could not locate hero roster in site bundle');
+    }
+  }
+
+  let ign = null;
+  let teammates = [];
+  let odds = null;
+  if (uid != null) {
+    const payload = await fetchPlayerPayload(page, uid);
+    if (!payload || payload.__notFound || !payload.player) {
+      throw new Error('player not found: ' + uid);
+    }
+    ign = (payload.player.info && payload.player.info.name) || null;
+    teammates = mapTeammates(payload);
+    odds = mapOdds(payload, rosterMap(rosterArr));
+  }
+
+  cache.fetched_at = Date.now();
+  cache.roster = rosterArr;
+  if (mapTable) cache.map_table = mapTable;
+  if (uid != null) {
+    cache.players = cache.players || {};
+    cache.players[String(uid)] = { fetched_at: Date.now(), name: ign, teammates, odds };
+  }
+  saveCache(cache);
+
+  return { roster: rosterMap(rosterArr), mapTable: mapTable || null, ign, teammates, odds,
+    fromCache: false };
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) { printHelp(); return; }
@@ -962,28 +1090,36 @@ async function main() {
 
   const browser = await chromium.launch({ headless: true });
   let trn = null;
+  const cache = loadCache();
   try {
     const page = await browser.newPage();
 
-    if (args.match) {
-      await page.goto(`${BASE}/player/${encodeURIComponent(args.uid || '1')}`,
-        { waitUntil: 'domcontentloaded', timeout: 60000 });
-      await page.waitForTimeout(2500);
-      const rosterArr = await extractRoster(page);
-      const roster = new Map();
-      for (const h of rosterArr || []) {
-        if (h && h.hero_id) {
-          roster.set(num(h.hero_id),
-            { name: h.name, role: h.role || HERO_CLASS[h.class] || null });
-        }
+    // Opens the rivalsmeta player page - ONCE, and only when something actually
+    // needs it. On a cache hit nothing calls this and the site is never touched.
+    let navigated = false;
+    const navigate = async () => {
+      if (!navigated) {
+        // domcontentloaded, NOT networkidle: rivalsmeta loads a dozen ad
+        // trackers that keep firing, so networkidle regularly blew the budget.
+        await page.goto(`${BASE}/player/${encodeURIComponent(args.uid || '1')}`,
+          { waitUntil: 'domcontentloaded', timeout: 60000 });
+        await page.waitForTimeout(3000);
+        navigated = true;
       }
+      return page;
+    };
 
-      let nameToUid = new Map();
-      if (args.uid) {
-        try {
-          const payload = await fetchPlayerPayload(page, args.uid, 1);
-          if (payload && payload.player) nameToUid = buildNameToUid(payload, args.uid);
-        } catch (e) {  }
+    if (args.match) {
+      const meta = await resolveMeta(cache, args.uid || null, navigate);
+      const roster = meta.roster;
+
+      // Name -> uid so the Java scoreboard can highlight tracked players
+      // (tracker.gg only exposes an opaque accountId). The roster-side backfill
+      // in RivalsMatchTracker is the real safety net; this is the cheap path.
+      const nameToUid = new Map();
+      if (meta.ign) nameToUid.set(String(meta.ign).toLowerCase(), String(args.uid));
+      for (const t of meta.teammates || []) {
+        if (t.name && t.uid) nameToUid.set(String(t.name).toLowerCase(), t.uid);
       }
 
       let detail = null;
@@ -1000,9 +1136,11 @@ async function main() {
         }
       }
       if (!detail) {
+        // rivalsmeta 404s on anything it never ingested - expected now. This is
+        // also the one place the cache cannot help: the board is per-match.
         try {
           log(`scoreboard ${args.match} from rivalsmeta`);
-          detail = await fetchMatchDetail(page, args.match, roster);
+          detail = await fetchMatchDetail(await navigate(), args.match, roster);
           if (detail) detailSource = 'rivalsmeta';
         } catch (e) {
           log(`rivalsmeta scoreboard failed too: ${e.message}`);
@@ -1036,32 +1174,25 @@ async function main() {
       return;
     }
 
-    await page.goto(`${BASE}/player/${encodeURIComponent(args.uid)}`,
-      { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await page.waitForTimeout(3000);
-
-    let payload = await fetchPlayerPayload(page, args.uid);
-    if (!payload || payload.__notFound || !payload.player) {
-      console.error(JSON.stringify({ error: 'player not found', uid: args.uid }));
-      process.exit(1);
-    }
+    // Roster, map table, IGN, duo list and odds - from the day-old cache when
+    // fresh, so a normal cycle never opens rivalsmeta at all.
+    const meta = await resolveMeta(cache, args.uid, navigate);
+    const roster = meta.roster;
+    const mapTable = meta.mapTable; // null tolerated: map fields become null
 
     if (args.teammates) {
       console.log(JSON.stringify({
         uid: String(args.uid),
-        name: (payload.player.info && payload.player.info.name) || null,
-        teammates: mapTeammates(payload),
+        name: meta.ign,
+        teammates: meta.teammates,
       }, null, args.pretty ? 2 : 0));
       return;
     }
 
-    const rosterArr = await extractRoster(page);
-    if (!rosterArr) throw new Error('Could not locate hero roster in site bundle');
-    const roster = new Map();
-    for (const h of rosterArr) {
-      if (h && h.hero_id) roster.set(num(h.hero_id), { name: h.name, role: h.role || HERO_CLASS[h.class] || null });
-    }
-    const mapTable = await extractMapTable(page);
+    // Only the rivalsmeta fallback path needs the live profile payload; the
+    // tracker path is served entirely by `meta`.
+    let payload = null;
+
     // ── match feed: tracker.gg first, rivalsmeta as the fallback ────────────
     let matches = null;
     let matchSource = 'rivalsmeta';
@@ -1071,7 +1202,7 @@ async function main() {
     let sourceError = null;
 
     if (args.matchSource === 'tracker') {
-      const ign = (payload.player.info && payload.player.info.name) || null;
+      const ign = meta.ign;
       if (!ign) {
         sourceError = 'no IGN on the rivalsmeta profile';
         log('no IGN on the rivalsmeta profile - falling back to rivalsmeta');
@@ -1100,6 +1231,14 @@ async function main() {
 
     if (matches === null) {
       log('source=rivalsmeta' + (args.update ? ' (will try the Update button)' : ''));
+      // The fallback genuinely needs the live profile, so this is where the
+      // cache stops helping and we pay for the page.
+      await navigate();
+      payload = await fetchPlayerPayload(page, args.uid);
+      if (!payload || payload.__notFound || !payload.player) {
+        console.error(JSON.stringify({ error: 'player not found', uid: args.uid }));
+        process.exit(1);
+      }
       // rivalsmeta path, unchanged - including the Update click.
       const pre = num(payload.player.last_history_update);
       const preNewest = String(((payload.match_history || [])[0] || {}).match_uid || '');
@@ -1122,7 +1261,7 @@ async function main() {
             while (Date.now() < deadline) {
               await sleep(args.pollSecs * 1000);
               let fresh = null;
-              try { fresh = await fetchPlayerPayload(page, args.uid, 1); } catch (e) {  }
+              try { fresh = await fetchPlayerPayload(page, args.uid, 1); } catch (e) { /* poll on */ }
               if (fresh && fresh.player) {
                 payload = fresh;
                 if (num(fresh.player.last_update_request) > preReq) reqMoved = true;
@@ -1170,25 +1309,30 @@ async function main() {
     const outLimit = (args.seenStdin || args.deep) ? PAGE_CAP : args.limit;
     matches = matches.slice(0, outLimit);
 
+    // Duo list and odds come from the cache on the tracker path and from the
+    // live payload on the fallback, which is by definition the fresher of the
+    // two - prefer it when we have it.
     const result = {
       uid: String(args.uid),
-      name: (payload.player.info && payload.player.info.name) || null,
+      name: (payload && payload.player.info && payload.player.info.name) || meta.ign,
       match_source: matchSource,
+      meta_source: meta.fromCache ? 'cache' : 'rivalsmeta',
       update,
-      last_history_update: num(payload.player.last_history_update),
+      last_history_update: payload ? num(payload.player.last_history_update) : 0,
       pages_fetched: pages,
       stopped_on: stoppedOn,
       unseen_count: matches.filter((m) => !m.seen).length,
-      teammates: mapTeammates(payload),
-      odds: mapOdds(payload, roster),
+      teammates: payload ? mapTeammates(payload) : meta.teammates,
+      odds: payload ? mapOdds(payload, roster) : meta.odds,
       matches,
     };
     if (sourceError) result.source_error = sourceError;
-    log(`done: source=${matchSource} update=${update} matches=${matches.length} `
-      + `unseen=${result.unseen_count} pages=${pages} stopped_on=${stoppedOn}`);
+    log(`done: source=${matchSource} meta=${result.meta_source} update=${update} `
+      + `matches=${matches.length} unseen=${result.unseen_count} pages=${pages} `
+      + `stopped_on=${stoppedOn}`);
     console.log(JSON.stringify(result, null, args.pretty ? 2 : 0));
   } finally {
-    if (trn) { try { await trn.browser.close(); } catch (e) {  } }
+    if (trn) { try { await trn.browser.close(); } catch (e) { /* ignore */ } }
     await browser.close();
   }
 }

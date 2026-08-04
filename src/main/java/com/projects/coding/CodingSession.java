@@ -31,6 +31,12 @@ public final class CodingSession {
   public volatile List<Option> options = List.of();
 
   
+  public volatile ClaudeStreamSession stream;
+
+  
+  public volatile String pendingRebuildSummary;
+
+  
   private final ConcurrentLinkedQueue<String> pendingMessages = new ConcurrentLinkedQueue<>();
 
   public CodingSession(final String threadId, final String requesterId,

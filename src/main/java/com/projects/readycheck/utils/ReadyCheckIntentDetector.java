@@ -21,22 +21,6 @@ public final class ReadyCheckIntentDetector {
 
   private ReadyCheckIntentDetector() {}
 
-  
-  private static final Pattern EXPLICIT_PATTERN = Pattern.compile(
-      "(?i)\\b(ready\\s*check|readycheck|ready\\s*up|r\\s*up|rs\\s*up|rc)\\b");
-
-  
-  private static final Pattern INTENT_PATTERN = Pattern.compile(
-      "[text kept private]"
-      + "[text kept private]");
-
-  
-  private static final Pattern TIME_PATTERN = Pattern.compile(
-      "[text kept private]"
-      + "|\\b\\d{1,2}:\\d{2}\\b"
-      + "|\\bin\\s+\\d+\\s*(m|min|mins|minute|minutes|hr|hrs|hour|hours)?\\b"
-      + "|\\btonight\\b|\\bnow\\b)");
-
   /**
    * US/UTC timezone abbreviations. Letter-lookarounds (not \b) so a digit-glued token like
    * "5:15cst" still matches, while a token embedded in a word ("get", "select") does not.
@@ -47,20 +31,6 @@ public final class ReadyCheckIntentDetector {
   private static final Pattern RELATIVE_PATTERN = Pattern.compile(
       "(?i)\\bin\\s+(\\d+)\\s*(m|min|mins|minute|minutes|hr|hrs|hour|hours)?\\b");
 
-  
-  public static boolean looksLikeReadyCheck(final String message) {
-    if (message == null || message.isBlank()) {
-      return false;
-    }
-    final String m = message.trim();
-    if (m.length() > 200) {
-      return false;
-    }
-    if (EXPLICIT_PATTERN.matcher(m).find()) {
-      return true;
-    }
-    return INTENT_PATTERN.matcher(m).find() && TIME_PATTERN.matcher(m).find();
-  }
 
   /** True if the text carries a standalone timezone abbreviation (est, cst, ...). */
   public static boolean hasTimezoneToken(final String text) {

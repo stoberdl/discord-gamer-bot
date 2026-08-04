@@ -41,6 +41,80 @@ class RivalsSessionPagerTest {
     RivalsSessionPager.resetForTest();
   }
 
+  private static JsonObject crewRow(final String uid, final String player, final int kills) {
+    return JsonParser.parseString("{\"match_uid\":\"" + uid + "\",\"result\":\"W\","
+        + "\"_player\":\"" + player + "\",\"kills\":" + kills
+        + ",\"deaths\":2,\"assists\":3,\"hero_id\":1029}").getAsJsonObject();
+  }
+
+  @Test
+  void aSharedGameMergesBothPlayersIntoOneMatch() {
+    // The crew queue together, so both players' cycles find the same game. Both
+    // rows must survive: addMatch used to drop every arrival after the first,
+    // which made a duo game render as whichever cycle happened to run first.
+    RivalsSessionPager.resetForTest();
+    RivalsSessionPager.addMatch(crewRow("m1", "Player1", 13), null);
+    RivalsSessionPager.addMatch(crewRow("m1", "Player3", 25), null);
+
+    assertEquals(1, RivalsSessionPager.size(), "still one match, not two");
+    final String list = RivalsMatchTracker.buildGroupedList(
+        RivalsSessionPager.rowsForTest());
+    assertEquals(1, list.split("\n").length, list);
+    assertTrue(list.contains("13/2/3"), list);
+    assertTrue(list.contains("25/2/3"), list);
+    // Both named, so you can tell whose KDA is whose.
+    assertTrue(list.contains("Player1"), list);
+    assertTrue(list.contains("Player3"), list);
+  }
+
+  @Test
+  void aSharedGameShowsEachPlayersOwnRankScore() {
+    // Same team, different RS gain. Reporting one figure for the line would be
+    // whichever cycle happened to land first.
+    RivalsSessionPager.resetForTest();
+    final JsonObject a = crewRow("m1", "Player1", 13);
+    a.addProperty("rs_delta", 20);
+    final JsonObject b = crewRow("m1", "Player3", 25);
+    b.addProperty("rs_delta", 27);
+    RivalsSessionPager.addMatch(a, null);
+    RivalsSessionPager.addMatch(b, null);
+    final String list = RivalsMatchTracker.buildGroupedList(
+        RivalsSessionPager.rowsForTest());
+    assertTrue(list.contains("+20"), list);
+    assertTrue(list.contains("+27"), list);
+  }
+
+  @Test
+  void theSamePlayerTwiceIsStillOneRow() {
+    RivalsSessionPager.resetForTest();
+    RivalsSessionPager.addMatch(crewRow("m1", "Player1", 13), null);
+    RivalsSessionPager.addMatch(crewRow("m1", "Player1", 13), null);
+    assertEquals(1, RivalsSessionPager.size());
+    assertEquals(1, RivalsSessionPager.rowsForTest().size());
+  }
+
+  @Test
+  void aSoloGameStaysCompactWithNoName() {
+    // Only bother naming players when the line actually holds more than one.
+    RivalsSessionPager.resetForTest();
+    RivalsSessionPager.addMatch(crewRow("m1", "Player1", 13), null);
+    final String list = RivalsMatchTracker.buildGroupedList(
+        RivalsSessionPager.rowsForTest());
+    assertFalse(list.contains("Player1"), list);
+  }
+
+  @Test
+  void mergingACrewmateDoesNotAddAPageOrJumpThePager() {
+    RivalsSessionPager.resetForTest();
+    RivalsSessionPager.addMatch(crewRow("m1", "Player1", 13), null);
+    RivalsSessionPager.addMatch(crewRow("m2", "Player1", 9), null);
+    final int pageAfterTwoMatches = RivalsSessionPager.currentPageForTest();
+    RivalsSessionPager.addMatch(crewRow("m1", "Player3", 25), null);
+    assertEquals(2, RivalsSessionPager.size(), "a crewmate is not a new match");
+    assertEquals(pageAfterTwoMatches, RivalsSessionPager.currentPageForTest(),
+        "merging must not yank the live view back to an older match");
+  }
+
   @Test
   void firstButtonIsTheAllMatchesListPage() {
     RivalsSessionPager.seedForTest("s1", rows("W", "L", "W"), 0);
@@ -93,7 +167,10 @@ class RivalsSessionPagerTest {
   @Test
   void selectPageRejectsAStaleSessionOrOutOfRangeIndex() {
     RivalsSessionPager.seedForTest("s1", rows("W", "L"), 0);
-    assertTrue(RivalsSessionPager.selectPage("s1", 0));    assertTrue(RivalsSessionPager.selectPage("s1", 2));    assertFalse(RivalsSessionPager.selectPage("s1", 3));    assertFalse(RivalsSessionPager.selectPage("s1", -1));
+    assertTrue(RivalsSessionPager.selectPage("s1", 0));  // list page
+    assertTrue(RivalsSessionPager.selectPage("s1", 2));  // last match
+    assertFalse(RivalsSessionPager.selectPage("s1", 3)); // past the end
+    assertFalse(RivalsSessionPager.selectPage("s1", -1));
     assertFalse(RivalsSessionPager.selectPage("OLD", 1), "stale session must not page");
   }
 

@@ -95,8 +95,13 @@ public final class ClaudeCliRunner {
       + " then you execute.\n"
       + "[text kept private]"
       + "[text kept private]"
-      + "OUTPUT CONTRACT — every single reply MUST end with exactly one line of the form"
+      + "NARRATE AS YOU WORK — as you make each change, say what you are changing and WHY,"
       + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "OUTPUT CONTRACT — every single reply MUST end with exactly one line of the form"
       + "[text kept private]"
       + "[text kept private]"
       + "\"options\":[{\"key\":\"a\",\"label\":\"Short name\",\"desc\":\"Trade-off explanation\"},"
@@ -111,6 +116,34 @@ public final class ClaudeCliRunner {
 
   /** Result of one coding turn: the (possibly new) claude session id and the raw model output. */
   public record CodingTurn(String sessionId, String resultText) {}
+
+  // ── shared with the streaming coding session ──────────────────────────────
+  // CodingFlow now drives a persistent streaming process (ClaudeStreamSession)
+  // rather than this one-shot path, but both must use the SAME prompt, tools and
+  // model selection - two definitions would drift.
+
+  
+  public static String codingSystemPrompt() {
+    return CODING_SYSTEM_PROMPT;
+  }
+
+  /** Tool allowlist for coding turns. */
+  public static String codingTools() {
+    return CODING_TOOLS;
+  }
+
+  /** Coding model, after the usage-based opus downgrade. */
+  public static String codingModel() {
+    return effectiveModel("claude-opus-4-8");
+  }
+
+  /** Records cost/tokens from a streaming turn's result envelope against a user. */
+  public static void recordCodingUsage(final com.google.gson.JsonObject result,
+      final String userId) {
+    if (result != null && userId != null) {
+      trackCodingUsage(result, userId);
+    }
+  }
 
   /**
    * Runs one turn of the coding agent. If {@code resumeSessionId} is non-null the existing

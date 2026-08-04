@@ -8,58 +8,11 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 class ReadyCheckIntentDetectorTest {
 
   private static final ZoneId CHICAGO = ZoneId.of("America/Chicago");
   private static final ZoneId EASTERN = ZoneId.of("America/New_York");
-
-
-  @ParameterizedTest
-  @ValueSource(strings = {
-      "ready check 9pm",
-      "readycheck",
-      "ready check",
-      "r up in 10",
-      "rs up at 8pm",
-      "rc at 9",
-      "lets go tonight at 9",
-      "lets play at 8pm est",
-      "who's down at 8pm cst",
-      "we going in 5 min",
-      "hop on at 10pm"
-  })
-  @DisplayName("Recognizes clear ready-check phrasings")
-  void detectsReadyChecks(final String message) {
-    assertTrue(ReadyCheckIntentDetector.looksLikeReadyCheck(message),
-        "should detect ready check: " + message);
-  }
-
-
-  @ParameterizedTest
-  @ValueSource(strings = {
-      "the raid boss died at 5:15pm",      "i had lunch at noon and it was 5pm by then",
-      "meeting at 3pm tomorrow",
-      "already up to date on the patch notes",      "your car is up on the lift",      "what time do we usually play",
-      "lets go get some food at the mall",      "see you at 5",      "gg that was a good game",
-      "r how are you doing today"
-  })
-  @DisplayName("[text kept private]")
-  void ignoresNonReadyChecks(final String message) {
-    assertFalse(ReadyCheckIntentDetector.looksLikeReadyCheck(message),
-        "should NOT detect ready check: " + message);
-  }
-
-  @Test
-  @DisplayName("Null/blank/oversized messages never trip")
-  void ignoresEdgeInputs() {
-    assertFalse(ReadyCheckIntentDetector.looksLikeReadyCheck(null));
-    assertFalse(ReadyCheckIntentDetector.looksLikeReadyCheck(""));
-    assertFalse(ReadyCheckIntentDetector.looksLikeReadyCheck("   "));
-    assertFalse(ReadyCheckIntentDetector.looksLikeReadyCheck("ready check " + "x".repeat(300)));
-  }
 
 
   @Test
@@ -155,9 +108,12 @@ class ReadyCheckIntentDetectorTest {
   }
 
   @Test
-  @DisplayName("[text kept private]")
+  @DisplayName("Regression: a bare time mention carries no ready-check trigger")
   void regressionUnrelatedTimeMention() {
-    assertFalse(ReadyCheckIntentDetector.looksLikeReadyCheck("the game ended at 5:15pm"));
-    assertFalse(ReadyCheckIntentDetector.looksLikeReadyCheck("my alarm is set for 6am"));
+    // Merely stating a time is not a ready check, and there is no longer any
+    // code path by which one could become one: R only acts when addressed.
+    // What the detector still owes us is the timezone handling, and only that.
+    assertFalse(ReadyCheckIntentDetector.hasTimezoneToken("the game ended at 5:15pm"));
+    assertFalse(ReadyCheckIntentDetector.hasTimezoneToken("my alarm is set for 6am"));
   }
 }

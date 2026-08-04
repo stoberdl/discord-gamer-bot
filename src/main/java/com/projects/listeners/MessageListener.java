@@ -158,8 +158,7 @@ public final class MessageListener extends ListenerAdapter {
         if (cs.status == com.projects.coding.CodingSession.Status.AWAITING_ANSWER) {
           com.projects.coding.CodingFlow.continueFromMessage(cs, messageContent, event.getJDA());
         } else {
-          cs.queueMessage(messageContent);
-          event.getChannel().sendMessage("[text kept private]").queue();
+          com.projects.coding.CodingFlow.interruptWith(cs, messageContent, event.getJDA());
         }
         return;
       }
@@ -212,14 +211,20 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    if (!R_PATTERN.matcher(messageContent).matches()
-        && com.projects.readycheck.utils.ReadyCheckIntentDetector.looksLikeReadyCheck(messageContent)) {
-      final java.time.ZoneId zone =
-          com.projects.readycheck.utils.UserTimezone.getTimezone(event.getAuthor().getId());
-      handleBotMention(event,
-          com.projects.readycheck.utils.ReadyCheckIntentDetector.detectionDirective(messageContent, zone));
-      return;
-    }
+    // NOTE: R does NOT scan unaddressed messages for ready-check intent.
+    //
+    // A version of this scanned every message for phrasings like "lets go at
+    // 9pm" or anything containing "ready check", and routed the match to the
+    // chat agent. Over 6,491 real messages it fired 15 times and 13 of those
+    // were people TALKING ABOUT ready checks ("fix the ready check theming",
+    // "where is the ready check") - each one a model call to conclude nothing.
+    //
+    // It is also unnecessary. Setting a check has three explicit routes, and
+    // every one of them already reaches the same `set_ready_check` command:
+    //   - /ready                      (slash command)
+    //   - "r" / "r in 10" / "r at 9"  (deterministic, handled below)
+    //   - "r at 5:15cst" or an @      (routed to the agent, which sets/edits it)
+    // R should act when it is addressed, not because it overheard a time.
 
     if ((messageContent.startsWith("r ") || messageContent.startsWith("R "))
         && !R_PATTERN.matcher(messageContent).matches()) {

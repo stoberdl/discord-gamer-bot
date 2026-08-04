@@ -45,6 +45,15 @@ public final class RivalsRoster {
 
   private RivalsRoster() {}
 
+  /**
+   * Test hook: swaps the in-memory roster WITHOUT touching disk. Pass null to
+   * drop back to the real file on the next read. Deliberately not {@code put()},
+   * which saves - {@code logs/rivals_roster.json} is live state the bot owns.
+   */
+  static synchronized void setForTest(final List<Entry> entries) {
+    roster = entries == null ? null : new ArrayList<>(entries);
+  }
+
   /** A snapshot copy of the current roster. */
   public static synchronized List<Entry> all() {
     if (roster == null) {

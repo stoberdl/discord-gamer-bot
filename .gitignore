@@ -51,3 +51,11 @@ logs/last_summarized_commit.txt
 
 # Node deps for the card renderer (puppeteer + bundled Chromium, ~48MB)
 scripts/node_modules/
+
+# rivalsmeta reference cache (hero roster, map table, per-player IGN/duos/odds).
+# ~370KB, regenerated from the site on a 24h TTL, and rewritten daily - tracking
+# it would churn history with a file nothing reads from git. Delete it to force
+# a refresh. data/rivals_global_stats.json IS tracked by contrast: R answers
+# matchup questions straight out of that one, so it must ship with the repo.
+data/rivals_meta_cache.json
+data/rivals_meta_cache.json.tmp

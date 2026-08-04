@@ -823,13 +823,14 @@ public final class RivalsMatchTracker {
     }
     final JsonObject cached = RivalsSessionPager.loadBoard(matchUid);
     if (cached != null) {
-      return cached;
+      backfillRosterUids(cached);      return cached;
     }
     try {
       final JsonObject board = runScraper(uid, false, null, false, null, matchUid).orElse(null);
       if (board == null) {
         return null;
       }
+      backfillRosterUids(board);
       // Priced ONCE, here, and baked into the payload before it is cached. A
       // button click has 3s to render and an untracked teammate's profile read
       // takes ~20, so this can never be deferred to click time.
@@ -921,28 +922,48 @@ public final class RivalsMatchTracker {
       }
     }
 
-    double teamSum = 0;
-    int teamN = 0;
-    for (final JsonElement el : players) {
-      final JsonObject p = el.getAsJsonObject();
-      final String uid = optString(p, "uid");
-      if (optInt(p, "camp", -1) != ourCamp || uid.isEmpty() || !tracked.contains(uid)) {
-        continue;
-      }
-      final JsonObject block = oddsBlockFor(uid, true);
-      if (block != null) {
-        final int n = optInt(block, "ranked_matches", 0);
-        if (n > 0) {
-          teamSum += (double) optInt(block, "ranked_wins", 0) / n;
-          teamN++;
-        }
+    final RivalsWinOdds.Odds team =
+        RivalsWinOdds.teamEstimate(ourHeroes, enemyHeroes, ourRs, theirRs);
+    out.put("_team", team.render());
+    logger.debug("Rivals odds: priced {}/{} players from the global table; team {} "
+        + "(draft {}, rank {})", priced, players.size(), team.render(),
+        String.format("%+.4f", team.draftDelta()), String.format("%+.4f", team.rankDelta()));
+    return out;
+  }
+
+  /**
+   * Stamps roster uids onto board rows that only carry a handle.
+   *
+   *
+   * <p>The roster already holds name-&gt;uid for exactly the players who need
+   * identifying, so this needs no network and cannot fail. Package-private for
+   * tests.
+   */
+  static void backfillRosterUids(final JsonObject board) {
+    if (board == null || !board.has("players") || !board.get("players").isJsonArray()) {
+      return;
+    }
+    final Map<String, String> byName = new HashMap<>();
+    for (final RivalsRoster.Entry r : RivalsRoster.all()) {
+      if (r.name != null && !r.name.isBlank() && r.uid != null) {
+        byName.put(r.name.toLowerCase(java.util.Locale.ROOT), r.uid);
       }
     }
-    out.put("_team", RivalsWinOdds.teamEstimate(
-        teamN > 0 ? teamSum / teamN : 0.5, ourHeroes, enemyHeroes, ourRs, theirRs).render());
-    logger.debug("Rivals odds: priced {}/{} players from the global table (team baseline "
-        + "from {} tracked record(s))", priced, players.size(), teamN);
-    return out;
+    if (byName.isEmpty()) {
+      return;
+    }
+    for (final JsonElement el : board.getAsJsonArray("players")) {
+      final JsonObject p = el.getAsJsonObject();
+      if (!optString(p, "uid").isEmpty()) {
+        continue;
+      }
+      final String name = optString(p, "name");
+      final String uid = name.isEmpty()
+          ? null : byName.get(name.toLowerCase(java.util.Locale.ROOT));
+      if (uid != null) {
+        p.addProperty("uid", uid);
+      }
+    }
   }
 
   /**
@@ -1325,6 +1346,11 @@ public final class RivalsMatchTracker {
       if (!map.isEmpty()) {
         sb.append(" · ").append(map);
       }
+      // One segment per TRACKED player in this match. With the crew queuing
+      // together a match commonly has two or three, and without the name you
+      // cannot tell whose hero and KDA you are looking at - so the name shows
+      // as soon as there is more than one. A solo game stays compact.
+      final boolean shared = players.size() > 1;
       for (final JsonObject p : players) {
         sb.append(" · ");
         final String odds = optString(p, "_odds");
@@ -1332,10 +1358,21 @@ public final class RivalsMatchTracker {
           sb.append(odds).append(' ');
         }
         sb.append(RivalsHeroEmoji.tagFor(optInt(p, "hero_id", 0)));
+        final String who = optString(p, "_player");
+        if (shared && !who.isEmpty()) {
+          sb.append(who).append(' ');
+        }
         sb.append(optInt(p, "kills", 0)).append('/').append(optInt(p, "deaths", 0))
             .append('/').append(optInt(p, "assists", 0));
+        // Each player gains their own RS, so once the line names people it has
+        // to show theirs - the shared trailing figure below would silently be
+        // whichever cycle reported first.
+        if (shared && has(p, "rs_delta")) {
+          final int d = optInt(p, "rs_delta", 0);
+          sb.append(' ').append(d >= 0 ? "+" : "").append(d);
+        }
       }
-      if (has(first, "rs_delta")) {
+      if (!shared && has(first, "rs_delta")) {
         final int d = optInt(first, "rs_delta", 0);
         sb.append(" · **").append(d >= 0 ? "+" : "").append(d).append(" RS**");
       }

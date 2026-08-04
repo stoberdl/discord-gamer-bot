@@ -307,32 +307,62 @@ class RivalsWinOddsTest {
     final int[] e = extremes();
     final List<Integer> ours = List.of(e[0], e[0], e[0]);
     final List<Integer> theirs = List.of(e[1], e[1], e[1]);
-    final RivalsWinOdds.Odds team =
-        RivalsWinOdds.teamEstimate(0.5, ours, theirs, 0, 0);
+    final RivalsWinOdds.Odds team = RivalsWinOdds.teamEstimate(ours, theirs, 0, 0);
     final RivalsWinOdds.Odds solo =
         RivalsWinOdds.estimate(json(ODDS), 0, ours, theirs, null, 0, 0);
     // Same shared draft term for the team as for any individual on it.
     assertEquals(solo.draftDelta(), team.draftDelta(), 1e-12);
+    // A better draft lands above 50%, not miles above it.
     assertTrue(team.probability() > 0.5, "was " + team.probability());
     assertTrue(team.probability() < 0.95);
   }
 
   @Test
   void teamEstimateDefaultsToACoinFlipWithNoInformation() {
-    final RivalsWinOdds.Odds o = RivalsWinOdds.teamEstimate(0.5, List.of(), List.of(), 0, 0);
+    final RivalsWinOdds.Odds o = RivalsWinOdds.teamEstimate(List.of(), List.of(), 0, 0);
     assertEquals(0.5, o.probability(), 1e-9);
-    final RivalsWinOdds.Odds zero =
-        RivalsWinOdds.teamEstimate(0, List.of(), List.of(), 0, 0);
-    assertEquals(0.5, zero.probability(), 1e-9, "a zero baseline must not become logit(0)");
   }
 
   @Test
-  void teamEstimateTracksTheTeamsSkill() {
-    final RivalsWinOdds.Odds weak =
-        RivalsWinOdds.teamEstimate(0.40, List.of(), List.of(), 0, 0);
-    final RivalsWinOdds.Odds strong =
-        RivalsWinOdds.teamEstimate(0.60, List.of(), List.of(), 0, 0);
-    assertTrue(strong.probability() > weak.probability());
+  void teamEstimateCarriesNoPersonalFormTerm() {
+    assumeTrue(RivalsGlobalStats.loaded());
+    final int[] e = extremes();
+    final List<Integer> ours = List.of(e[1], e[1], e[1]);
+    final List<Integer> theirs = List.of(e[0], e[0], e[0]);
+    final RivalsWinOdds.Odds behind = RivalsWinOdds.teamEstimate(ours, theirs, 0, 0);
+    assertTrue(behind.probability() < 0.5,
+        "a worse draft must never read above 50% - was " + behind.percent());
+    assertEquals(0.5, behind.baseline(), 1e-9);
+  }
+
+  @Test
+  void teamAndPlayerRowsAgreeOnWhoIsAhead() {
+    assumeTrue(RivalsGlobalStats.loaded());
+    // The user-visible contract: if every row on a team is under 50%, the team
+    // number must not claim the team is favoured.
+    final int[] e = extremes();
+    final List<Integer> ours = List.of(e[1], e[1], e[1], e[1], e[1], e[1]);
+    final List<Integer> theirs = List.of(e[0], e[0], e[0], e[0], e[0], e[0]);
+    final RivalsWinOdds.Odds team = RivalsWinOdds.teamEstimate(ours, theirs, 0, 0);
+    final RivalsWinOdds.Odds row = RivalsWinOdds.heroPick(e[1], theirs);
+    assertNotNull(row);
+    assertTrue(row.percent() < 50.0, "row was " + row.percent());
+    assertTrue(team.percent() < 50.0, "team was " + team.percent());
+    // Summed across six slots, so the team reads further from 50 than any row.
+    assertTrue(team.percent() < row.percent(),
+        "team " + team.percent() + " should be more extreme than row " + row.percent());
+  }
+
+  @Test
+  void aTrivialRankGapIsWorthAlmostNothing() {
+    // 47 RS is barely one game's worth; it used to buy ~2.9pp at RS_SCALE 400.
+    final RivalsWinOdds.Odds tiny =
+        RivalsWinOdds.teamEstimate(List.of(), List.of(), 4339, 4292);
+    assertEquals(51.0, tiny.percent(), 0.3);
+    // Two divisions should matter, but only slightly.
+    final RivalsWinOdds.Odds twoDivisions =
+        RivalsWinOdds.teamEstimate(List.of(), List.of(), 4400, 4200);
+    assertEquals(54.2, twoDivisions.percent(), 0.3);
   }
 
   @Test

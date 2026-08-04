@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.util.ArrayList;
@@ -155,13 +156,53 @@ class RivalsMatchTrackerTest {
     for (int i = 0; i < 60; i++) {
       many.add(match(WIN_FULL));
     }
-    many.add(match(LOSS_COMP));    final String desc = RivalsMatchTracker.buildProfileDescription(many);
+    many.add(match(LOSS_COMP)); // newest, must survive
+    final String desc = RivalsMatchTracker.buildProfileDescription(many);
 
     assertTrue(desc.length() <= 4000, "was " + desc.length());
     assertTrue(desc.contains("earlier_"), desc.substring(0, 60));
     assertTrue(desc.contains("**L** Magik"), "newest match was trimmed");
     // the summary still reflects every match, not just the rendered ones
     assertTrue(desc.contains("**60W-1L**"), desc.substring(desc.length() - 120));
+  }
+
+  @Test
+  void backfillRosterUidsStampsTrackedPlayersByHandle() {
+    // tracker.gg gives no rivalsmeta uid, and the profile read that used to
+    // supply one fails whenever rivalsmeta is timing out. Without this the
+    // board cannot tell which camp is ours and, on a loss, labels the enemy
+    // team "Your team".
+    final JsonObject board = JsonParser.parseString("""
+        {"players":[
+          {"name":"Player1","camp":1,"hero_id":1029},
+          {"name":"player3","camp":1,"hero_id":1053},
+          {"name":"SomeStranger","camp":0,"hero_id":1018},
+          {"uid":"999","name":"AlreadyHadOne","camp":0,"hero_id":1020}]}""")
+        .getAsJsonObject();
+    RivalsRoster.setForTest(java.util.List.of(
+        new RivalsRoster.Entry("Player1", "1404174882", null),
+        new RivalsRoster.Entry("Player3", "384076188", null)));
+    try {
+      RivalsMatchTracker.backfillRosterUids(board);
+      final JsonArray ps = board.getAsJsonArray("players");
+      assertEquals("1404174882", ps.get(0).getAsJsonObject().get("uid").getAsString());
+      // Case-insensitive: the handle's casing varies between sources.
+      assertEquals("384076188", ps.get(1).getAsJsonObject().get("uid").getAsString());
+      // Strangers stay unidentified - they are not ours to name.
+      assertFalse(ps.get(2).getAsJsonObject().has("uid"));
+      // An existing uid is never overwritten.
+      assertEquals("999", ps.get(3).getAsJsonObject().get("uid").getAsString());
+    } finally {
+      RivalsRoster.setForTest(null);
+    }
+  }
+
+  @Test
+  void backfillRosterUidsToleratesJunkPayloads() {
+    RivalsMatchTracker.backfillRosterUids(null);
+    RivalsMatchTracker.backfillRosterUids(new JsonObject());
+    RivalsMatchTracker.backfillRosterUids(
+        JsonParser.parseString("{\"players\":\"nope\"}").getAsJsonObject());
   }
 
   @Test

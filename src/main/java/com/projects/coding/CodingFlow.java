@@ -28,13 +28,51 @@ public final class CodingFlow {
   
   public static void startFromChannel(final JDA jda, final String channelId,
       final String triggerMessageId, final String userId, final String requestText) {
-    final net.dv8tion.jda.api.entities.channel.concrete.TextChannel channel =
+    final net.dv8tion.jda.api.entities.channel.concrete.TextChannel origin =
         jda.getTextChannelById(channelId);
-    if (channel == null) {
+    if (origin == null) {
       logger.warn("[CODING] channel {} not found for CMD-driven coding start", channelId);
       return;
     }
     final String name = "code: " + truncate(requestText.replaceAll("\\s+", " "), 40);
+
+    final net.dv8tion.jda.api.entities.channel.concrete.TextChannel host = codingHost(origin);
+    if (!host.getId().equals(origin.getId())) {
+      host.createThreadChannel(name).queue(
+          thread -> {
+            origin.sendMessage("🛠️ working on it in " + thread.getAsMention())
+                .setSuppressedNotifications(true)
+                .queue(null, e -> logger.debug("[CODING] pointer post failed: {}", e.getMessage()));
+            launchSession(thread, channelId, userId, requestText, jda);
+          },
+          err -> {
+            logger.warn("[CODING] #cmd thread failed ({}), falling back to origin channel",
+                err.getMessage());
+            startInOrigin(jda, origin, triggerMessageId, channelId, userId, requestText, name);
+          });
+      return;
+    }
+    startInOrigin(jda, origin, triggerMessageId, channelId, userId, requestText, name);
+  }
+
+  
+  private static net.dv8tion.jda.api.entities.channel.concrete.TextChannel codingHost(
+      final net.dv8tion.jda.api.entities.channel.concrete.TextChannel origin) {
+    try {
+      return origin.getGuild().getTextChannelsByName("cmd", true).stream()
+          .filter(c -> c.canTalk() && c.getGuild().getSelfMember()
+              .hasPermission(c, net.dv8tion.jda.api.Permission.CREATE_PUBLIC_THREADS))
+          .findFirst()
+          .orElse(origin);
+    } catch (final RuntimeException e) {
+      return origin;
+    }
+  }
+
+  private static void startInOrigin(final JDA jda,
+      final net.dv8tion.jda.api.entities.channel.concrete.TextChannel channel,
+      final String triggerMessageId, final String channelId, final String userId,
+      final String requestText, final String name) {
     if (triggerMessageId != null) {
       channel.retrieveMessageById(triggerMessageId).queue(
           msg -> msg.createThreadChannel(name)
@@ -86,50 +124,146 @@ public final class CodingFlow {
         () -> runTurn(thread, session, answerForModel, session.requesterId, jda));
   }
 
+  
   private static void runTurn(final MessageChannel thread, final CodingSession session,
       final String message, final String userId, final JDA jda) {
     String input = message;
     while (true) {
       session.status = CodingSession.Status.ACTIVE;
-      thread.sendTyping().queue();
-      final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
-      Thread.startVirtualThread(() -> {
-        while (!typingStop.get()) {
-          thread.sendTyping().queue();
-          try { Thread.sleep(8000); } catch (InterruptedException e) { break; }
-        }
-      });
+      final String model = ClaudeCliRunner.codingModel();
+      final CodingLiveView view = new CodingLiveView(thread, model);
+      final java.util.concurrent.CountDownLatch turnDone =
+          new java.util.concurrent.CountDownLatch(1);
+      final java.util.concurrent.atomic.AtomicReference<String> endSubtype =
+          new java.util.concurrent.atomic.AtomicReference<>("");
+
+      final ClaudeStreamSession stream = ClaudeStreamSession.forThread(
+          session.threadId, model, ClaudeCliRunner.codingSystemPrompt(),
+          ClaudeCliRunner.codingTools(),
+          new ClaudeStreamSession.Listener() {
+            @Override public void onSessionId(final String id) {
+              session.sessionId = id;
+              view.onSessionId(id);
+            }
+
+            @Override public void onThinking(final int t) {
+              view.onThinking(t);
+            }
+
+            @Override public void onToolUse(final String n, final com.google.gson.JsonObject i) {
+              view.onToolUse(n, i);
+            }
+
+            @Override public void onToolResult(final String t, final boolean err) {
+              view.onToolResult(t, err);
+            }
+
+            @Override public void onText(final String t) {
+              view.onText(t);
+            }
+
+            @Override public void onResultEnvelope(final com.google.gson.JsonObject r) {
+              ClaudeCliRunner.recordCodingUsage(r, userId);
+            }
+
+            @Override public void onTurnEnd(final String sub, final boolean err,
+                final Double cost) {
+              endSubtype.set(sub == null ? "" : sub);
+              view.onTurnEnd(sub, err, cost);
+              turnDone.countDown();
+            }
+
+            @Override public void onProcessExit(final int code) {
+              view.onProcessExit(code);
+              turnDone.countDown();
+            }
+          });
+
+      if (stream == null) {
+        thread.sendMessage("⚠️ Couldn't start the coding engine. Reply here to retry.").queue();
+        session.status = CodingSession.Status.AWAITING_ANSWER;
+        return;
+      }
+      session.stream = stream;
+      view.start();
+      com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
+          "coding-session", session.threadId, userId);
+
+      if (!stream.sendTurn(input)) {
+        view.stop();
+        thread.sendMessage("⚠️ The coding engine wouldn't accept that turn. Reply to retry.")
+            .queue();
+        session.status = CodingSession.Status.AWAITING_ANSWER;
+        return;
+      }
+
       try {
-        com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
-            "coding-session", session.threadId, userId);
-        final ClaudeCliRunner.CodingTurn turn =
-            ClaudeCliRunner.runCodingTurn(input, session.sessionId, userId);
-        if (turn == null) {
-          thread.sendMessage("⚠️ The coding engine was busy or errored. Reply here to retry.")
-              .queue();
+        if (!turnDone.await(ClaudeStreamSession.TURN_TIMEOUT_MS,
+            java.util.concurrent.TimeUnit.MILLISECONDS)) {
+          logger.warn("[CODING] turn timed out for thread {}", session.threadId);
+          stream.interrupt();
+          view.stop();
+          thread.sendMessage("⚠️ That turn ran past the time limit and was stopped. "
+              + "Reply here to continue.").queue();
           session.status = CodingSession.Status.AWAITING_ANSWER;
           return;
         }
-        session.sessionId = turn.sessionId();
-        final CodingTurnResult r = CodingTurnResult.parse(turn.resultText());
-        render(thread, session, r);
-      } finally {
-        typingStop.set(true);
+      } catch (final InterruptedException e) {
+        Thread.currentThread().interrupt();
+        view.stop();
+        return;
       }
-      if (session.status != CodingSession.Status.DONE && session.hasPendingMessages()) {
+      view.stop();
+
+      final boolean interrupted = "error_during_execution".equals(endSubtype.get());
+      if (!interrupted) {
+        final CodingTurnResult r = CodingTurnResult.parse(view.prose());
+        render(thread, session, r);
+      }
+
+      if (session.hasPendingMessages()) {
         final String queued = session.drainMessages();
-        logger.info("[CODING] draining {} queued steering message(s) for thread {}",
+        logger.info("[CODING] applying {} steering message(s) for thread {}",
             queued.split("\n").length, session.threadId);
-        input = "The user sent additional instructions while you were working:\n" + queued
-            + "\nPlease incorporate these and continue.";
+        if (session.status == CodingSession.Status.DONE) {
+          session.status = CodingSession.Status.ACTIVE;
+          CodingSessionManager.put(session);
+        }
+        input = interrupted
+            ? "You were interrupted. New instruction from the user:\n" + queued
+            : "The user sent additional instructions:\n" + queued
+              + "\nPlease incorporate these and continue.";
+      } else if (interrupted) {
+        thread.sendMessage("⏹️ Stopped. Tell me what to do instead.").queue();
+        session.status = CodingSession.Status.AWAITING_ANSWER;
+        return;
       } else {
         break;
       }
     }
   }
 
+  
+  public static void interruptWith(final CodingSession session, final String text,
+      final JDA jda) {
+    final ClaudeStreamSession stream = session.stream;
+    session.queueMessage(text);
+    if (stream == null || !stream.isTurnRunning()) {
+      return;
+    }
+    final String was = stream.currentActivity();
+    if (stream.interrupt()) {
+      final ThreadChannel thread = jda.getThreadChannelById(session.threadId);
+      if (thread != null) {
+        thread.sendMessage("⏹️ Stopped mid-`" + was + "` — applying that now.").queue();
+      }
+      logger.info("[CODING] interrupted thread {} during {}", session.threadId, was);
+    }
+  }
+
   private static void render(final MessageChannel thread, final CodingSession session,
       final CodingTurnResult r) {
+    postNarration(thread, r.prose);
     switch (r.status) {
       case "need_info" -> renderQuestion(thread, session, r);
       case "done" -> renderDone(thread, session, r);
@@ -141,11 +275,58 @@ public final class CodingFlow {
             err -> logger.warn("[CODING] usage-limit message failed: {}", err.getMessage()));
         session.status = CodingSession.Status.AWAITING_ANSWER;
       }
-      default -> {
-        final String body = (r.prose == null || r.prose.isBlank()) ? "(no output)" : r.prose;
-        thread.sendMessage(truncate(body, 1900)).queue();
-        session.status = CodingSession.Status.AWAITING_ANSWER;      }
+      default -> session.status = CodingSession.Status.AWAITING_ANSWER;
     }
+  }
+
+  
+  private static final int DISCORD_LIMIT = 1900;
+
+  
+  private static void postNarration(final MessageChannel thread, final String prose) {
+    splitNarration(prose, chunk -> thread.sendMessage(chunk).queue(null,
+        err -> logger.warn("[CODING] narration post failed: {}", err.getMessage())));
+  }
+
+  
+  static void splitNarration(final String prose, final java.util.function.Consumer<String> out) {
+    if (prose == null || prose.isBlank()) {
+      return;
+    }
+    final String clean = prose.replaceAll("%%CODE\\{.*?\\}%%", "").strip();
+    if (clean.isEmpty()) {
+      return;
+    }
+    final StringBuilder chunk = new StringBuilder();
+    for (final String para : clean.split("\n\n")) {
+      if (para.length() > DISCORD_LIMIT) {
+        if (!chunk.isEmpty()) {
+          out.accept(chunk.toString());
+          chunk.setLength(0);
+        }
+        for (int i = 0; i < para.length(); i += DISCORD_LIMIT) {
+          out.accept(para.substring(i, Math.min(para.length(), i + DISCORD_LIMIT)));
+        }
+        continue;
+      }
+      if (chunk.length() + para.length() + 2 > DISCORD_LIMIT && !chunk.isEmpty()) {
+        out.accept(chunk.toString());
+        chunk.setLength(0);
+      }
+      if (!chunk.isEmpty()) {
+        chunk.append("\n\n");
+      }
+      chunk.append(para);
+    }
+    if (!chunk.isEmpty()) {
+      out.accept(chunk.toString());
+    }
+  }
+
+  
+  static void splitNarrationForTest(final String prose,
+      final java.util.function.Consumer<String> out) {
+    splitNarration(prose, out);
   }
 
   private static void renderQuestion(final MessageChannel thread, final CodingSession session,
@@ -172,16 +353,18 @@ public final class CodingFlow {
         err -> logger.warn("[CODING] failed to post question: {}", err.getMessage()));
   }
 
+  
   private static void renderDone(final MessageChannel thread, final CodingSession session,
       final CodingTurnResult r) {
-    session.status = CodingSession.Status.DONE;
-    CodingSessionManager.remove(session.threadId);
+    session.status = CodingSession.Status.AWAITING_ANSWER;
+
+    final String summary = r.summary != null ? r.summary
+        : (r.prose != null && !r.prose.isBlank() ? r.prose : "Done.");
+    session.pendingRebuildSummary = summary;
 
     final EmbedBuilder eb = new EmbedBuilder();
     eb.setColor(new Color(0x2ECC71));
-    eb.setTitle("✅ Coding task complete — rebuilding");
-    final String summary = r.summary != null ? r.summary
-        : (r.prose != null && !r.prose.isBlank() ? r.prose : "Done.");
+    eb.setTitle("✅ Coding task complete");
     eb.setDescription(truncate(summary, 4000));
     if (r.files != null && !r.files.isEmpty()) {
       eb.addField("Files changed", truncate(String.join("\n", r.files), 1000), false);
@@ -189,15 +372,42 @@ public final class CodingFlow {
     if (r.plan != null && !r.plan.isBlank()) {
       eb.addField("Plan followed", truncate(r.plan, 1000), false);
     }
+    eb.setFooter("Nothing is committed or restarted until you pick.");
 
-    final String requester = session.requesterId;
-    final String reportSummary = r.summary != null ? r.summary : "code change";
-    thread.sendMessageEmbeds(eb.build()).queue(
-        msg -> requestRebuild(requester, reportSummary),
-        err -> {
-          logger.warn("[CODING] completion post failed, rebuilding anyway: {}", err.getMessage());
-          requestRebuild(requester, reportSummary);
-        });
+    thread.sendMessageEmbeds(eb.build())
+        .setActionRow(
+            Button.success("code:" + session.threadId + ":rebuild", "🚀 Rebuild now"),
+            Button.secondary("code:" + session.threadId + ":keepgoing", "⏭️ Keep working"))
+        .queue(null,
+            err -> logger.warn("[CODING] completion post failed: {}", err.getMessage()));
+  }
+
+  
+  public static void confirmRebuild(final CodingSession session, final JDA jda) {
+    final String summary = session.pendingRebuildSummary != null
+        ? session.pendingRebuildSummary : "code change";
+    session.status = CodingSession.Status.DONE;
+    ClaudeStreamSession.closeThread(session.threadId);
+    CodingSessionManager.remove(session.threadId);
+    final ThreadChannel thread = jda.getThreadChannelById(session.threadId);
+    if (thread != null) {
+      thread.sendMessage("🚀 Rebuilding…").queue(
+          m -> requestRebuild(session.requesterId, summary),
+          err -> requestRebuild(session.requesterId, summary));
+    } else {
+      requestRebuild(session.requesterId, summary);
+    }
+  }
+
+  
+  public static void keepWorking(final CodingSession session, final JDA jda) {
+    session.pendingRebuildSummary = null;
+    session.status = CodingSession.Status.AWAITING_ANSWER;
+    final ThreadChannel thread = jda.getThreadChannelById(session.threadId);
+    if (thread != null) {
+      thread.sendMessage("⏭️ Staying open — tell me what's next. "
+          + "The rebuild button comes back when I finish again.").queue();
+    }
   }
 
   private static void requestRebuild(final String requester, final String summary) {

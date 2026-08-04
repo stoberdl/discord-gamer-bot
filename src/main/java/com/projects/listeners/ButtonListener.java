@@ -326,6 +326,17 @@ public final class ButtonListener extends ListenerAdapter {
       return;
     }
 
+    if ("rebuild".equals(key)) {
+      event.deferEdit().setComponents().queue();
+      CodingFlow.confirmRebuild(session, event.getJDA());
+      return;
+    }
+    if ("keepgoing".equals(key)) {
+      event.deferEdit().setComponents().queue();
+      CodingFlow.keepWorking(session, event.getJDA());
+      return;
+    }
+
     if ("custom".equals(key)) {
       final TextInput input = TextInput.create("answer", "Your answer", TextInputStyle.PARAGRAPH)
           .setRequired(true)

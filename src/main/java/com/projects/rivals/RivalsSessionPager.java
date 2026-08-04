@@ -97,8 +97,17 @@ public final class RivalsSessionPager {
   private static int windowStart;
   /** Ordered oldest-first: the match_uids in this session. */
   private static final List<String> matchUids = new ArrayList<>();
-  
-  private static final Map<String, JsonObject> summaries = new LinkedHashMap<>();
+  /**
+   * match_uid -&gt; one summary row per TRACKED player in that match, so we never
+   * re-scrape it.
+   *
+   * <p>A list, not a single row, because the crew queue together: when two
+   * tracked players share a game both cycles find it, and both belong on the
+   * same line. This used to be one row per match and {@link #addMatch} dropped
+   * every later arrival, so a duo game rendered as whichever player's cycle
+   * happened to run first - the list looked like a random mix of solo games.
+   */
+  private static final Map<String, List<JsonObject>> summaries = new LinkedHashMap<>();
 
   public static synchronized boolean isOpen() {
     return open;
@@ -149,14 +158,33 @@ public final class RivalsSessionPager {
    * Appends a match. {@code summary} is the tracker's match row (used for the
    * live embed) and {@code board} the full scoreboard payload, which is cached
    * to disk. Auto-jumps to the new match - this is a live view.
+   *
+   * <p>Calling this again with the same {@code match_uid} and a different
+   * {@code _player} MERGES that player into the existing match rather than
+   * being ignored: that is the crew sharing a game, and both players belong on
+   * one line. A repeat from the same player is still a no-op, and a merge does
+   * not re-jump the pager - no new match landed.
    */
   public static synchronized void addMatch(final JsonObject summary, final JsonObject board) {
     final String uid = str(summary, "match_uid");
-    if (uid.isEmpty() || matchUids.contains(uid)) {
+    if (uid.isEmpty()) {
+      return;
+    }
+    final List<JsonObject> crew = summaries.get(uid);
+    if (crew != null) {
+      final String who = str(summary, "_player");
+      final boolean known = crew.stream().anyMatch(r -> str(r, "_player").equals(who));
+      if (!known) {
+        crew.add(summary);
+        if (board != null) {
+          cacheBoard(uid, board);        }
+        lastMatchMs = System.currentTimeMillis();
+        save();
+      }
       return;
     }
     matchUids.add(uid);
-    summaries.put(uid, summary);
+    summaries.put(uid, new ArrayList<>(List.of(summary)));
     if (board != null) {
       cacheBoard(uid, board);
     }
@@ -198,11 +226,13 @@ public final class RivalsSessionPager {
 
   /** The whole message: live embed + current scoreboard + pager buttons. */
   public static synchronized MessageEditData render(final Set<String> trackedUids) {
+    // Flattened, but still grouped: every crew member's row for a match sits
+    // together, so buildGroupedList renders one line per match with all of them.
     final List<JsonObject> rows = new ArrayList<>();
     for (final String uid : matchUids) {
-      final JsonObject s = summaries.get(uid);
-      if (s != null) {
-        rows.add(s);
+      final List<JsonObject> crew = summaries.get(uid);
+      if (crew != null) {
+        rows.addAll(crew);
       }
     }
 
@@ -252,7 +282,10 @@ public final class RivalsSessionPager {
             net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("📋"))
         .withDisabled(page == 0));
     for (int i = start; i < end; i++) {
-      final JsonObject s = summaries.get(matchUids.get(i));
+      // Any crew row carries the result; they agree unless the crew were on
+      // opposite sides, in which case the first one to arrive names the button.
+      final List<JsonObject> crew = summaries.get(matchUids.get(i));
+      final JsonObject s = crew == null || crew.isEmpty() ? null : crew.get(0);
       final boolean win = s != null && "W".equals(str(s, "result"));
       // Literal W / L letter tiles (regional indicators), not colour boxes.
       // Button labels do NOT render markdown, so the current match cannot be
@@ -370,13 +403,19 @@ public final class RivalsSessionPager {
       matchUids.clear();
       summaries.clear();
       if (o.has("matches")) {
+        // Regroup the flat array; sessions saved before crew-grouping simply
+        // come back as one row per match, which is still correct.
         for (final var el : o.getAsJsonArray("matches")) {
           final JsonObject m = el.getAsJsonObject();
           final String uid = str(m, "match_uid");
-          if (!uid.isEmpty()) {
-            matchUids.add(uid);
-            summaries.put(uid, m);
+          if (uid.isEmpty()) {
+            continue;
           }
+          if (!summaries.containsKey(uid)) {
+            matchUids.add(uid);
+            summaries.put(uid, new ArrayList<>());
+          }
+          summaries.get(uid).add(m);
         }
       }
       logger.info("Rivals pager: loaded session {} ({} match(es), open={})",
@@ -403,11 +442,12 @@ public final class RivalsSessionPager {
       o.addProperty("page", page);
       o.addProperty("windowStart", windowStart);
       o.addProperty("lastMatchMs", lastMatchMs);
+      // Flat array of rows; each carries its own match_uid, so load() regroups.
       final JsonArray arr = new JsonArray();
       for (final String uid : matchUids) {
-        final JsonObject s = summaries.get(uid);
-        if (s != null) {
-          arr.add(s);
+        final List<JsonObject> crew = summaries.get(uid);
+        if (crew != null) {
+          crew.forEach(arr::add);
         }
       }
       o.add("matches", arr);
@@ -439,6 +479,23 @@ public final class RivalsSessionPager {
     summaries.clear();
   }
 
+  /** Test hook: every crew row, flattened in render order. */
+  static synchronized List<JsonObject> rowsForTest() {
+    final List<JsonObject> out = new ArrayList<>();
+    for (final String uid : matchUids) {
+      final List<JsonObject> crew = summaries.get(uid);
+      if (crew != null) {
+        out.addAll(crew);
+      }
+    }
+    return out;
+  }
+
+  /** Test hook: the page the live view is currently parked on. */
+  static synchronized int currentPageForTest() {
+    return page;
+  }
+
   /** Test hook: build a session without touching disk. */
   static synchronized void seedForTest(final String id, final List<JsonObject> rows,
       final int current) {
@@ -448,8 +505,11 @@ public final class RivalsSessionPager {
     open = true;
     for (final JsonObject r : rows) {
       final String uid = str(r, "match_uid");
-      matchUids.add(uid);
-      summaries.put(uid, r);
+      if (!summaries.containsKey(uid)) {
+        matchUids.add(uid);
+        summaries.put(uid, new ArrayList<>());
+      }
+      summaries.get(uid).add(r);
     }
     page = current;
   }

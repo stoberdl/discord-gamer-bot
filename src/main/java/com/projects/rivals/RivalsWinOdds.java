@@ -82,7 +82,26 @@ public final class RivalsWinOdds {
   
   private static final double MAX_PERSONAL_MATCHUP = 0.30;
   /** RS difference equal to one logit. Uncalibrated; deliberately conservative. */
-  private static final double RS_SCALE = 400;
+  /**
+   * Rank-score points per logit.
+   *
+   * <p>Was 400, which made a 47 RS gap worth ~2.9pp. One ranked game swings
+   * 20-40 RS, so that is barely more than a single game's noise on a six-player
+   * mean - and it was visibly moving scoreboard numbers on lobbies that were,
+   * in practice, evenly matched.
+   *
+   * <p>Calibrated against the intent "a team averaging ~200 more RS - two
+   * divisions - should matter, but only slightly, and it almost never happens":
+   *
+   * <pre>  47 RS (~1 game)      +1.0pp   noise, correctly ignored
+   * 100 RS (one division)  +2.1pp
+   * 200 RS (two divisions) +4.2pp   matters, still minor
+   * 400 RS (a full tier)   +8.3pp</pre>
+   *
+   * <p>Nobody has measured whether mean-RS-gap actually predicts match outcome.
+   * Until someone does, this stays deliberately weak.
+   */
+  private static final double RS_SCALE = 1200;
   /** Set false to drop the rank-gap term. */
   private static final boolean USE_RANK_GAP = true;
   /** Nothing is claimed outside this band - the inputs cannot support it. */
@@ -115,7 +134,8 @@ public final class RivalsWinOdds {
       final double pct = percent();
       int whole = (int) Math.floor(pct);
       int tenth = (int) Math.round((pct - whole) * 10);
-      if (tenth >= 10) {        whole++;
+      if (tenth >= 10) { // guard the 41.999 -> 41 + ".10" edge
+        whole++;
         tenth = 0;
       }
       whole = Math.max(0, Math.min(100, whole));
@@ -244,16 +264,30 @@ public final class RivalsWinOdds {
     return null;
   }
 
-  
-  public static Odds teamEstimate(final double meanBaseline, final List<Integer> ourHeroIds,
+  /**
+   * The whole team's expected win probability: the draft, plus a weak rank-gap
+   * term. Nothing else.
+   *
+   *
+   * <p>So the team estimate is now built from the same hero data the rows are
+   * built from, and the only difference is summed-across-six versus averaged.
+   * A team above 50% now means the draft is ahead, which is what the rows say
+   * too. Personal ranked record is still gathered and cached; it simply no
+   * longer inflates this.
+   *
+   * <p>Still deliberately NOT the mean of the individual estimates: those each
+   * average the draft gap over six opponents, so averaging them back up would
+   * understate a lineup whose edge is spread across every slot. Summing is the
+   * whole point - see {@link RivalsGlobalStats#draftDelta}.
+   */
+  public static Odds teamEstimate(final List<Integer> ourHeroIds,
       final List<Integer> enemyHeroIds, final double teamRs, final double enemyRs) {
-    final double baseLogit = logit(meanBaseline <= 0 ? 0.5 : meanBaseline);
     final double draftDelta =
         DRAFT_SCALE * RivalsGlobalStats.draftDelta(ourHeroIds, enemyHeroIds);
     final double rankDelta = USE_RANK_GAP && teamRs > 0 && enemyRs > 0
         ? (teamRs - enemyRs) / RS_SCALE : 0;
-    final double p = clamp(sigmoid(baseLogit + draftDelta + rankDelta));
-    return new Odds(p, meanBaseline, draftDelta, 0, 0, 0, rankDelta, 0);
+    final double p = clamp(sigmoid(draftDelta + rankDelta));
+    return new Odds(p, 0.5, draftDelta, 0, 0, 0, rankDelta, 0);
   }
 
   /** {@code {wins, matches}} on a map, or null when never played. */
