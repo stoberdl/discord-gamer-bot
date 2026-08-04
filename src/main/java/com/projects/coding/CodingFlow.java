@@ -130,16 +130,22 @@ public final class CodingFlow {
     String input = message;
     while (true) {
       session.status = CodingSession.Status.ACTIVE;
-      final String model = ClaudeCliRunner.codingModel();
-      final CodingLiveView view = new CodingLiveView(thread, model);
       final java.util.concurrent.CountDownLatch turnDone =
           new java.util.concurrent.CountDownLatch(1);
       final java.util.concurrent.atomic.AtomicReference<String> endSubtype =
           new java.util.concurrent.atomic.AtomicReference<>("");
 
       final ClaudeStreamSession stream = ClaudeStreamSession.forThread(
-          session.threadId, model, ClaudeCliRunner.codingSystemPrompt(),
-          ClaudeCliRunner.codingTools(),
+          session.threadId, ClaudeCliRunner.codingModel(),
+          ClaudeCliRunner.codingSystemPrompt(), ClaudeCliRunner.codingTools());
+      if (stream == null) {
+        thread.sendMessage("⚠️ Couldn't start the coding engine. Reply here to retry.").queue();
+        session.status = CodingSession.Status.AWAITING_ANSWER;
+        return;
+      }
+      final CodingLiveView view = new CodingLiveView(thread, stream.model());
+
+      final ClaudeStreamSession.Listener turnListener =
           new ClaudeStreamSession.Listener() {
             @Override public void onSessionId(final String id) {
               session.sessionId = id;
@@ -177,19 +183,14 @@ public final class CodingFlow {
               view.onProcessExit(code);
               turnDone.countDown();
             }
-          });
+          };
 
-      if (stream == null) {
-        thread.sendMessage("⚠️ Couldn't start the coding engine. Reply here to retry.").queue();
-        session.status = CodingSession.Status.AWAITING_ANSWER;
-        return;
-      }
       session.stream = stream;
       view.start();
       com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
           "coding-session", session.threadId, userId);
 
-      if (!stream.sendTurn(input)) {
+      if (!stream.sendTurn(turnListener, input)) {
         view.stop();
         thread.sendMessage("⚠️ The coding engine wouldn't accept that turn. Reply to retry.")
             .queue();

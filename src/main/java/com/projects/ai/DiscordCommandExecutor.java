@@ -1555,9 +1555,6 @@ public final class DiscordCommandExecutor {
 
   // ========== READY CHECKS ==========
 
-  
-  private static final String READY_CHECK_ROLE_ID = "1494849945600000073";
-
   private static String executeSetReadyCheck(final JDA jda, final String channelId,
       final JsonObject cmd, final Member requester) {
     if (requester == null) {
@@ -1570,32 +1567,75 @@ public final class DiscordCommandExecutor {
       return "[set_ready_check: channel not found]";
     }
     final Guild guild = channel.getGuild();
-    final String roleId = cmd.has("role_id") ? cmd.get("role_id").getAsString() : READY_CHECK_ROLE_ID;
-    final Role role = guild.getRoleById(roleId);
+    final String guildId = guild.getId();
 
-    final List<Member> targets = new ArrayList<>();
-    if (role != null) {
-      for (final Member m : guild.getMembersWithRoles(role)) {
-        if (!m.getUser().isBot()) {
-          targets.add(m);
+    // If a check is already running in this channel, join it instead of posting a
+    // duplicate - mirrors what typing 'r' does.
+    final String existing =
+        com.projects.ReadyCheckManager.findActiveReadyCheckInChannel(guildId, targetChannelId);
+    if (existing != null) {
+      com.projects.ReadyCheckManager.ensureUserInReadyCheck(existing, requester.getId());
+      com.projects.ReadyCheckManager.markUserReady(existing, requester.getId());
+      com.projects.ReadyCheckManager.updateReadyCheckEmbed(existing, jda);
+      if (com.projects.ReadyCheckManager.checkIfAllReady(existing)) {
+        com.projects.ReadyCheckManager.notifyAllReady(existing, jda);
+      }
+      return null;
+    }
+
+    // Resolve who to ping. An explicit role_id wins; otherwise use the guild's saved
+    // ready-check config - the same source the 'r' command reads - so we spawn the
+    // normal default server ready check rather than a bespoke one.
+    final List<Member> targets;
+    String roleId = null;
+    if (cmd.has("role_id") && !cmd.get("role_id").getAsString().isBlank()) {
+      roleId = cmd.get("role_id").getAsString();
+      final Role role = guild.getRoleById(roleId);
+      if (role == null) {
+        return "[set_ready_check: role " + roleId + " not found]";
+      }
+      targets = membersWithRole(guild, role, requester);
+    } else {
+      final List<com.projects.ReadyCheckManager.SavedReadyCheck> saved =
+          com.projects.ReadyCheckManager.getSavedReadyChecks(guildId);
+      if (saved.isEmpty()) {
+        return "[set_ready_check: no saved ready check configured - set one up with /ready first]";
+      }
+      final com.projects.ReadyCheckManager.SavedReadyCheck cfg = saved.get(saved.size() - 1);
+      if (cfg.isUserBased()) {
+        targets = membersFromIds(guild, cfg.getUserIds(), requester);
+      } else {
+        final Role role = guild.getRoleById(cfg.getRoleId());
+        if (role == null) {
+          return "[set_ready_check: saved ready check role not found]";
         }
+        roleId = cfg.getRoleId();
+        targets = membersWithRole(guild, role, requester);
       }
     }
 
-    final String description = cmd.has("message") && !cmd.get("message").getAsString().isBlank()
-        ? cmd.get("message").getAsString() : "**Ready Check**";
+    if (targets.isEmpty()) {
+      return "[set_ready_check: no members to ping]";
+    }
+
+    final String description = buildReadyCheckDescription(requester, targets, cmd);
 
     try {
-      final String rcId = com.projects.ReadyCheckManager.createReadyCheck(
-          guild.getId(), targetChannelId, requester.getId(), role != null ? roleId : null, targets);
+      final String rcId = roleId != null
+          ? com.projects.ReadyCheckManager.createReadyCheck(
+              guildId, targetChannelId, requester.getId(), roleId, targets)
+          : com.projects.ReadyCheckManager.createUserReadyCheck(
+              guildId, targetChannelId, requester.getId(), targets);
       com.projects.ReadyCheckManager.sendReadyCheck(rcId, channel, targets, requester, description);
-      logger.info("[text kept private]", rcId, channel.getName(), roleId);
+      logger.info("Created ready check {} in #{} pinging {}", rcId, channel.getName(),
+          roleId != null ? "role " + roleId : targets.size() + " users");
     } catch (final Exception e) {
       logger.error("Failed to create ready check", e);
       return "[set_ready_check failed: " + e.getMessage() + "]";
     }
 
-    if (cmd.has("time") && !cmd.get("time").getAsString().isBlank()) {
+    // Optional: fire a reminder that pings the role at the scheduled play time.
+    if (roleId != null && cmd.has("time") && !cmd.get("time").getAsString().isBlank()) {
       try {
         final OffsetDateTime trigger = resolveReadyCheckTime(cmd, requester.getId());
         final String label = cmd.has("message") ? " " + cmd.get("message").getAsString() : "";
@@ -1607,6 +1647,49 @@ public final class DiscordCommandExecutor {
       }
     }
     return null;
+  }
+
+  /** Non-bot holders of {@code role}, excluding the initiator (added back on creation). */
+  private static List<Member> membersWithRole(
+      final Guild guild, final Role role, final Member requester) {
+    final List<Member> out = new ArrayList<>();
+    for (final Member m : guild.getMembersWithRoles(role)) {
+      if (!m.getUser().isBot() && !m.getId().equals(requester.getId())) {
+        out.add(m);
+      }
+    }
+    return out;
+  }
+
+  /** Resolves saved user IDs to members, excluding the initiator and any bots. */
+  private static List<Member> membersFromIds(
+      final Guild guild, final List<String> userIds, final Member requester) {
+    final List<Member> out = new ArrayList<>();
+    if (userIds == null) {
+      return out;
+    }
+    for (final String uid : userIds) {
+      if (uid.equals(requester.getId())) {
+        continue;
+      }
+      final Member m = guild.getMemberById(uid);
+      if (m != null && !m.getUser().isBot()) {
+        out.add(m);
+      }
+    }
+    return out;
+  }
+
+  /** Standard "X started a ready check for N users" text, with an optional rally note. */
+  private static String buildReadyCheckDescription(
+      final Member initiator, final List<Member> targets, final JsonObject cmd) {
+    final int totalUsers = targets.size() + 1;
+    final String base = "**" + initiator.getEffectiveName()
+        + "** started a ready check for " + totalUsers + " users";
+    if (cmd.has("message") && !cmd.get("message").getAsString().isBlank()) {
+      return cmd.get("message").getAsString() + "\n\n" + base;
+    }
+    return base;
   }
 
   private static OffsetDateTime resolveReadyCheckTime(final JsonObject cmd, final String userId) {

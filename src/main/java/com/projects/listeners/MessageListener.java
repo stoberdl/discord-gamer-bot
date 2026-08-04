@@ -232,6 +232,12 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
+    final String jarvisText = jarvisTriggerText(messageContent);
+    if (jarvisText != null) {
+      handleBotMention(event, jarvisText);
+      return;
+    }
+
     if (messageContent.length() > 100) {
       return;
     }
@@ -252,6 +258,14 @@ public final class MessageListener extends ListenerAdapter {
       }
       handleRMessage(event, timeType, timeValue);
     }
+  }
+
+  
+  static String jarvisTriggerText(final String content) {
+    if (content == null || !content.regionMatches(true, 0, "peerbot ", 0, 7)) {
+      return null;
+    }
+    return content.substring(7).trim();
   }
 
   private void handleCluck(final MessageReceivedEvent event) {

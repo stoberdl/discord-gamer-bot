@@ -98,7 +98,18 @@ public final class ClaudeStreamSession implements AutoCloseable {
   private final String threadId;
   private final Process process;
   private final BufferedWriter stdin;
-  private final Listener listener;
+  private final String startedModel;
+  /**
+   * The listener belongs to the TURN, not the session - it is set by every
+   * {@link #sendTurn}.
+   *
+   * <p>It was a final constructor field once, which meant the second turn on a reused
+   * process still dispatched to the FIRST turn's listener: its live view was already
+   * stopped and its completion latch already counted down, so the new turn's latch never
+   * fired and the flow hung for the whole 20-minute turn timeout. Every turn after the
+   * first appeared frozen.
+   */
+  private volatile Listener listener;
   private final AtomicBoolean turnRunning = new AtomicBoolean(false);
   private final AtomicBoolean closed = new AtomicBoolean(false);
   private volatile String sessionId;
@@ -106,12 +117,21 @@ public final class ClaudeStreamSession implements AutoCloseable {
   private volatile String currentActivity = "starting";
 
   private ClaudeStreamSession(final String threadId, final Process process,
-      final Listener listener) {
+      final String startedModel) {
     this.threadId = threadId;
     this.process = process;
-    this.listener = listener;
+    this.startedModel = startedModel;
     this.stdin = new BufferedWriter(
         new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8));
+  }
+
+  /**
+   * The model this process was actually started with. A reused session keeps its original
+   * model, so callers must report THIS rather than re-resolving - otherwise a usage-based
+   * downgrade mid-session makes the UI claim a model the process is not running.
+   */
+  public String model() {
+    return startedModel;
   }
 
   // ── lifecycle ─────────────────────────────────────────────────────────────
@@ -121,7 +141,7 @@ public final class ClaudeStreamSession implements AutoCloseable {
    * could not be started.
    */
   public static ClaudeStreamSession forThread(final String threadId, final String model,
-      final String systemPrompt, final String allowedTools, final Listener listener) {
+      final String systemPrompt, final String allowedTools) {
     final ClaudeStreamSession existing = LIVE.get(threadId);
     if (existing != null && existing.isAlive()) {
       return existing;
@@ -158,7 +178,7 @@ public final class ClaudeStreamSession implements AutoCloseable {
       final ProcessBuilder pb = new ProcessBuilder(cmd);
       pb.directory(new File(AppPaths.PROJECT_DIR));
       final Process p = pb.start();
-      final ClaudeStreamSession s = new ClaudeStreamSession(threadId, p, listener);
+      final ClaudeStreamSession s = new ClaudeStreamSession(threadId, p, model);
       LIVE.put(threadId, s);
       Thread.startVirtualThread(s::readLoop);
       Thread.startVirtualThread(() -> s.drainStderr(p));
@@ -243,10 +263,12 @@ public final class ClaudeStreamSession implements AutoCloseable {
    * Sends a user message, starting a new turn. Returns false if the process is dead or a
    * turn is already running (callers must interrupt first).
    */
-  public synchronized boolean sendTurn(final String text) {
+  public synchronized boolean sendTurn(final Listener turnListener, final String text) {
     if (!isAlive() || turnRunning.get()) {
       return false;
     }
+    // Bind THIS turn's listener before anything can stream back to it.
+    this.listener = turnListener;
     final JsonObject content = new JsonObject();
     content.addProperty("type", "text");
     content.addProperty("text", text);
@@ -322,8 +344,11 @@ public final class ClaudeStreamSession implements AutoCloseable {
       turnRunning.set(false);
       final int code = process.isAlive() ? -1 : process.exitValue();
       LIVE.remove(threadId, this);
+      final Listener l = this.listener;
       try {
-        listener.onProcessExit(code);
+        if (l != null) {
+          l.onProcessExit(code);
+        }
       } catch (final RuntimeException ignored) {
         // nothing useful to do if the renderer fails on the way out
       }
@@ -331,14 +356,18 @@ public final class ClaudeStreamSession implements AutoCloseable {
   }
 
   private void dispatch(final JsonObject e) {
+    // Snapshot it: a turn can end (and the next begin) while events are in flight.
+    final Listener l = this.listener;
+    if (l == null) {
+      return;    }
     switch (str(e, "type")) {
       case "system" -> {
         final String sub = str(e, "subtype");
         if ("init".equals(sub)) {
           sessionId = str(e, "session_id");
-          listener.onSessionId(sessionId);
+          l.onSessionId(sessionId);
         } else if ("thinking_tokens".equals(sub)) {
-          listener.onThinking(e.has("estimated_tokens")
+          l.onThinking(e.has("estimated_tokens")
               ? e.get("estimated_tokens").getAsInt() : 0);
         }
       }
@@ -353,7 +382,7 @@ public final class ClaudeStreamSession implements AutoCloseable {
               final String t = str(c, "text");
               if (!t.isBlank()) {
                 currentActivity = "writing a reply";
-                listener.onText(t);
+                l.onText(t);
               }
             }
             case "tool_use" -> {
@@ -362,7 +391,7 @@ public final class ClaudeStreamSession implements AutoCloseable {
                   ? c.getAsJsonObject("input") : new JsonObject();
               currentActivity = name + (in.has("file_path")
                   ? " " + str(in, "file_path") : "");
-              listener.onToolUse(name, in);
+              l.onToolUse(name, in);
             }
             default -> {  }
           }
@@ -375,7 +404,7 @@ public final class ClaudeStreamSession implements AutoCloseable {
           }
           final JsonObject c = el.getAsJsonObject();
           if ("tool_result".equals(str(c, "type"))) {
-            listener.onToolResult(flatten(c.get("content")),
+            l.onToolResult(flatten(c.get("content")),
                 c.has("is_error") && c.get("is_error").getAsBoolean());
           }
         }
@@ -386,8 +415,8 @@ public final class ClaudeStreamSession implements AutoCloseable {
         if (sessionId == null) {
           sessionId = str(e, "session_id");
         }
-        listener.onResultEnvelope(e);
-        listener.onTurnEnd(str(e, "subtype"),
+        l.onResultEnvelope(e);
+        l.onTurnEnd(str(e, "subtype"),
             e.has("is_error") && e.get("is_error").getAsBoolean(),
             e.has("total_cost_usd") && !e.get("total_cost_usd").isJsonNull()
                 ? e.get("total_cost_usd").getAsDouble() : null);
