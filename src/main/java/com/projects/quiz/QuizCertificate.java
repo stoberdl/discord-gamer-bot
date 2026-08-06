@@ -3,7 +3,9 @@ package com.projects.quiz;
 import com.google.gson.JsonObject;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 
 
 public final class QuizCertificate {
@@ -30,10 +32,11 @@ public final class QuizCertificate {
   
   public static JsonObject payload(final String recipientName, final String avatarUrl,
       final QuizSession session) {
-    final String title = session.set().title();
+    final QuizSet set = session.set();
+    final String title = set.title();
     final JsonObject cmd = new JsonObject();
     cmd.addProperty("template", "certificate");
-    cmd.addProperty("heading", heading(title));
+    cmd.addProperty("heading", heading(set));
     cmd.addProperty("title", title);
     cmd.addProperty("recipient", recipientName);
     if (avatarUrl != null && !avatarUrl.isBlank()) {
@@ -48,9 +51,58 @@ public final class QuizCertificate {
   }
 
   
-  static String heading(final String title) {
+  private static final Map<String, String> TOPIC_NOUNS = new LinkedHashMap<>();
+
+  static {
+    TOPIC_NOUNS.put("[text kept private]", "[text kept private]");
+    TOPIC_NOUNS.put("[text kept private]", "[text kept private]");
+    TOPIC_NOUNS.put("league of legends", "Summoner");
+    TOPIC_NOUNS.put("league", "Summoner");
+    TOPIC_NOUNS.put("history", "Historian");
+    TOPIC_NOUNS.put("geography", "Geographer");
+    TOPIC_NOUNS.put("science", "Scientist");
+    TOPIC_NOUNS.put("math", "Mathematician");
+    TOPIC_NOUNS.put("music", "Musician");
+    TOPIC_NOUNS.put("film", "Cinephile");
+    TOPIC_NOUNS.put("movie", "Cinephile");
+    TOPIC_NOUNS.put("food", "Foodie");
+    TOPIC_NOUNS.put("cooking", "Foodie");
+    TOPIC_NOUNS.put("gaming", "Gamer");
+    TOPIC_NOUNS.put("game", "Gamer");
+  }
+
+  
+  private static final String FALLBACK_NOUN = "Expert";
+
+  
+  static String heading(final QuizSet set) {
+    return heading(set == null ? null : set.certNoun(), set == null ? null : set.title());
+  }
+
+  
+  static String heading(final String certNoun, final String title) {
+    return "Certified " + personNoun(certNoun, title);
+  }
+
+  private static String personNoun(final String certNoun, final String title) {
+    if (certNoun != null && !certNoun.isBlank()) {
+      return oneWord(certNoun);
+    }
     final String t = title == null ? "" : title.toLowerCase(Locale.ROOT);
-    return t.contains("[text kept private]") ? "[text kept private]"
-        : "Certificate of Completion";
+    for (final Map.Entry<String, String> e : TOPIC_NOUNS.entrySet()) {
+      if (t.contains(e.getKey())) {
+        return e.getValue();
+      }
+    }
+    return FALLBACK_NOUN;
+  }
+
+  
+  private static String oneWord(final String raw) {
+    final String first = raw.trim().split("\\s+")[0];
+    if (first.isEmpty()) {
+      return FALLBACK_NOUN;
+    }
+    return Character.toUpperCase(first.charAt(0)) + first.substring(1).toLowerCase(Locale.ROOT);
   }
 }

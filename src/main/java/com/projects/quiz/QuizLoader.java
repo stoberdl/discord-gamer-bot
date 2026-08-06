@@ -59,6 +59,7 @@ public final class QuizLoader {
   public static QuizSet parse(final JsonObject root) throws QuizFormatException {
     final String title = optString(root, "title", "Quiz");
     final String description = optString(root, "description", "");
+    final String certNoun = optString(root, "certNoun", "");
 
     if (!root.has("questions") || !root.get("questions").isJsonArray()) {
       throw new QuizFormatException("quiz needs a \"questions\" array");
@@ -78,7 +79,7 @@ public final class QuizLoader {
       }
       questions.add(parseQuestion(arr.get(i).getAsJsonObject(), i + 1));
     }
-    return new QuizSet(title, description, questions);
+    return new QuizSet(title, description, certNoun.isBlank() ? null : certNoun, questions);
   }
 
   private static QuizQuestion parseQuestion(final JsonObject q, final int number)

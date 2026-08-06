@@ -2,6 +2,7 @@ package com.projects.quiz;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,13 +18,23 @@ class QuizLoaderTest {
     final QuizSet set = QuizLoader.parse(json);
     assertEquals("T", set.title());
     assertEquals("D", set.description());
-    assertEquals(1, set.size());
+    assertNull(set.certNoun());    assertEquals(1, set.size());
     final QuizQuestion q = set.questions().get(0);
     assertEquals(1, q.correctIndex());
     assertEquals("b", q.correctOption());
     assertTrue(q.isCorrect(1));
     assertFalse(q.isCorrect(0));
     assertEquals("because", q.explanation());
+  }
+
+  @Test
+  void parsesInlineCertNoun() throws Exception {
+    final String json = """
+        {"title":"Norse Myth","certNoun":"Viking","questions":[
+          {"question":"Q?","options":["x","y"],"answer":0}]}""";
+    final QuizSet set = QuizLoader.parse(json);
+    assertEquals("Viking", set.certNoun());
+    assertEquals("Certified Viking", QuizCertificate.heading(set));
   }
 
   @Test
@@ -120,7 +131,8 @@ class QuizLoaderTest {
   @Test
   void x() throws Exception {
     final QuizSet set = QuizLoader.loadPreset("[text kept private]");
-    assertEquals("[text kept private]", QuizCertificate.heading(set.title()));
+    assertEquals("[text kept private]", set.certNoun());
+    assertEquals("[text kept private]", QuizCertificate.heading(set));
   }
 
   

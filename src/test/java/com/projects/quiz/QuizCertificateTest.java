@@ -64,13 +64,24 @@ class QuizCertificateTest {
     final QuizSession s = sessionScoring("Trivia", 10, 10);
     final JsonObject p = QuizCertificate.payload("Nobody", "", s);
     assertFalse(p.has("avatar_url"));
-    assertEquals("Certificate of Completion", p.get("heading").getAsString());
+    assertEquals("Certified Expert", p.get("heading").getAsString());
   }
 
   @Test
-  void headingIsGenericForNonLiteracyQuizzes() {
-    assertEquals("Certificate of Completion", QuizCertificate.heading("League Jungle Trivia"));
+  void headingDerivesPersonNounFromTitle() {
+    assertEquals("Certified Summoner", QuizCertificate.heading(null, "League Jungle Trivia"));
     assertEquals("[text kept private]",
-        QuizCertificate.heading("[text kept private]"));
+        QuizCertificate.heading(null, "[text kept private]"));
+    assertEquals("Certified Historian", QuizCertificate.heading(null, "World History 101"));
+    assertEquals("Certified Expert", QuizCertificate.heading(null, "Random Pub Trivia"));
+  }
+
+  @Test
+  void explicitCertNounWinsAndIsNormalizedToOneTitleCasedWord() {
+    assertEquals("Certified Chef",
+        QuizCertificate.heading("chef", "League of Legends Cooking Trivia"));
+    assertEquals("Certified Sommelier",
+        QuizCertificate.heading("  sommelier of wines ", "Wine Tasting"));
+    assertEquals("Certified Summoner", QuizCertificate.heading("  ", "League Trivia"));
   }
 }
