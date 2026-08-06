@@ -1044,11 +1044,10 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
-      + "     {\"title\":\"...\",\"description\":\"...\",\"certNoun\":\"...\",\"questions\":[{\"question\":\"...\","
+      + "     {\"title\":\"...\",\"description\":\"...\",\"questions\":[{\"question\":\"...\","
       + "\"options\":[\"a\",\"b\",\"c\",\"d\"],\"answer\":\"B\",\"explanation\":\"...\"}]}\n"
       + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
+      + "- do NOT add a certNoun field.\n"
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
@@ -1123,6 +1122,52 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]"
       + "nothing Member9 would care about.";
+
+  
+  private static final String HAIKU_NOUN_PROMPT =
+      "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "Mythology -> Viking.\n"
+      + "[text kept private]";
+
+  
+  public static String runHaikuNoun(final String phrase) {
+    if (phrase == null || phrase.isBlank()) {
+      return null;
+    }
+    boolean acquired = false;
+    try {
+      acquired = GLOBAL_CLI_LOCK.tryAcquire(15, TimeUnit.SECONDS);
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return null;
+    }
+    if (!acquired) {
+      logger.warn("[text kept private]");
+      return null;
+    }
+    try {
+      final List<String> cmd = new ArrayList<>();
+      cmd.add("claude");
+      cmd.add("--print");
+      cmd.add("--dangerously-skip-permissions");
+      cmd.add("--model");
+      cmd.add("haiku");
+      cmd.add("--system-prompt");
+      cmd.add(HAIKU_NOUN_PROMPT);
+      cmd.add(phrase);
+      ClaudeCallLog.emit("quiz-noun", "haiku", null);
+      logCommandSizes("[quiz-noun]", cmd);
+      final String raw = runProcessCapture(cmd, 30);
+      logger.info("[QUIZ] Haiku noun '{}' -> '{}'", phrase, raw);
+      return raw == null || raw.isBlank() ? null : raw;
+    } finally {
+      GLOBAL_CLI_LOCK.release();
+      ClaudeUsageMonitor.notifyClaudeUsed();
+    }
+  }
 
   
   private static final Semaphore LURKER_LOCK = new Semaphore(1);

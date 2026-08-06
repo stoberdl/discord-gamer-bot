@@ -237,7 +237,7 @@ public final class DiscordCommandExecutor {
             }
           }
 
-          case "start_quiz" -> resultText = executeStartQuiz(jda, channelId, cmd);
+          case "start_quiz" -> resultText = executeStartQuiz(jda, channelId, cmd, triggerMessageId);
 
           // === EMOJI & STICKER MANAGEMENT ===
           case "create_emoji" -> resultText = executeCreateEmoji(guild, cmd, requestingUser);
@@ -278,11 +278,11 @@ public final class DiscordCommandExecutor {
 
   
   private static String executeStartQuiz(final JDA jda, final String channelId,
-      final JsonObject cmd) {
+      final JsonObject cmd, final String triggerMessageId) {
     final TextChannel channel = jda.getTextChannelById(channelId);
     if (channel == null) return "[quiz: channel not found]";
     try {
-      final com.projects.quiz.QuizSet set;
+      com.projects.quiz.QuizSet set;
       if (cmd.has("preset")) {
         set = com.projects.quiz.QuizLoader.loadPreset(cmd.get("preset").getAsString());
       } else if (cmd.has("quiz") && cmd.get("quiz").isJsonObject()) {
@@ -290,6 +290,14 @@ public final class DiscordCommandExecutor {
       } else {
         return "[text kept private]";
       }
+      final String phrase = com.projects.quiz.QuizCertificate.certNounFromRequest(
+          fetchTriggerText(channel, triggerMessageId));
+      String certNoun = com.projects.quiz.QuizCertificate.sanitizeNoun(
+          ClaudeCliRunner.runHaikuNoun(phrase));
+      if (certNoun == null) {
+        certNoun = phrase;
+      }
+      set = set.withCertNoun(certNoun);
       final String quizId = com.projects.quiz.QuizManager.register(set);
       channel.sendMessageEmbeds(com.projects.quiz.QuizEmbedBuilder.cover(set))
           .setComponents(net.dv8tion.jda.api.interactions.components.ActionRow.of(
@@ -300,6 +308,18 @@ public final class DiscordCommandExecutor {
       return null;
     } catch (final com.projects.quiz.QuizFormatException e) {
       return "[quiz error: " + e.getMessage() + "]";
+    }
+  }
+
+  
+  private static String fetchTriggerText(final TextChannel channel, final String triggerMessageId) {
+    if (triggerMessageId == null || triggerMessageId.isBlank()) return null;
+    try {
+      return channel.retrieveMessageById(triggerMessageId).complete().getContentDisplay();
+    } catch (final Exception e) {
+      logger.warn("[text kept private]",
+          triggerMessageId, e.toString());
+      return null;
     }
   }
 

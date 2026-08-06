@@ -32,6 +32,9 @@ public final class QuizEmbedBuilder {
         .append(set.size() == 1 ? "" : "s")
         .append("[text kept private]"
             + "for everyone to see, so anyone can jump in.");
+    desc.append("\n\n🏆 Score **").append(QuizCertificate.PASS_PERCENT).append("%+** on **")
+        .append(QuizCertificate.MIN_QUESTIONS).append("+** questions to earn **")
+        .append(QuizCertificate.heading(set)).append("**.");
     eb.setDescription(desc.toString());
     return eb.build();
   }

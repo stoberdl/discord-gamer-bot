@@ -2,6 +2,7 @@ package com.projects.quiz;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
@@ -13,11 +14,17 @@ class QuizCertificateTest {
 
   
   private static QuizSession sessionScoring(final String title, final int total, final int correct) {
+    return sessionScoring(title, null, total, correct);
+  }
+
+  
+  private static QuizSession sessionScoring(final String title, final String certNoun,
+      final int total, final int correct) {
     final List<QuizQuestion> qs = new ArrayList<>();
     for (int i = 0; i < total; i++) {
       qs.add(new QuizQuestion("Q" + i, List.of("a", "b"), 0, ""));
     }
-    final QuizSession s = new QuizSession(new QuizSet(title, "D", qs));
+    final QuizSession s = new QuizSession(new QuizSet(title, "D", qs).withCertNoun(certNoun));
     for (int i = 0; i < total; i++) {
       s.submit(i < correct ? 0 : 1);      s.advance();
     }
@@ -48,7 +55,8 @@ class QuizCertificateTest {
 
   @Test
   void payloadHasCertificateFields() {
-    final QuizSession s = sessionScoring("[text kept private]", 24, 22);
+    final QuizSession s =
+        sessionScoring("[text kept private]", "[text kept private]", 24, 22);
     final JsonObject p = QuizCertificate.payload("Island2", "https://cdn/avatar.png", s);
     assertEquals("certificate", p.get("template").getAsString());
     assertEquals("Island2", p.get("recipient").getAsString());
@@ -64,24 +72,54 @@ class QuizCertificateTest {
     final QuizSession s = sessionScoring("Trivia", 10, 10);
     final JsonObject p = QuizCertificate.payload("Nobody", "", s);
     assertFalse(p.has("avatar_url"));
-    assertEquals("Certified Expert", p.get("heading").getAsString());
+    assertEquals("Certified Graduate", p.get("heading").getAsString());
   }
 
   @Test
-  void headingDerivesPersonNounFromTitle() {
-    assertEquals("Certified Summoner", QuizCertificate.heading(null, "League Jungle Trivia"));
-    assertEquals("[text kept private]",
-        QuizCertificate.heading(null, "[text kept private]"));
-    assertEquals("Certified Historian", QuizCertificate.heading(null, "World History 101"));
-    assertEquals("Certified Expert", QuizCertificate.heading(null, "Random Pub Trivia"));
+  void headingUsesTheComputedNoun() {
+    assertEquals("[text kept private]", QuizCertificate.heading("[text kept private]"));
+    assertEquals("Certified Summoner", QuizCertificate.heading("Summoner"));
   }
 
   @Test
-  void explicitCertNounWinsAndIsNormalizedToOneTitleCasedWord() {
-    assertEquals("Certified Chef",
-        QuizCertificate.heading("chef", "League of Legends Cooking Trivia"));
-    assertEquals("Certified Sommelier",
-        QuizCertificate.heading("  sommelier of wines ", "Wine Tasting"));
-    assertEquals("Certified Summoner", QuizCertificate.heading("  ", "League Trivia"));
+  void headingFallsBackWhenNoNoun() {
+    assertEquals("Certified Graduate", QuizCertificate.heading((String) null));
+    assertEquals("Certified Graduate", QuizCertificate.heading("   "));
+  }
+
+  @Test
+  void sanitizeNounReducesToSingleTitleCasedWord() {
+    assertEquals("[text kept private]", QuizCertificate.sanitizeNoun("[text kept private]"));
+    assertEquals("Summoner", QuizCertificate.sanitizeNoun("\"Summoner\""));
+    assertEquals("Historian", QuizCertificate.sanitizeNoun("Historian."));
+    assertEquals("Guardian", QuizCertificate.sanitizeNoun("the word is guardian"));
+  }
+
+  @Test
+  void sanitizeNounRejectsEmpty() {
+    assertNull(QuizCertificate.sanitizeNoun(null));
+    assertNull(QuizCertificate.sanitizeNoun("   "));
+    assertNull(QuizCertificate.sanitizeNoun("!!!"));
+  }
+
+  @Test
+  void certNounExtractedFromRequestPhrase() {
+    assertEquals("French Revolution",
+        QuizCertificate.certNounFromRequest("give me a quiz on the french revolution"));
+    assertEquals("Roman History",
+        QuizCertificate.certNounFromRequest("quiz me about roman history"));
+    assertEquals("League of Legends",
+        QuizCertificate.certNounFromRequest("league of legends quiz"));
+    assertEquals("Norse Mythology",
+        QuizCertificate.certNounFromRequest("start a quiz covering norse mythology"));
+    assertEquals("Wow Mythic Plus",
+        QuizCertificate.certNounFromRequest("can you make a wow mythic plus quiz"));
+  }
+
+  @Test
+  void certNounFromRequestFallsBackToNull() {
+    assertNull(QuizCertificate.certNounFromRequest(null));
+    assertNull(QuizCertificate.certNounFromRequest("give me a quiz"));
+    assertNull(QuizCertificate.certNounFromRequest("!!!"));
   }
 }

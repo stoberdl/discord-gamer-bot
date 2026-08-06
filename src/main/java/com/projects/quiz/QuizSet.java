@@ -12,6 +12,11 @@ public record QuizSet(String title, String description, String certNoun,
     this(title, description, null, questions);
   }
 
+  
+  public QuizSet withCertNoun(final String noun) {
+    return new QuizSet(title, description, noun, questions);
+  }
+
   public int size() {
     return questions.size();
   }

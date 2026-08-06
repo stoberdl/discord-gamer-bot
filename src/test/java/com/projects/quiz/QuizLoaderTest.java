@@ -27,14 +27,15 @@ class QuizLoaderTest {
     assertEquals("because", q.explanation());
   }
 
+  
   @Test
-  void parsesInlineCertNoun() throws Exception {
+  void inlineCertNounIsIgnored() throws Exception {
     final String json = """
         {"title":"Norse Myth","certNoun":"Viking","questions":[
           {"question":"Q?","options":["x","y"],"answer":0}]}""";
     final QuizSet set = QuizLoader.parse(json);
-    assertEquals("Viking", set.certNoun());
-    assertEquals("Certified Viking", QuizCertificate.heading(set));
+    assertNull(set.certNoun());
+    assertEquals("Certified Graduate", QuizCertificate.heading(set));
   }
 
   @Test
@@ -131,8 +132,8 @@ class QuizLoaderTest {
   @Test
   void x() throws Exception {
     final QuizSet set = QuizLoader.loadPreset("[text kept private]");
-    assertEquals("[text kept private]", set.certNoun());
-    assertEquals("[text kept private]", QuizCertificate.heading(set));
+    assertNull(set.certNoun());
+    assertEquals("Certified Graduate", QuizCertificate.heading(set));
   }
 
   

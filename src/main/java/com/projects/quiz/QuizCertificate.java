@@ -3,9 +3,11 @@ package com.projects.quiz;
 import com.google.gson.JsonObject;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
-import java.util.Map;
+import java.util.Set;
 
 
 public final class QuizCertificate {
@@ -51,58 +53,138 @@ public final class QuizCertificate {
   }
 
   
-  private static final Map<String, String> TOPIC_NOUNS = new LinkedHashMap<>();
-
-  static {
-    TOPIC_NOUNS.put("[text kept private]", "[text kept private]");
-    TOPIC_NOUNS.put("[text kept private]", "[text kept private]");
-    TOPIC_NOUNS.put("league of legends", "Summoner");
-    TOPIC_NOUNS.put("league", "Summoner");
-    TOPIC_NOUNS.put("history", "Historian");
-    TOPIC_NOUNS.put("geography", "Geographer");
-    TOPIC_NOUNS.put("science", "Scientist");
-    TOPIC_NOUNS.put("math", "Mathematician");
-    TOPIC_NOUNS.put("music", "Musician");
-    TOPIC_NOUNS.put("film", "Cinephile");
-    TOPIC_NOUNS.put("movie", "Cinephile");
-    TOPIC_NOUNS.put("food", "Foodie");
-    TOPIC_NOUNS.put("cooking", "Foodie");
-    TOPIC_NOUNS.put("gaming", "Gamer");
-    TOPIC_NOUNS.put("game", "Gamer");
-  }
+  private static final String FALLBACK_NOUN = "Graduate";
 
   
-  private static final String FALLBACK_NOUN = "Expert";
+  private static final Set<String> QUIZ_WORDS =
+      Set.of("quiz", "quizzes", "quizz", "trivia", "test", "tests", "exam");
+
+  
+  private static final Set<String> FILLERS = Set.of(
+      "give", "gimme", "me", "us", "a", "an", "the", "please", "pls", "plz", "can", "could",
+      "would", "will", "you", "make", "made", "making", "start", "started", "create", "creating",
+      "generate", "gen", "do", "run", "launch", "set", "up", "some", "another", "new", "one",
+      "hey", "yo", "member9", "bot", "i", "we", "want", "wanna", "need", "lets", "let", "get",
+      "got", "how", "today", "now");
+
+  
+  private static final Set<String> LEAD_PREPS = Set.of(
+      "about", "on", "regarding", "covering", "over", "concerning", "re", "with", "involving",
+      "around", "of", "for", "to", "in", "into");
+
+  
+  private static final Set<String> SMALL_WORDS =
+      Set.of("of", "and", "the", "a", "an", "in", "on", "to", "for", "with", "or");
 
   
   static String heading(final QuizSet set) {
-    return heading(set == null ? null : set.certNoun(), set == null ? null : set.title());
+    return heading(set == null ? null : set.certNoun());
   }
 
   
-  static String heading(final String certNoun, final String title) {
-    return "Certified " + personNoun(certNoun, title);
+  static String heading(final String certNoun) {
+    if (certNoun == null || certNoun.isBlank()) {
+      return "Certified " + FALLBACK_NOUN;
+    }
+    return "Certified " + certNoun.trim();
   }
 
-  private static String personNoun(final String certNoun, final String title) {
-    if (certNoun != null && !certNoun.isBlank()) {
-      return oneWord(certNoun);
+  
+  public static String sanitizeNoun(final String raw) {
+    if (raw == null) {
+      return null;
     }
-    final String t = title == null ? "" : title.toLowerCase(Locale.ROOT);
-    for (final Map.Entry<String, String> e : TOPIC_NOUNS.entrySet()) {
-      if (t.contains(e.getKey())) {
-        return e.getValue();
+    final String cleaned = raw.replaceAll("[^A-Za-z\\- ]", " ").trim();
+    if (cleaned.isEmpty()) {
+      return null;
+    }
+    final String[] tok = cleaned.split("\\s+");
+    final String word = tok[tok.length - 1];
+    if (word.isEmpty() || word.length() > 30) {
+      return null;
+    }
+    return Character.toUpperCase(word.charAt(0)) + word.substring(1).toLowerCase(Locale.ROOT);
+  }
+
+  
+  public static String certNounFromRequest(final String request) {
+    if (request == null) {
+      return null;
+    }
+    final String norm = request.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 ]", " ").trim();
+    if (norm.isEmpty()) {
+      return null;
+    }
+    final List<String> words = new ArrayList<>(Arrays.asList(norm.split("\\s+")));
+
+    int qi = -1;
+    for (int i = 0; i < words.size(); i++) {
+      if (QUIZ_WORDS.contains(words.get(i))) {
+        qi = i;
+        break;
       }
     }
-    return FALLBACK_NOUN;
+
+    List<String> span = words;
+    if (qi >= 0) {
+      final List<String> after = words.subList(qi + 1, words.size());
+      span = hasContent(after) ? after : words.subList(0, qi);
+    }
+
+    final List<String> topic = trimEdges(span);
+    if (topic.isEmpty()) {
+      return null;
+    }
+    final List<String> capped = topic.size() > 6 ? topic.subList(0, 6) : topic;
+    return titleCase(capped);
   }
 
   
-  private static String oneWord(final String raw) {
-    final String first = raw.trim().split("\\s+")[0];
-    if (first.isEmpty()) {
-      return FALLBACK_NOUN;
+  private static boolean hasContent(final List<String> words) {
+    for (final String w : words) {
+      if (isContent(w)) {
+        return true;
+      }
     }
-    return Character.toUpperCase(first.charAt(0)) + first.substring(1).toLowerCase(Locale.ROOT);
+    return false;
+  }
+
+  private static boolean isContent(final String w) {
+    return !w.isEmpty() && !FILLERS.contains(w) && !LEAD_PREPS.contains(w)
+        && !QUIZ_WORDS.contains(w) && !SMALL_WORDS.contains(w);
+  }
+
+  
+  private static List<String> trimEdges(final List<String> span) {
+    int start = 0;
+    int end = span.size();
+    while (start < end && !isContent(span.get(start))) {
+      start++;
+    }
+    while (end > start && isTailNoise(span.get(end - 1))) {
+      end--;
+    }
+    return new ArrayList<>(span.subList(start, end));
+  }
+
+  private static boolean isTailNoise(final String w) {
+    return FILLERS.contains(w) || LEAD_PREPS.contains(w)
+        || QUIZ_WORDS.contains(w) || SMALL_WORDS.contains(w);
+  }
+
+  private static String titleCase(final List<String> words) {
+    final StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < words.size(); i++) {
+      final String w = words.get(i);
+      if (sb.length() > 0) {
+        sb.append(' ');
+      }
+      if (i > 0 && SMALL_WORDS.contains(w)) {
+        sb.append(w);
+      } else {
+        sb.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+      }
+    }
+    return sb.toString();
   }
 }
