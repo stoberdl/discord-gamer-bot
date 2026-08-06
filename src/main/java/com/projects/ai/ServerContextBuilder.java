@@ -19,6 +19,10 @@ public final class ServerContextBuilder {
   private ServerContextBuilder() {}
 
   public static String build(final Guild guild, final Member requestingUser) {
+    if (guild.isDetached()) {
+      return buildDetached(guild, requestingUser);
+    }
+
     final StringBuilder sb = new StringBuilder();
     sb.append("## Server Context\n");
     sb.append("Server: ").append(guild.getName()).append(" (id: ").append(guild.getId()).append(")\n\n");
@@ -30,6 +34,24 @@ public final class ServerContextBuilder {
     appendMembers(sb, guild);
     appendRequestingUser(sb, requestingUser);
 
+    return sb.toString();
+  }
+
+  /**
+   * Minimal context for a detached guild (bot isn't a member). Only uses data carried on the
+   * interaction itself - the guild id and the requesting member's name/id - never the cache-backed
+   * getters that throw DetachedEntityException.
+   */
+  private static String buildDetached(final Guild guild, final Member requestingUser) {
+    final StringBuilder sb = new StringBuilder();
+    sb.append("## Server Context\n");
+    sb.append("Server: (external server, id: ").append(guild.getId()).append(")\n");
+    sb.append("Note: Member9 is not a member of this server, so its channels, roles, and members"
+        + " are unavailable. Server-management commands won't work here.\n");
+    if (requestingUser != null) {
+      sb.append("Requesting User: ").append(requestingUser.getEffectiveName())
+          .append(" (id: ").append(requestingUser.getId()).append(")\n");
+    }
     return sb.toString();
   }
 
