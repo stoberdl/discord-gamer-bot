@@ -39,6 +39,7 @@ public final class ButtonListener extends ListenerAdapter {
   private static final String RANDOM_GAME_PREFIX = "random_game_";
   private static final String CLUCK_PREFIX = "cluck_";
   private static final String CODING_PREFIX = "code:";
+  private static final String QUIZ_PREFIX = "quiz_";
 
   private static final String[] RANDOM_GAMES = {
     "🏆 Apex Legends",
@@ -94,7 +95,9 @@ public final class ButtonListener extends ListenerAdapter {
   public void onButtonInteraction(final ButtonInteractionEvent event) {
     final String buttonId = event.getComponentId();
     try {
-      if (buttonId.startsWith(CLUCK_PREFIX)) {
+      if (buttonId.startsWith(QUIZ_PREFIX)) {
+        handleQuizButton(event, buttonId);
+      } else if (buttonId.startsWith(CLUCK_PREFIX)) {
         handleCluckTile(event, buttonId);
       } else if (buttonId.startsWith(TOGGLE_READY_PREFIX)) {
         handleToggleReadyButton(event, extractReadyCheckId(buttonId, TOGGLE_READY_PREFIX));
@@ -154,6 +157,140 @@ public final class ButtonListener extends ListenerAdapter {
                   .queue();
             },
             err -> logger.error("[listemoji] failed to fetch application emojis for paging", err));
+  }
+
+  
+  private void handleQuizButton(final ButtonInteractionEvent event, final String buttonId) {
+    final String[] parts = buttonId.split("_");
+    if (parts.length < 3) {
+      event.deferEdit().queue();
+      return;
+    }
+    final String quizId = parts[1];
+
+    if (parts.length == 3) {
+      if ("s".equals(parts[2])) {
+        handleQuizStart(event, quizId);
+      } else {
+        event.deferEdit().queue();
+      }
+      return;
+    }
+
+    final String ownerId = parts[2];
+    final String token = parts[3];
+    if (!event.getUser().getId().equals(ownerId)) {
+      event.reply("[text kept private]")
+          .setEphemeral(true).queue();
+      return;
+    }
+
+    final com.projects.quiz.QuizSession session =
+        com.projects.quiz.QuizManager.session(quizId, ownerId);
+    if (session == null) {
+      event.reply("[text kept private]").setEphemeral(true).queue();
+      return;
+    }
+    final String name = playerName(event);
+
+    if ("n".equals(token)) {
+      session.advance();
+      if (session.isFinished()) {
+        finishQuiz(event, quizId, ownerId, session, name);
+      } else {
+        event.editMessageEmbeds(com.projects.quiz.QuizEmbedBuilder.question(session, name))
+            .setComponents(ActionRow.of(
+                com.projects.quiz.QuizEmbedBuilder.answerButtons(quizId, ownerId, session)))
+            .queue();
+      }
+      return;
+    }
+
+    if ("r".equals(token)) {
+      finishQuiz(event, quizId, ownerId, session, name);
+      return;
+    }
+
+    if (token.startsWith("a")) {
+      final int choice;
+      try {
+        choice = Integer.parseInt(token.substring(1));
+      } catch (final NumberFormatException e) {
+        event.deferEdit().queue();
+        return;
+      }
+      if (choice < 0 || choice >= session.current().options().size()) {
+        event.deferEdit().queue();
+        return;
+      }
+      final boolean correct = session.submit(choice);
+      event.editMessageEmbeds(com.projects.quiz.QuizEmbedBuilder.feedback(session, correct, name))
+          .setComponents(
+              ActionRow.of(com.projects.quiz.QuizEmbedBuilder.feedbackButtons(quizId, ownerId, session)),
+              ActionRow.of(com.projects.quiz.QuizEmbedBuilder.continueButton(quizId, ownerId, session)))
+          .queue();
+      return;
+    }
+
+    event.deferEdit().queue();
+  }
+
+  private void handleQuizStart(final ButtonInteractionEvent event, final String quizId) {
+    final String ownerId = event.getUser().getId();
+    final com.projects.quiz.QuizSession started =
+        com.projects.quiz.QuizManager.startSession(quizId, ownerId);
+    if (started == null) {
+      event.reply("[text kept private]").setEphemeral(true).queue();
+      return;
+    }
+    final String name = playerName(event);
+    event.replyEmbeds(com.projects.quiz.QuizEmbedBuilder.question(started, name))
+        .addComponents(ActionRow.of(
+            com.projects.quiz.QuizEmbedBuilder.answerButtons(quizId, ownerId, started)))
+        .queue();
+  }
+
+  private void finishQuiz(final ButtonInteractionEvent event, final String quizId,
+      final String ownerId, final com.projects.quiz.QuizSession session, final String name) {
+    event.editMessageEmbeds(com.projects.quiz.QuizEmbedBuilder.results(session, name))
+        .setComponents()
+        .queue();
+    com.projects.quiz.QuizManager.endSession(quizId, ownerId);
+
+    if (com.projects.quiz.QuizCertificate.isEligible(session)) {
+      mintCertificate(event, session, name);
+    }
+  }
+
+  
+  private void mintCertificate(final ButtonInteractionEvent event,
+      final com.projects.quiz.QuizSession session, final String name) {
+    final String avatarUrl = event.getUser().getEffectiveAvatarUrl() + "?size=256";
+    final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel =
+        event.getChannel();
+    Thread.startVirtualThread(() -> {
+      try {
+        final String path = com.projects.ai.DiscordCommandExecutor.renderCard(
+            com.projects.quiz.QuizCertificate.payload(name, avatarUrl, session));
+        if (path == null) {
+          return;
+        }
+        final java.io.File file = new java.io.File(path);
+        if (!file.exists()) {
+          return;
+        }
+        channel.sendMessage("🎓 **" + name + "** earned a certificate!")
+            .addFiles(net.dv8tion.jda.api.utils.FileUpload.fromData(file, "certificate.png"))
+            .queue(msg -> file.delete(), err -> file.delete());
+      } catch (final Exception e) {
+        logger.warn("quiz certificate render failed: {}", e.getMessage());
+      }
+    });
+  }
+
+  private static String playerName(final ButtonInteractionEvent event) {
+    return event.getMember() != null
+        ? event.getMember().getEffectiveName() : event.getUser().getName();
   }
 
   private void handleCluckTile(final ButtonInteractionEvent event, final String buttonId) {

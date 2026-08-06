@@ -1,0 +1,118 @@
+package com.projects.quiz;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+class QuizLoaderTest {
+
+  @Test
+  void parsesInlineQuizWithLetterAnswer() throws Exception {
+    final String json = """
+        {"title":"T","description":"D","questions":[
+          {"question":"Q1?","options":["a","b","c"],"answer":"B","explanation":"because"}]}""";
+    final QuizSet set = QuizLoader.parse(json);
+    assertEquals("T", set.title());
+    assertEquals("D", set.description());
+    assertEquals(1, set.size());
+    final QuizQuestion q = set.questions().get(0);
+    assertEquals(1, q.correctIndex());
+    assertEquals("b", q.correctOption());
+    assertTrue(q.isCorrect(1));
+    assertFalse(q.isCorrect(0));
+    assertEquals("because", q.explanation());
+  }
+
+  @Test
+  void parsesInlineQuizWithNumericIndexAnswer() throws Exception {
+    final String json = """
+        {"questions":[{"question":"Q?","options":["x","y"],"answer":0}]}""";
+    final QuizSet set = QuizLoader.parse(json);
+    assertEquals("Quiz", set.title());    assertEquals(0, set.questions().get(0).correctIndex());
+  }
+
+  @Test
+  void lowercaseLetterAnswerWorks() throws Exception {
+    final String json = """
+        {"questions":[{"question":"Q?","options":["x","y","z","w"],"answer":"d"}]}""";
+    final QuizSet set = QuizLoader.parse(json);
+    assertEquals(3, set.questions().get(0).correctIndex());
+  }
+
+  @Test
+  void rejectsMissingQuestionsArray() {
+    assertThrows(QuizFormatException.class, () -> QuizLoader.parse("{\"title\":\"x\"}"));
+  }
+
+  @Test
+  void rejectsEmptyQuestions() {
+    assertThrows(QuizFormatException.class, () -> QuizLoader.parse("{\"questions\":[]}"));
+  }
+
+  @Test
+  void rejectsAnswerOutOfRange() {
+    final String json = """
+        {"questions":[{"question":"Q?","options":["a","b"],"answer":5}]}""";
+    assertThrows(QuizFormatException.class, () -> QuizLoader.parse(json));
+  }
+
+  @Test
+  void rejectsLetterAnswerOutOfRange() {
+    final String json = """
+        {"questions":[{"question":"Q?","options":["a","b"],"answer":"C"}]}""";
+    assertThrows(QuizFormatException.class, () -> QuizLoader.parse(json));
+  }
+
+  @Test
+  void rejectsTooFewOptions() {
+    final String json = """
+        {"questions":[{"question":"Q?","options":["a"],"answer":0}]}""";
+    assertThrows(QuizFormatException.class, () -> QuizLoader.parse(json));
+  }
+
+  @Test
+  void rejectsTooManyOptions() {
+    final String json = """
+        {"questions":[{"question":"Q?","options":["a","b","c","d","e"],"answer":0}]}""";
+    assertThrows(QuizFormatException.class, () -> QuizLoader.parse(json));
+  }
+
+  @Test
+  void rejectsMissingQuestionText() {
+    final String json = """
+        {"questions":[{"options":["a","b"],"answer":0}]}""";
+    assertThrows(QuizFormatException.class, () -> QuizLoader.parse(json));
+  }
+
+  @Test
+  void rejectsInvalidJson() {
+    assertThrows(QuizFormatException.class, () -> QuizLoader.parse("not json {"));
+  }
+
+  @Test
+  void unknownPresetThrows() {
+    assertThrows(QuizFormatException.class, () -> QuizLoader.loadPreset("does-not-exist"));
+  }
+
+  @Test
+  void blankPresetNameThrows() {
+    assertThrows(QuizFormatException.class, () -> QuizLoader.loadPreset("   "));
+  }
+
+  @Test
+  void x() throws Exception {
+    final QuizSet set = QuizLoader.loadPreset("[text kept private]");
+    assertFalse(set.questions().isEmpty(), "preset should have questions");
+    assertFalse(set.title().isBlank());
+    for (final QuizQuestion q : set.questions()) {
+      assertFalse(q.question().isBlank());
+      assertTrue(q.options().size() >= QuizLoader.MIN_OPTIONS
+          && q.options().size() <= QuizLoader.MAX_OPTIONS);
+      assertTrue(q.correctIndex() >= 0 && q.correctIndex() < q.options().size(),
+          "correctIndex must point at a real option");
+    }
+  }
+}

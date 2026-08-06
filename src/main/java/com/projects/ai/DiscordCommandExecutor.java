@@ -237,6 +237,8 @@ public final class DiscordCommandExecutor {
             }
           }
 
+          case "start_quiz" -> resultText = executeStartQuiz(jda, channelId, cmd);
+
           // === EMOJI & STICKER MANAGEMENT ===
           case "create_emoji" -> resultText = executeCreateEmoji(guild, cmd, requestingUser);
           case "delete_emoji" -> resultText = executeDeleteEmoji(guild, cmd, requestingUser);
@@ -271,6 +273,34 @@ public final class DiscordCommandExecutor {
     final String substituted = FlairWordList.applySubstitution(cleanedText.toString().trim());
     final String finalText = suppressUrlEmbeds(substituted);
     return new Result(finalText, embeds, imagePaths, gifUrls);
+  }
+
+
+  
+  private static String executeStartQuiz(final JDA jda, final String channelId,
+      final JsonObject cmd) {
+    final TextChannel channel = jda.getTextChannelById(channelId);
+    if (channel == null) return "[quiz: channel not found]";
+    try {
+      final com.projects.quiz.QuizSet set;
+      if (cmd.has("preset")) {
+        set = com.projects.quiz.QuizLoader.loadPreset(cmd.get("preset").getAsString());
+      } else if (cmd.has("quiz") && cmd.get("quiz").isJsonObject()) {
+        set = com.projects.quiz.QuizLoader.parse(cmd.getAsJsonObject("quiz"));
+      } else {
+        return "[text kept private]";
+      }
+      final String quizId = com.projects.quiz.QuizManager.register(set);
+      channel.sendMessageEmbeds(com.projects.quiz.QuizEmbedBuilder.cover(set))
+          .setComponents(net.dv8tion.jda.api.interactions.components.ActionRow.of(
+              com.projects.quiz.QuizEmbedBuilder.startButton(quizId)))
+          .complete();
+      logger.info("[text kept private]",
+          set.title(), set.size(), quizId, channelId);
+      return null;
+    } catch (final com.projects.quiz.QuizFormatException e) {
+      return "[quiz error: " + e.getMessage() + "]";
+    }
   }
 
   // ========== URL EMBED SUPPRESSION ==========
@@ -1745,6 +1775,11 @@ public final class DiscordCommandExecutor {
       return override;
     }
     return new File(System.getProperty("user.dir"), "scripts/render-card.js").getAbsolutePath();
+  }
+
+  
+  public static String renderCard(final JsonObject cmd) {
+    return executeSendCard(cmd);
   }
 
   private static String executeSendCard(final JsonObject cmd) {

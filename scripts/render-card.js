@@ -174,10 +174,40 @@ function buildLetterboxd(d, posterData, avatarData) {
     ${d.rated_at ? `<div class="lb-time">${escapeHtml(d.rated_at)}</div>` : ''}`;
 }
 
+// Completion certificate: recipient name + avatar on a formal parchment card.
+function buildCertificate(d, avatarData) {
+  const heading = escapeHtml(stripMarkdown(d.heading || 'Certificate of Completion'));
+  const recipient = escapeHtml(stripMarkdown(d.recipient || 'Anonymous'));
+  const subject = escapeHtml(stripMarkdown(d.title || 'the quiz'));
+  const scoreText = escapeHtml(stripMarkdown(d.score_text || ''));
+  const dateText = escapeHtml(stripMarkdown(d.date || ''));
+  const sig = escapeHtml(stripMarkdown(d.footer || ''));
+  const avatar = avatarData
+    ? `<img class="cert-avatar" src="${avatarData}" />`
+    : `<div class="cert-avatar cert-avatar-empty">🎓</div>`;
+  return `
+  <div class="cert">
+    <div class="cert-inner">
+      <div class="cert-heading">${heading}</div>
+      <div class="cert-rule"></div>
+      ${avatar}
+      <div class="cert-presented">This certifies that</div>
+      <div class="cert-name">${recipient}</div>
+      <div class="cert-body">has successfully completed the <b>${subject}</b> quiz${scoreText ? ` with a score of <b>${scoreText}</b>` : ''}.</div>
+      <div class="cert-seal">✓</div>
+      <div class="cert-foot">
+        <div class="cert-date">${dateText}</div>
+        <div class="cert-sig">${sig}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
 async function buildHtml() {
   const isLetterboxd = template === 'letterboxd';
+  const isCertificate = template === 'certificate';
   const posterData = isLetterboxd ? await toBase64(data.poster_url || imageUrl) : null;
-  const avatarData = isLetterboxd ? await toBase64(data.avatar_url) : null;
+  const avatarData = (isLetterboxd || isCertificate) ? await toBase64(data.avatar_url) : null;
   const base64Bg = await toBase64(imageUrl);
   const bgImage = base64Bg
     ? `background-image: url('${base64Bg}'); background-size: cover; background-position: center;`
@@ -564,12 +594,134 @@ async function buildHtml() {
     color: rgba(255,255,255,0.34);
     letter-spacing: 0.04em;
   }
+
+  /* ── completion certificate ─────────────────────────────────────────── */
+
+  .cert-card { width: 720px; border-radius: 10px; }
+  .cert-card .card-bg { display: none; }
+
+  .cert {
+    position: relative;
+    z-index: 1;
+    padding: 12px;
+    background: linear-gradient(135deg, #d9b64e 0%, #b8912f 50%, #d9b64e 100%);
+    border-radius: 10px;
+  }
+
+  .cert-inner {
+    background: #fbf7ea;
+    border: 2px solid ${color};
+    border-radius: 6px;
+    padding: 34px 44px 30px;
+    text-align: center;
+    color: #22305c;
+    font-family: 'Georgia', 'Times New Roman', serif;
+  }
+
+  .cert-heading {
+    font-size: 30px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #22305c;
+  }
+
+  .cert-rule {
+    width: 90px;
+    height: 3px;
+    margin: 12px auto 20px;
+    background: ${color};
+    border-radius: 2px;
+  }
+
+  .cert-avatar {
+    width: 92px;
+    height: 92px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 3px solid ${color};
+    box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+    display: block;
+    margin: 0 auto 14px;
+  }
+
+  .cert-avatar-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 40px;
+    background: #eee6cf;
+  }
+
+  .cert-presented {
+    font-size: 14px;
+    font-style: italic;
+    color: #6a5f43;
+    letter-spacing: 0.04em;
+    margin-bottom: 6px;
+  }
+
+  .cert-name {
+    font-size: 36px;
+    font-weight: 800;
+    color: #22305c;
+    letter-spacing: 0.01em;
+    margin-bottom: 12px;
+    border-bottom: 2px solid ${color};
+    display: inline-block;
+    padding: 0 18px 6px;
+  }
+
+  .cert-body {
+    font-size: 16px;
+    line-height: 1.5;
+    color: #3a3a3a;
+    max-width: 520px;
+    margin: 8px auto 0;
+  }
+
+  .cert-seal {
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    margin: 20px auto 0;
+    background: radial-gradient(circle at 35% 30%, #e7c85a, ${color});
+    color: #ffffff;
+    font-size: 30px;
+    font-weight: 900;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.3);
+    border: 2px solid #ffffff;
+  }
+
+  .cert-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    margin-top: 26px;
+    gap: 20px;
+  }
+
+  .cert-date, .cert-sig {
+    font-size: 12px;
+    color: #6a5f43;
+    border-top: 1px solid #c9bfa0;
+    padding-top: 6px;
+    min-width: 180px;
+  }
+
+  .cert-date { text-align: left; }
+  .cert-sig { text-align: right; }
 </style>
 </head>
 <body>
-  <div class="card${isLetterboxd ? ' lb-card' : ''}">
+  <div class="card${isLetterboxd ? ' lb-card' : ''}${isCertificate ? ' cert-card' : ''}">
     <div class="card-bg"></div>
-    ${isLetterboxd ? buildLetterboxd(data, posterData, avatarData) : `<div class="card-content">
+    ${isLetterboxd ? buildLetterboxd(data, posterData, avatarData)
+      : isCertificate ? buildCertificate(data, avatarData)
+      : `<div class="card-content">
       <div class="accent-line"></div>
       ${title ? `<div class="title">${escapeHtml(stripMarkdown(title))}</div>` : ''}
       ${buildBody()}
@@ -633,7 +785,7 @@ async function buildHtml() {
 
   const page = await browser.newPage();
   // Viewport must be at least as wide as the card or the screenshot clips it.
-  const cardWidth = template === 'letterboxd' ? 640 : 600;
+  const cardWidth = template === 'letterboxd' ? 640 : template === 'certificate' ? 760 : 600;
   await page.setViewport({ width: cardWidth, height: 800, deviceScaleFactor: 2 });
   await page.setContent(html, { waitUntil: 'networkidle2', timeout: 15000 }).catch(() =>
     page.setContent(html, { waitUntil: 'domcontentloaded' })
