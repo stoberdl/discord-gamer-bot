@@ -115,4 +115,27 @@ class QuizLoaderTest {
           "correctIndex must point at a real option");
     }
   }
+
+  
+  @Test
+  void x() throws Exception {
+    final QuizSet set = QuizLoader.loadPreset("[text kept private]");
+    assertEquals("[text kept private]", QuizCertificate.heading(set.title()));
+  }
+
+  
+  @Test
+  void x() throws Exception {
+    final QuizSet set = QuizLoader.loadPreset("[text kept private]");
+    for (final QuizQuestion q : set.questions()) {
+      int min = Integer.MAX_VALUE;
+      int max = 0;
+      for (final String opt : q.options()) {
+        min = Math.min(min, opt.length());
+        max = Math.max(max, opt.length());
+      }
+      assertTrue(max <= min * 1.7,
+          "options should be similar length (min=" + min + ", max=" + max + "): " + q.question());
+    }
+  }
 }
