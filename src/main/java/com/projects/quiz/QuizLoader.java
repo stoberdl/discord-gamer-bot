@@ -19,6 +19,8 @@ public final class QuizLoader {
   static final int MAX_OPTIONS = 4;
   static final int MIN_OPTIONS = 2;
   static final int MAX_QUESTIONS = 25;
+  
+  static final int MIN_QUESTIONS = 10;
 
   private QuizLoader() {}
 
@@ -77,6 +79,10 @@ public final class QuizLoader {
         throw new QuizFormatException("question " + (i + 1) + " is not an object");
       }
       questions.add(parseQuestion(arr.get(i).getAsJsonObject(), i + 1));
+    }
+    if (questions.size() < MIN_QUESTIONS) {
+      throw new QuizFormatException(
+          "quiz needs at least " + MIN_QUESTIONS + " questions (had " + questions.size() + ")");
     }
     return new QuizSet(title, description, questions);
   }

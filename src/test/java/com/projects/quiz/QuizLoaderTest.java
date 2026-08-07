@@ -10,15 +10,27 @@ import org.junit.jupiter.api.Test;
 
 class QuizLoaderTest {
 
+  
+  private static String filler(final int n) {
+    final StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < n; i++) {
+      if (i > 0) {
+        sb.append(',');
+      }
+      sb.append("{\"question\":\"F").append(i).append("?\",\"options\":[\"x\",\"y\"],\"answer\":0}");
+    }
+    return sb.toString();
+  }
+
   @Test
   void parsesInlineQuizWithLetterAnswer() throws Exception {
-    final String json = """
-        {"title":"T","description":"D","questions":[
-          {"question":"Q1?","options":["a","b","c"],"answer":"B","explanation":"because"}]}""";
+    final String json = "{\"title\":\"T\",\"description\":\"D\",\"questions\":["
+        + "{\"question\":\"Q1?\",\"options\":[\"a\",\"b\",\"c\"],\"answer\":\"B\","
+        + "\"explanation\":\"because\"}," + filler(9) + "]}";
     final QuizSet set = QuizLoader.parse(json);
     assertEquals("T", set.title());
     assertEquals("D", set.description());
-    assertNull(set.certNoun());    assertEquals(1, set.size());
+    assertNull(set.certNoun());    assertEquals(10, set.size());
     final QuizQuestion q = set.questions().get(0);
     assertEquals(1, q.correctIndex());
     assertEquals("b", q.correctOption());
@@ -30,9 +42,8 @@ class QuizLoaderTest {
   
   @Test
   void inlineCertNounIsIgnored() throws Exception {
-    final String json = """
-        {"title":"Norse Myth","certNoun":"Viking","questions":[
-          {"question":"Q?","options":["x","y"],"answer":0}]}""";
+    final String json = "{\"title\":\"Norse Myth\",\"certNoun\":\"Viking\",\"questions\":["
+        + filler(10) + "]}";
     final QuizSet set = QuizLoader.parse(json);
     assertNull(set.certNoun());
     assertEquals("Certified Graduate", QuizCertificate.heading(set));
@@ -40,16 +51,16 @@ class QuizLoaderTest {
 
   @Test
   void parsesInlineQuizWithNumericIndexAnswer() throws Exception {
-    final String json = """
-        {"questions":[{"question":"Q?","options":["x","y"],"answer":0}]}""";
+    final String json = "{\"questions\":[" + filler(10) + "]}";
     final QuizSet set = QuizLoader.parse(json);
     assertEquals("Quiz", set.title());    assertEquals(0, set.questions().get(0).correctIndex());
   }
 
   @Test
   void lowercaseLetterAnswerWorks() throws Exception {
-    final String json = """
-        {"questions":[{"question":"Q?","options":["x","y","z","w"],"answer":"d"}]}""";
+    final String json = "{\"questions\":["
+        + "{\"question\":\"Q?\",\"options\":[\"x\",\"y\",\"z\",\"w\"],\"answer\":\"d\"},"
+        + filler(9) + "]}";
     final QuizSet set = QuizLoader.parse(json);
     assertEquals(3, set.questions().get(0).correctIndex());
   }
@@ -62,6 +73,13 @@ class QuizLoaderTest {
   @Test
   void rejectsEmptyQuestions() {
     assertThrows(QuizFormatException.class, () -> QuizLoader.parse("{\"questions\":[]}"));
+  }
+
+  
+  @Test
+  void rejectsTooFewQuestions() {
+    final String json = "{\"questions\":[" + filler(QuizLoader.MIN_QUESTIONS - 1) + "]}";
+    assertThrows(QuizFormatException.class, () -> QuizLoader.parse(json));
   }
 
   @Test
@@ -117,7 +135,8 @@ class QuizLoaderTest {
   @Test
   void x() throws Exception {
     final QuizSet set = QuizLoader.loadPreset("[text kept private]");
-    assertFalse(set.questions().isEmpty(), "preset should have questions");
+    assertTrue(set.size() >= QuizLoader.MIN_QUESTIONS,
+        "preset must meet the " + QuizLoader.MIN_QUESTIONS + "-question floor");
     assertFalse(set.title().isBlank());
     for (final QuizQuestion q : set.questions()) {
       assertFalse(q.question().isBlank());
