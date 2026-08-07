@@ -90,20 +90,26 @@ public final class QuizCertificate {
   }
 
   
-  public static String sanitizeNoun(final String raw) {
+  public static String validateTitleInput(final String raw) {
     if (raw == null) {
       return null;
     }
-    final String cleaned = raw.replaceAll("[^A-Za-z\\- ]", " ").trim();
-    if (cleaned.isEmpty()) {
+    final String trimmed = raw.trim();
+    if (trimmed.isEmpty()) {
       return null;
     }
-    final String[] tok = cleaned.split("\\s+");
-    final String word = tok[tok.length - 1];
-    if (word.isEmpty() || word.length() > 30) {
-      return null;
+    final String[] tok = trimmed.split("\\s+");
+    final StringBuilder sb = new StringBuilder();
+    for (final String w : tok) {
+      if (w.isEmpty()) {
+        continue;
+      }
+      if (sb.length() > 0) {
+        sb.append(' ');
+      }
+      sb.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
     }
-    return Character.toUpperCase(word.charAt(0)) + word.substring(1).toLowerCase(Locale.ROOT);
+    return sb.length() == 0 ? null : sb.toString();
   }
 
   

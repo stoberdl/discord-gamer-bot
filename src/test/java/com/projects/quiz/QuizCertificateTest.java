@@ -88,18 +88,24 @@ class QuizCertificateTest {
   }
 
   @Test
-  void sanitizeNounReducesToSingleTitleCasedWord() {
-    assertEquals("[text kept private]", QuizCertificate.sanitizeNoun("[text kept private]"));
-    assertEquals("Summoner", QuizCertificate.sanitizeNoun("\"Summoner\""));
-    assertEquals("Historian", QuizCertificate.sanitizeNoun("Historian."));
-    assertEquals("Guardian", QuizCertificate.sanitizeNoun("the word is guardian"));
+  void validateTitleInputTitleCasesEachWord() {
+    assertEquals("[text kept private]", QuizCertificate.validateTitleInput("[text kept private]"));
+    assertEquals("Norse Mythology", QuizCertificate.validateTitleInput("norse Mythology"));
+    assertEquals("League Of LoL", QuizCertificate.validateTitleInput("league of LoL"));
+    assertEquals("Roman History", QuizCertificate.validateTitleInput("  roman   history  "));
   }
 
   @Test
-  void sanitizeNounRejectsEmpty() {
-    assertNull(QuizCertificate.sanitizeNoun(null));
-    assertNull(QuizCertificate.sanitizeNoun("   "));
-    assertNull(QuizCertificate.sanitizeNoun("!!!"));
+  void validateTitleInputRejectsBlank() {
+    assertNull(QuizCertificate.validateTitleInput(null));
+    assertNull(QuizCertificate.validateTitleInput(""));
+    assertNull(QuizCertificate.validateTitleInput("   "));
+  }
+
+  @Test
+  void validatedTitleFeedsCertificateHeading() {
+    final String noun = QuizCertificate.validateTitleInput("[text kept private]");
+    assertEquals("[text kept private]", QuizCertificate.heading(noun));
   }
 
   @Test

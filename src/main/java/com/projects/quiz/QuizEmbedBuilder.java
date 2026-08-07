@@ -43,6 +43,11 @@ public final class QuizEmbedBuilder {
     return Button.success("quiz_" + quizId + "_s", "▶️ Start Quiz");
   }
 
+  
+  public static Button setTitleButton(final String quizId) {
+    return Button.secondary("quiz_" + quizId + "_t", "✏️ Set Title");
+  }
+
 
   public static MessageEmbed question(final QuizSession session, final String playerName) {
     final QuizQuestion q = session.current();

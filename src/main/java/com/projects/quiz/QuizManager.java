@@ -32,6 +32,17 @@ public final class QuizManager {
   }
 
   
+  public static QuizSet updateCertNoun(final String quizId, final String certNoun) {
+    final QuizSet set = QUIZZES.getIfPresent(quizId);
+    if (set == null) {
+      return null;
+    }
+    final QuizSet updated = set.withCertNoun(certNoun);
+    QUIZZES.put(quizId, updated);
+    return updated;
+  }
+
+  
   public static QuizSession startSession(final String quizId, final String userId) {
     final QuizSet set = QUIZZES.getIfPresent(quizId);
     if (set == null) {

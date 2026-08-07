@@ -290,18 +290,14 @@ public final class DiscordCommandExecutor {
       } else {
         return "[text kept private]";
       }
-      final String phrase = com.projects.quiz.QuizCertificate.certNounFromRequest(
+      final String certNoun = com.projects.quiz.QuizCertificate.certNounFromRequest(
           fetchTriggerText(channel, triggerMessageId));
-      String certNoun = com.projects.quiz.QuizCertificate.sanitizeNoun(
-          ClaudeCliRunner.runHaikuNoun(phrase));
-      if (certNoun == null) {
-        certNoun = phrase;
-      }
       set = set.withCertNoun(certNoun);
       final String quizId = com.projects.quiz.QuizManager.register(set);
       channel.sendMessageEmbeds(com.projects.quiz.QuizEmbedBuilder.cover(set))
           .setComponents(net.dv8tion.jda.api.interactions.components.ActionRow.of(
-              com.projects.quiz.QuizEmbedBuilder.startButton(quizId)))
+              com.projects.quiz.QuizEmbedBuilder.startButton(quizId),
+              com.projects.quiz.QuizEmbedBuilder.setTitleButton(quizId)))
           .complete();
       logger.info("[text kept private]",
           set.title(), set.size(), quizId, channelId);

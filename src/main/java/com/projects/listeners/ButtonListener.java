@@ -37,6 +37,7 @@ public final class ButtonListener extends ListenerAdapter {
   private static final String PASS_PREFIX = "pass_";
   private static final String SAVE_READY_PREFIX = "save_ready_";
   private static final String RANDOM_GAME_PREFIX = "random_game_";
+  private static final String QUIZ_TITLE_PREFIX = "quiztitle_";
   private static final String CLUCK_PREFIX = "cluck_";
   private static final String CODING_PREFIX = "code:";
   private static final String QUIZ_PREFIX = "quiz_";
@@ -171,6 +172,8 @@ public final class ButtonListener extends ListenerAdapter {
     if (parts.length == 3) {
       if ("s".equals(parts[2])) {
         handleQuizStart(event, quizId);
+      } else if ("t".equals(parts[2])) {
+        handleQuizSetTitle(event, quizId);
       } else {
         event.deferEdit().queue();
       }
@@ -248,6 +251,27 @@ public final class ButtonListener extends ListenerAdapter {
         .addComponents(ActionRow.of(
             com.projects.quiz.QuizEmbedBuilder.answerButtons(quizId, ownerId, started)))
         .queue();
+  }
+
+  
+  private void handleQuizSetTitle(final ButtonInteractionEvent event, final String quizId) {
+    final com.projects.quiz.QuizSet set = com.projects.quiz.QuizManager.get(quizId);
+    if (set == null) {
+      event.reply("[text kept private]").setEphemeral(true).queue();
+      return;
+    }
+    final TextInput.Builder inputBuilder =
+        TextInput.create("title", "Certification title", TextInputStyle.SHORT)
+            .setPlaceholder("[text kept private]")
+            .setRequiredRange(1, 60);
+    final String seed = set.certNoun();
+    if (seed != null && !seed.isBlank() && seed.length() <= 60) {
+      inputBuilder.setValue(seed);
+    }
+    final Modal modal = Modal.create(QUIZ_TITLE_PREFIX + quizId, "Set certification title")
+        .addActionRow(inputBuilder.build())
+        .build();
+    event.replyModal(modal).queue();
   }
 
   private void finishQuiz(final ButtonInteractionEvent event, final String quizId,

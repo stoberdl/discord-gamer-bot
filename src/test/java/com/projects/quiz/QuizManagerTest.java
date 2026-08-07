@@ -46,6 +46,20 @@ class QuizManagerTest {
   }
 
   @Test
+  void updateCertNounReplacesTitleOnRegisteredQuiz() {
+    final String id = QuizManager.register(oneQuestion());
+    final QuizSet updated = QuizManager.updateCertNoun(id, "[text kept private]");
+    assertNotNull(updated);
+    assertEquals("[text kept private]", updated.certNoun());
+    assertEquals("[text kept private]", QuizManager.get(id).certNoun());
+  }
+
+  @Test
+  void updateCertNounOnExpiredQuizReturnsNull() {
+    assertNull(QuizManager.updateCertNoun("nope-not-real", "Whatever"));
+  }
+
+  @Test
   void endSessionClearsIt() {
     final String id = QuizManager.register(oneQuestion());
     QuizManager.startSession(id, "userC");
