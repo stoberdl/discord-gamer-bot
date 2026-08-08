@@ -7,6 +7,7 @@ import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Member;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -396,6 +397,51 @@ class ReadyCheckManagerTest {
         @DisplayName("Returns false for non-existent check ID")
         void falseForNonExistent() {
             assertFalse(ReadyCheckManager.checkIfAllReady("nonexistent-id"));
+        }
+    }
+
+    // ---- cancelReadyCheck ----
+
+    @Nested
+    @DisplayName("cancelReadyCheck")
+    class CancelReadyCheck {
+
+        // Guild lookup returns null, so cancelReadyCheck skips the Discord edit and we can
+        // assert the state/cleanup logic without JDA.
+        private JDA mockJda() {
+            return mock(JDA.class);
+        }
+
+        @Test
+        @DisplayName("Removes the check from the active map")
+        void removesFromActiveMap() {
+            String id = createTestReadyCheck(USER_A, USER_B);
+            ReadyCheckManager.cancelReadyCheck(id, mockJda());
+            assertNull(ReadyCheckManager.getActiveReadyCheck(id));
+        }
+
+        @Test
+        @DisplayName("Marks the check COMPLETED")
+        void marksCompleted() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
+            ReadyCheckManager.cancelReadyCheck(id, mockJda());
+            assertEquals(ReadyCheckManager.ReadyCheckStatus.COMPLETED, rc.getStatus());
+        }
+
+        @Test
+        @DisplayName("Cancelled check is no longer ongoing or findable in channel")
+        void noLongerActive() {
+            String id = createTestReadyCheck(USER_A, USER_B);
+            ReadyCheckManager.cancelReadyCheck(id, mockJda());
+            assertFalse(ReadyCheckManager.isReadyCheckOngoing(id));
+            assertNull(ReadyCheckManager.findActiveReadyCheckInChannel(GUILD_ID, CHANNEL_ID));
+        }
+
+        @Test
+        @DisplayName("No-op on non-existent check")
+        void noOpNonExistent() {
+            assertDoesNotThrow(() -> ReadyCheckManager.cancelReadyCheck("fake-id", mockJda()));
         }
     }
 

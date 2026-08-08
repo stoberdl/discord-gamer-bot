@@ -1768,13 +1768,7 @@ public final class DiscordCommandExecutor {
     if (check == null) {
       return "[no active ready check to cancel]";
     }
-    final String messageId = check.getMessageId();
-    if (messageId != null && channel != null) {
-      channel.deleteMessageById(messageId).queue(s -> {}, f -> {});
-    }
-    if (messageId != null) {
-      com.projects.ReadyCheckManager.removeReadyCheckByMessageId(messageId);
-    }
+    com.projects.ReadyCheckManager.cancelReadyCheck(rcId, jda);
     logger.info("Cancelled ready check {}", rcId);
     return null;
   }

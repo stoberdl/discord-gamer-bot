@@ -325,6 +325,34 @@ public final class ReadyCheckManager {
         activeReadyChecks.remove(readyCheckId);
     }
 
+    /**
+     * Ends a ready check that never reached 100% ready (timeout/cancel) WITHOUT notifying anyone.
+     * Edits the original message in place to a non-interactable "Cancelled Ready Check" embed
+     * (both action rows stripped), cancels any scheduled reminders, and removes the check from
+     * memory + Supabase. Deliberately sends no mention/ping - only {@link #notifyAllReady} pings.
+     */
+    public static void cancelReadyCheck(final String readyCheckId, final JDA jda) {
+        final ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);
+        if (readyCheck == null) return;
+
+        readyCheck.setStatus(ReadyCheckStatus.COMPLETED);
+        readyCheck.getScheduledUsers().values().forEach(ScheduledUser::cancel);
+
+        final Guild guild = jda.getGuildById(readyCheck.getGuildId());
+        final TextChannel channel = getChannelFromGuild(guild, readyCheck.getChannelId());
+        if (channel != null && readyCheck.getMessageId() != null) {
+            final EmbedBuilder cancelledEmbed = ReadyCheckEmbedBuilder.buildCancelledEmbed(readyCheck, jda);
+            channel.editMessageEmbedsById(readyCheck.getMessageId(), cancelledEmbed.build())
+                    .setContent(null)
+                    .setComponents()
+                    .queue(null, error -> {});
+        }
+
+        final String idToRemove = readyCheckId;
+        Thread.startVirtualThread(() -> SupabasePersistence.deleteActiveReadyCheck(idToRemove));
+        activeReadyChecks.remove(readyCheckId);
+    }
+
     public static void resendExistingReadyCheck(final String readyCheckId, final JDA jda) {
         final ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);
         if (readyCheck == null) return;

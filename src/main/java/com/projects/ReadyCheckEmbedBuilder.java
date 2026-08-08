@@ -57,6 +57,23 @@ public class ReadyCheckEmbedBuilder {
     return embedBuilder;
   }
 
+  /**
+   * Builds the terminal "Cancelled Ready Check" embed shown when a check ends without hitting
+   * 100% ready (timeout/cancel). It replaces the live embed in place, so it deliberately shows
+   * the final roster snapshot but drops the "x/y ready" status line and uses a neutral gray.
+   */
+  public static EmbedBuilder buildCancelledEmbed(
+      ReadyCheckManager.ReadyCheck readyCheck, JDA jda) {
+    final String description = readyCheck.getDescription() != null ? readyCheck.getDescription() : "";
+    final String fullDescription = description + "\n\n" + buildMemberList(readyCheck, jda);
+
+    return new EmbedBuilder()
+        .setTitle("🚫 Cancelled Ready Check")
+        .setDescription(fullDescription)
+        .setColor(Color.GRAY)
+        .setTimestamp(Instant.now());
+  }
+
   private static String buildMemberList(ReadyCheckManager.ReadyCheck readyCheck, JDA jda) {
     Set<String> allUsers = getAllUsers(readyCheck);
     return allUsers.stream()
