@@ -31,6 +31,41 @@ public final class ReadyCheckIntentDetector {
   private static final Pattern RELATIVE_PATTERN = Pattern.compile(
       "(?i)\\bin\\s+(\\d+)\\s*(m|min|mins|minute|minutes|hr|hrs|hour|hours)?\\b");
 
+  /**
+   * Relative-time rally phrasing anchored on a ready token. Matches a message that
+   * STARTS with r/ready/rdy, an optional filler word (up/guys/all/team/...), then
+   * "in N [unit]" - e.g. "R in 25", "r up in 10", "ready in 25 for either". Requiring
+   * a digit immediately after "in", and anchoring "in N" right behind the ready token,
+   * keeps it off chatter ("ready in a sec", "r in trouble", "r can you check in 5 min").
+   */
+  private static final Pattern RELATIVE_READY_PATTERN = Pattern.compile(
+      "(?i)^(?:r|ready|rdy)(?:\\s+(?:up|guys|all|team|everyone|yall|y'all))?"
+      + "\\s+in\\s+(\\d+)\\s*(m|min|mins|minute|minutes|hr|hrs|hour|hours)?\\b");
+
+
+  /**
+   * If {@code message} is a relative-time ready rally ("R in 25", "r up in 10",
+   * "ready in 25 for either"), returns the offset in MINUTES (hours converted);
+   * otherwise null. Lets the deterministic ready-check path fire before any model
+   * call. Offsets outside 1..1440 minutes return null (matching the minute parser's
+   * bounds), so an out-of-range value falls through to normal handling.
+   */
+  public static Integer relativeReadyMinutes(final String message) {
+    if (message == null) {
+      return null;
+    }
+    final Matcher m = RELATIVE_READY_PATTERN.matcher(message.trim());
+    if (!m.find()) {
+      return null;
+    }
+    final long n = Long.parseLong(m.group(1));
+    final String unit = m.group(2) == null ? "" : m.group(2).toLowerCase();
+    final long minutes = unit.startsWith("h") ? n * 60 : n;
+    if (minutes < 1 || minutes > 1440) {
+      return null;
+    }
+    return (int) minutes;
+  }
 
   /** True if the text carries a standalone timezone abbreviation (est, cst, ...). */
   public static boolean hasTimezoneToken(final String text) {

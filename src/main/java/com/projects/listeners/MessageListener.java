@@ -226,6 +226,20 @@ public final class MessageListener extends ListenerAdapter {
     //   - "r at 5:15cst" or an @      (routed to the agent, which sets/edits it)
     // R should act when it is addressed, not because it overheard a time.
 
+    // Relative-time ready rally, caught deterministically BEFORE any model call:
+    // "R in 25 for either", "r up in 10", "ready in 25 for either". Extract the offset
+    // (minutes) and drive the normal ready-check path so it creates/updates a check with
+    // the correct absolute trigger time. Must run before the "r <text>" chat trigger (which
+    // would otherwise route "r up in 10" to the agent) and before the strict R_PATTERN branch
+    // (which fed trailing words like "25 for either" to the minute parser and silently failed).
+    // Anything not matched here still falls through to the agent / set_ready_check CMD path.
+    final Integer relativeMinutes =
+        com.projects.readycheck.utils.ReadyCheckIntentDetector.relativeReadyMinutes(messageContent);
+    if (relativeMinutes != null) {
+      handleRMessage(event, "in", String.valueOf(relativeMinutes));
+      return;
+    }
+
     if ((messageContent.startsWith("r ") || messageContent.startsWith("R "))
         && !R_PATTERN.matcher(messageContent).matches()) {
       handleBotMention(event, messageContent.substring(2).trim());

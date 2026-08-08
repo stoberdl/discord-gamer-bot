@@ -5,7 +5,10 @@ const crypto = require('crypto');
 const https = require('https');
 const http = require('http');
 
-const data = JSON.parse(process.argv[2]);
+// argv[2] is the card JSON when run as a CLI. When this file is require()d
+// (e.g. by the unit tests) there is no such arg, so fall back to an empty
+// object instead of throwing on JSON.parse.
+const data = JSON.parse((require.main === module && process.argv[2]) || '{}');
 const color = data.color || '#5865F2';
 const title = data.title || '';
 const footer = data.footer || '';
@@ -732,11 +735,9 @@ async function buildHtml() {
 </html>`;
 }
 
-(async () => {
-  const html = await buildHtml();
-
-  // Prefer the Chromium puppeteer downloaded for us (version-matched, installed by
-  // `npm install` in this dir). Only fall back to a system browser if it is missing.
+// Prefer the Chromium puppeteer downloaded for us (version-matched, installed by
+// `npm install` in this dir). Only fall back to a system browser if it is missing.
+function resolveExecPath() {
   const fs = require('fs');
   let execPath = undefined;
   try {
@@ -756,9 +757,13 @@ async function buildHtml() {
       if (fs.existsSync(p)) { execPath = p; break; }
     }
   }
+  return execPath;
+}
 
+function buildLaunchOpts(execPath) {
   const launchOpts = {
     headless: true,
+    protocolTimeout: 120000,
     args: [
       '--no-sandbox',
       '--disable-setuid-sandbox',
@@ -780,21 +785,46 @@ async function buildHtml() {
     ]
   };
   if (execPath) launchOpts.executablePath = execPath;
+  return launchOpts;
+}
 
+// One render attempt: launch, screenshot the .card, tear down. The browser is
+// always closed in finally so a failed attempt can't leak a Chromium process.
+async function renderOnce(html, launchOpts) {
   const browser = await puppeteer.launch(launchOpts);
+  try {
+    const page = await browser.newPage();
+    // Viewport must be at least as wide as the card or the screenshot clips it.
+    const cardWidth = template === 'letterboxd' ? 640 : template === 'certificate' ? 760 : 600;
+    await page.setViewport({ width: cardWidth, height: 800, deviceScaleFactor: 2 });
+    await page.setContent(html, { waitUntil: 'networkidle2', timeout: 30000 }).catch(() =>
+      page.setContent(html, { waitUntil: 'domcontentloaded' })
+    );
 
-  const page = await browser.newPage();
-  // Viewport must be at least as wide as the card or the screenshot clips it.
-  const cardWidth = template === 'letterboxd' ? 640 : template === 'certificate' ? 760 : 600;
-  await page.setViewport({ width: cardWidth, height: 800, deviceScaleFactor: 2 });
-  await page.setContent(html, { waitUntil: 'networkidle2', timeout: 15000 }).catch(() =>
-    page.setContent(html, { waitUntil: 'domcontentloaded' })
-  );
+    const card = await page.$('.card');
+    const tmpFile = path.join(os.tmpdir(), `card-${crypto.randomUUID()}.png`);
+    await card.screenshot({ path: tmpFile, omitBackground: true });
+    return tmpFile;
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
 
-  const card = await page.$('.card');
-  const tmpFile = path.join(os.tmpdir(), `card-${crypto.randomUUID()}.png`);
-  await card.screenshot({ path: tmpFile, omitBackground: true });
+async function main() {
+  const html = await buildHtml();
+  const launchOpts = buildLaunchOpts(resolveExecPath());
+  try {
+    return await renderOnce(html, launchOpts);
+  } catch (e) {
+    console.error('Card render attempt failed, retrying once:', e.message);
+    return await renderOnce(html, launchOpts);
+  }
+}
 
-  await browser.close();
-  process.stdout.write(tmpFile);
-})();
+if (require.main === module) {
+  main()
+    .then(tmpFile => process.stdout.write(tmpFile))
+    .catch(err => { console.error(err); process.exit(1); });
+}
+
+module.exports = { buildLaunchOpts, resolveExecPath, renderOnce };

@@ -57,7 +57,7 @@ public final class DiscordCommandExecutor {
   private static final Pattern BARE_URL_PATTERN = Pattern.compile("(?<!<)(https?://[^\\s<>]+)(?!>)");
   private static final Gson gson = new Gson();
   private static final int MAX_DELETE_COUNT = 50;
-  private static final int RENDER_TIMEOUT_SECONDS = 30;
+  private static final int RENDER_TIMEOUT_SECONDS = 90;
 
   private DiscordCommandExecutor() {}
 

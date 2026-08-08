@@ -107,6 +107,39 @@ class ReadyCheckIntentDetectorTest {
         "5:15 resolves to 05:15 or 17:15 depending on smart am/pm detection");
   }
 
+  // ---------- Relative-time rally detection (heavy regex, no model call) ----------
+
+  @Test
+  @DisplayName("Catches relative-time ready rallies and returns the offset in minutes")
+  void relativeReadyRallies() {
+    // The exact message that failed in production: matched the strict pattern but the
+    // trailing "for either" made the minute parser choke, so nothing fired.
+    assertEquals(25, ReadyCheckIntentDetector.relativeReadyMinutes("R in 25 for either"));
+    assertEquals(10, ReadyCheckIntentDetector.relativeReadyMinutes("r up in 10"));
+    assertEquals(25, ReadyCheckIntentDetector.relativeReadyMinutes("ready in 25 for either"));
+    // Bare forms and explicit units still resolve.
+    assertEquals(25, ReadyCheckIntentDetector.relativeReadyMinutes("R in 25"));
+    assertEquals(5, ReadyCheckIntentDetector.relativeReadyMinutes("r in 5 min"));
+    assertEquals(120, ReadyCheckIntentDetector.relativeReadyMinutes("r in 2 hours"));
+    assertEquals(15, ReadyCheckIntentDetector.relativeReadyMinutes("rdy in 15 for apex"));
+  }
+
+  @Test
+  @DisplayName("Ignores non-rally phrasing and out-of-range offsets")
+  void relativeReadyNonMatches() {
+    // No digit after "in" - just chatter, not a rally.
+    assertNull(ReadyCheckIntentDetector.relativeReadyMinutes("ready in a sec"));
+    assertNull(ReadyCheckIntentDetector.relativeReadyMinutes("r in trouble"));
+    // Doesn't start with a ready token, or "in N" isn't right behind it.
+    assertNull(ReadyCheckIntentDetector.relativeReadyMinutes("really in 5 minutes im gone"));
+    assertNull(ReadyCheckIntentDetector.relativeReadyMinutes("r can you check in 5 minutes"));
+    assertNull(ReadyCheckIntentDetector.relativeReadyMinutes("the game ends in 10"));
+    // Offsets outside 1..1440 minutes fall through to normal handling.
+    assertNull(ReadyCheckIntentDetector.relativeReadyMinutes("r in 0"));
+    assertNull(ReadyCheckIntentDetector.relativeReadyMinutes("r in 5000"));
+    assertNull(ReadyCheckIntentDetector.relativeReadyMinutes(null));
+  }
+
   @Test
   @DisplayName("Regression: a bare time mention carries no ready-check trigger")
   void regressionUnrelatedTimeMention() {
