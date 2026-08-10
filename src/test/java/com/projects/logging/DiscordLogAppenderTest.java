@@ -76,6 +76,21 @@ class DiscordLogAppenderTest {
     assertTrue(wrapped.endsWith("\n```"), wrapped);
   }
 
+  
+  @Test
+  void everyMessageMentionsPlayer1() {
+    final String out = DiscordLogAppender.withMention(DiscordLogAppender.wrap("scraper log"));
+    assertTrue(out.startsWith("<@100000000000000001>"), out);
+    assertEquals(DiscordLogAppender.PLAYER1_MENTION, "<@100000000000000001>");
+  }
+
+  
+  @Test
+  void mentionSitsOutsideTheAnsiFence() {
+    final String out = DiscordLogAppender.withMention(DiscordLogAppender.wrap("hello"));
+    assertTrue(out.indexOf("<@100000000000000001>") < out.indexOf("```ansi"), out);
+  }
+
   /**
    * #logs is a signal channel, not a firehose: our own DEBUG stays in the journal. The league
    * poll's "no new matches" DEBUG alone was 285 Discord lines a day.
