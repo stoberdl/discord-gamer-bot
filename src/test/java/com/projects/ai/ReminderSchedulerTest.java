@@ -34,4 +34,21 @@ class ReminderSchedulerTest {
     assertFalse(ReminderScheduler.isWithinGraceWindow(-ReminderScheduler.GRACE_WINDOW_SECONDS - 1));
     assertFalse(ReminderScheduler.isWithinGraceWindow(-ReminderScheduler.GRACE_WINDOW_SECONDS * 100));
   }
+
+  @Test
+  @DisplayName("dmTarget round-trips to the recipient user id")
+  void dmTargetRoundTrips() {
+    final String target = ReminderScheduler.dmTarget("100000000000000001");
+    assertTrue(ReminderScheduler.isDmTarget(target), "marker must be recognised as a DM target");
+    assertEquals("100000000000000001", ReminderScheduler.dmUserId(target));
+  }
+
+  @Test
+  @DisplayName("a real channel snowflake is delivered in-channel, not as a DM")
+  void realChannelIsNotDmTarget() {
+    // Ready-check role pings pass a real numeric channel id and must stay in-channel.
+    assertFalse(ReminderScheduler.isDmTarget("1234293070233600059"));
+    assertFalse(ReminderScheduler.isDmTarget(null), "null must not be treated as a DM");
+    assertFalse(ReminderScheduler.isDmTarget("dm:"), "empty user id is not a valid DM target");
+  }
 }

@@ -1581,8 +1581,6 @@ public final class DiscordCommandExecutor {
   private static String executeSetReminder(final JsonObject cmd, final String channelId) {
     try {
       final String userId = cmd.has("user_id") ? cmd.get("user_id").getAsString() : null;
-      final String targetChannelId = cmd.has("channel_id")
-          ? cmd.get("channel_id").getAsString() : channelId;
       final String message = cmd.has("message") ? cmd.get("message").getAsString() : null;
       final String triggerTimeStr = cmd.has("trigger_time")
           ? cmd.get("trigger_time").getAsString() : null;
@@ -1590,6 +1588,11 @@ public final class DiscordCommandExecutor {
       if (userId == null || message == null || triggerTimeStr == null) {
         return "[set_reminder: missing required fields: user_id, message, trigger_time]";
       }
+
+      final boolean dm = cmd.has("dm") && cmd.get("dm").getAsBoolean();
+      final String targetChannelId = dm
+          ? ReminderScheduler.dmTarget(userId)
+          : (cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId);
 
       final java.time.OffsetDateTime triggerTime = java.time.OffsetDateTime.parse(triggerTimeStr);
       return ReminderScheduler.schedule(userId, targetChannelId, message, triggerTime);

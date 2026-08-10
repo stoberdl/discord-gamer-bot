@@ -16,7 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import net.dv8tion.jda.api.JDA;
-import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -112,10 +112,10 @@ public final class RebuildSummaryReporter {
   private static void runReport(final JDA jda) {
     if (!Files.exists(REQUEST_FILE)) {
       return;    }
-    final String channelId = readChannelId();
-    final TextChannel channel = channelId == null ? null : jda.getTextChannelById(channelId);
+    final String userId = readUserId();
+    final MessageChannel channel = resolveDmChannel(jda, userId);
     if (channel == null) {
-      logger.warn("Rebuild summary: channel {} unavailable", channelId);
+      logger.warn("[text kept private]", userId);
       cleanup();
       return;
     }
@@ -280,13 +280,34 @@ public final class RebuildSummaryReporter {
 
   // ── state files ──────────────────────────────────────────────────────────
 
-  private static String readChannelId() {
+  /** Opens (or reuses) the DM channel to the rebuild requester, or null if it can't. */
+  private static MessageChannel resolveDmChannel(final JDA jda, final String userId) {
+    if (userId == null || userId.isBlank()) {
+      return null;
+    }
     try {
-      final JsonObject o =
-          JsonParser.parseString(Files.readString(REQUEST_FILE)).getAsJsonObject();
-      return o.has("channelId") ? o.get("channelId").getAsString() : null;
-    } catch (final IOException | RuntimeException e) {
+      return jda.retrieveUserById(userId).complete().openPrivateChannel().complete();
+    } catch (final RuntimeException e) {
+      logger.warn("Rebuild summary: DM open failed for user {}: {}", userId, e.getMessage());
+      return null;
+    }
+  }
+
+  private static String readUserId() {
+    try {
+      return parseRequestField(Files.readString(REQUEST_FILE), "userId");
+    } catch (final IOException e) {
       logger.error("Could not read rebuild_request.json", e);
+      return null;
+    }
+  }
+
+  /** Pure extractor for a single string field of the rebuild-request JSON; null if absent/bad. */
+  static String parseRequestField(final String json, final String field) {
+    try {
+      final JsonObject o = JsonParser.parseString(json).getAsJsonObject();
+      return o.has(field) ? o.get(field).getAsString() : null;
+    } catch (final RuntimeException e) {
       return null;
     }
   }

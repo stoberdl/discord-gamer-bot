@@ -96,16 +96,54 @@ public final class ReminderScheduler {
         logger.error("JDA not set - cannot fire reminder id={}", id);
         return;
       }
-      final TextChannel channel = jda.getTextChannelById(channelId);
-      if (channel != null) {
-        channel.sendMessage(message).queue();
-        logger.info("Fired reminder id={} in channel {}", id, channelId);
+      if (isDmTarget(channelId)) {
+        final String userId = dmUserId(channelId);
+        jda.retrieveUserById(userId).queue(
+            user -> user.openPrivateChannel().queue(
+                dm -> {
+                  dm.sendMessage(message).queue();
+                  logger.info("Fired reminder id={} as DM to {}", id, userId);
+                },
+                err -> logger.warn("Reminder id={} openPrivateChannel failed: {}", id,
+                    err.getMessage())),
+            err -> logger.warn("Reminder id={} user {} not found: {}", id, userId,
+                err.getMessage()));
       } else {
-        logger.warn("Reminder channel {} not found for id={}", channelId, id);
+        final TextChannel channel = jda.getTextChannelById(channelId);
+        if (channel != null) {
+          channel.sendMessage(message).queue();
+          logger.info("Fired reminder id={} in channel {}", id, channelId);
+        } else {
+          logger.warn("Reminder channel {} not found for id={}", channelId, id);
+        }
       }
       ReminderStore.markFired(id);
     } catch (final Exception e) {
       logger.error("Failed to fire reminder id={}", id, e);
     }
+  }
+
+  /**
+   * DM-delivered reminders persist their target as {@code "dm:<userId>"} in the reminder's
+   * {@code channel_id} field. Discord channel ids are numeric snowflakes, so the {@code "dm:"}
+   * prefix can never collide with a real channel, and because the marker is stored (not derived
+   * at fire time) a DM reminder still fires as a DM after a restart replay via loadPending().
+   */
+  static final String DM_PREFIX = "dm:";
+
+  /** Builds the persisted {@code channel_id} marker that routes a reminder to a user's DMs. */
+  public static String dmTarget(final String userId) {
+    return DM_PREFIX + userId;
+  }
+
+  /** True when a stored reminder target is a DM marker rather than a real channel id. */
+  static boolean isDmTarget(final String channelId) {
+    return channelId != null && channelId.startsWith(DM_PREFIX)
+        && channelId.length() > DM_PREFIX.length();
+  }
+
+  /** Extracts the recipient user id from a DM marker; caller must have checked {@link #isDmTarget}. */
+  static String dmUserId(final String channelId) {
+    return channelId.substring(DM_PREFIX.length());
   }
 }
