@@ -87,9 +87,7 @@ public final class RecurringReminderScheduler {
     final ZoneId zone = ZoneId.of(r.has("zone") ? r.get("zone").getAsString() : "-06:00");
     final ZonedDateTime now = ZonedDateTime.now(zone);
 
-    if (now.getMinute() != r.get("minute").getAsInt()
-        || now.getHour() < r.get("startHour").getAsInt()
-        || now.getHour() > r.get("endHour").getAsInt()) {
+    if (!matchesSchedule(r, now)) {
       return;
     }
 
@@ -108,6 +106,23 @@ public final class RecurringReminderScheduler {
                 err -> logger.error("Recurring reminder '{}' send failed: {}", id, err.getMessage())),
             err -> logger.error("Recurring reminder '{}' openPrivateChannel failed: {}", id, err.getMessage())),
         err -> logger.error("Recurring reminder '{}' user {} not found: {}", id, userId, err.getMessage()));
+  }
+
+  
+  static boolean matchesSchedule(final JsonObject r, final ZonedDateTime now) {
+    if (now.getMinute() != r.get("minute").getAsInt()) {
+      return false;
+    }
+    if (r.has("hours")) {
+      for (final var h : r.getAsJsonArray("hours")) {
+        if (h.getAsInt() == now.getHour()) {
+          return true;
+        }
+      }
+      return false;
+    }
+    return now.getHour() >= r.get("startHour").getAsInt()
+        && now.getHour() <= r.get("endHour").getAsInt();
   }
 
   
