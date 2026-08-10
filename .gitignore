@@ -48,6 +48,7 @@ logs/apex_rank_history.jsonl
 logs/rebuild_request.json
 logs/rebuild_status.txt
 logs/last_summarized_commit.txt
+logs/coding_sessions.json
 
 # Node deps for the card renderer (puppeteer + bundled Chromium, ~48MB)
 scripts/node_modules/

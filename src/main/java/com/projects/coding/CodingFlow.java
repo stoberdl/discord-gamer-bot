@@ -20,8 +20,6 @@ public final class CodingFlow {
 
   private static final Logger logger = LoggerFactory.getLogger(CodingFlow.class);
   private static final int MAX_OPTIONS = 4;
-  
-  private static final String CMD_CHANNEL_ID = "444649911091200038";
 
   private CodingFlow() {}
 
@@ -113,6 +111,27 @@ public final class CodingFlow {
   }
 
   
+  public static boolean resumeFromMessage(final JDA jda, final String threadId,
+      final String text, final String userId) {
+    final CodingSessionStore.Record rec = CodingSessionStore.get(threadId);
+    if (rec == null) {
+      return false;
+    }
+    final CodingSession session =
+        new CodingSession(threadId, rec.requesterId(), rec.parentChannelId());
+    session.sessionId = rec.sessionId();    session.status = CodingSession.Status.AWAITING_ANSWER;
+    CodingSessionManager.put(session);
+    final ThreadChannel thread = jda.getThreadChannelById(threadId);
+    if (thread != null) {
+      thread.sendMessage("🔄 Picking this coding session back up where it left off…").queue();
+    }
+    continueWithAnswer(session,
+        "The user sent a new message in this coding thread:\n\"" + text + "\"\nPlease continue.",
+        jda);
+    return true;
+  }
+
+  
   public static void continueWithAnswer(final CodingSession session, final String answerForModel,
       final JDA jda) {
     final ThreadChannel thread = jda.getThreadChannelById(session.threadId);
@@ -137,7 +156,8 @@ public final class CodingFlow {
 
       final ClaudeStreamSession stream = ClaudeStreamSession.forThread(
           session.threadId, ClaudeCliRunner.codingModel(),
-          ClaudeCliRunner.codingSystemPrompt(), ClaudeCliRunner.codingTools());
+          ClaudeCliRunner.codingSystemPrompt(), ClaudeCliRunner.codingTools(),
+          session.sessionId);
       if (stream == null) {
         thread.sendMessage("⚠️ Couldn't start the coding engine. Reply here to retry.").queue();
         session.status = CodingSession.Status.AWAITING_ANSWER;
@@ -149,6 +169,8 @@ public final class CodingFlow {
           new ClaudeStreamSession.Listener() {
             @Override public void onSessionId(final String id) {
               session.sessionId = id;
+              CodingSessionStore.put(session.threadId, id, session.requesterId,
+                  session.parentChannelId);
               view.onSessionId(id);
             }
 
@@ -393,10 +415,10 @@ public final class CodingFlow {
     final ThreadChannel thread = jda.getThreadChannelById(session.threadId);
     if (thread != null) {
       thread.sendMessage("🚀 Rebuilding…").queue(
-          m -> requestRebuild(session.requesterId, summary),
-          err -> requestRebuild(session.requesterId, summary));
+          m -> requestRebuild(session.threadId, session.requesterId, summary),
+          err -> requestRebuild(session.threadId, session.requesterId, summary));
     } else {
-      requestRebuild(session.requesterId, summary);
+      requestRebuild(session.threadId, session.requesterId, summary);
     }
   }
 
@@ -411,9 +433,11 @@ public final class CodingFlow {
     }
   }
 
-  private static void requestRebuild(final String requester, final String summary) {
-    RebuildSummaryReporter.recordRebuildRequest(CMD_CHANNEL_ID, requester, "coding: " + summary);
-    logger.info("[CODING] task complete, requesting rebuild (exit 42), summary -> #cmd");
+  private static void requestRebuild(final String threadId, final String requester,
+      final String summary) {
+    RebuildSummaryReporter.recordRebuildRequest(threadId, requester, "coding: " + summary);
+    logger.info("[CODING] task complete, requesting rebuild (exit 42), summary -> thread {}",
+        threadId);
     System.exit(42);
   }
 

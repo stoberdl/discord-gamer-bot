@@ -162,6 +162,12 @@ public final class MessageListener extends ListenerAdapter {
         }
         return;
       }
+      if (cs == null && !messageContent.isBlank()
+          && com.projects.coding.CodingFlow.resumeFromMessage(
+              event.getJDA(), event.getChannel().getId(), messageContent,
+              event.getAuthor().getId())) {
+        return;
+      }
     }
 
     if (messageContent.equalsIgnoreCase("cluck") || messageContent.equalsIgnoreCase("!cluck")) {

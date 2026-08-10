@@ -95,6 +95,7 @@ public final class ThreadCleanupScheduler {
     try {
       ClaudeStreamSession.closeThread(thread.getId());
       CodingSessionManager.remove(thread.getId());
+      CodingSessionStore.remove(thread.getId());
       thread.delete().complete();
       logger.info("[THREAD-CLEANUP] Deleted {} thread: {} (created {})",
           type, thread.getName(), thread.getTimeCreated());

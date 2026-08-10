@@ -136,12 +136,24 @@ public final class ClaudeStreamSession implements AutoCloseable {
 
   // ── lifecycle ─────────────────────────────────────────────────────────────
 
+  /** Starts (or reuses) a live session for a thread with no resume context. */
+  public static ClaudeStreamSession forThread(final String threadId, final String model,
+      final String systemPrompt, final String allowedTools) {
+    return forThread(threadId, model, systemPrompt, allowedTools, null);
+  }
+
   /**
    * The live session for a thread, starting one if needed. Returns null if the process
    * could not be started.
+   *
+   * <p>{@code resumeSessionId} only matters when a NEW process has to be spawned - i.e. the
+   * thread has no live process (fresh start, or after a bot restart). When it is non-blank the
+   * process is started with {@code --resume}, so the reopened session keeps the context of the
+   * earlier one. When an existing live process is found it is returned as-is and the resume id
+   * is ignored (the context is already loaded).
    */
   public static ClaudeStreamSession forThread(final String threadId, final String model,
-      final String systemPrompt, final String allowedTools) {
+      final String systemPrompt, final String allowedTools, final String resumeSessionId) {
     final ClaudeStreamSession existing = LIVE.get(threadId);
     if (existing != null && existing.isAlive()) {
       return existing;
@@ -168,6 +180,13 @@ public final class ClaudeStreamSession implements AutoCloseable {
           "--verbose",
           "--dangerously-skip-permissions",
           "--model", model));
+      // Resume the earlier claude session when we have one (a restart, or a reaped process):
+      // this reloads its plan/context instead of starting cold. --resume takes exactly one
+      // value, so it is safe to place before the variadic --allowedTools below.
+      if (resumeSessionId != null && !resumeSessionId.isBlank()) {
+        cmd.add("--resume");
+        cmd.add(resumeSessionId);
+      }
       // --allowedTools is variadic and swallows whatever follows it, so a single-value
       // flag must sit between it and anything positional. Same trap as the old path.
       cmd.add("--allowedTools");

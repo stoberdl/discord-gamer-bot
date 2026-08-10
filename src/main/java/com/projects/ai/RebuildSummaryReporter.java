@@ -20,7 +20,24 @@ import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * After a {@code !rebuild}-triggered restart, posts a short Claude (Haiku)
+ * summary of what code changed in the rebuild's commit.
+ *
+ * <p><b>Routing:</b> the summary goes back to the channel/thread the request came
+ * from - the coding thread for a coding-session rebuild, or wherever {@code ree}
+ * was typed - <b>not</b> a DM. A DM is only sent when the request explicitly asked
+ * for one ({@code dm=true}). Earlier this always DM'd the requester, which meant a
+ * rebuild kicked off from a channel or coding thread notified the user privately
+ * instead of in the place they were working.
+ *
+ * <p>State files live under {@code logs/} (git-ignored):
+ * <ul>
+ *   <li>{@code rebuild_request.json} - channel/user of the !rebuild request.
+ *   <li>{@code rebuild_status.txt} - written by the rebuild wrapper on failure.
+ *   <li>{@code last_summarized_commit.txt} - guards against re-summarizing.
+ * </ul>
+ */
 public final class RebuildSummaryReporter {
   private static final Logger logger = LoggerFactory.getLogger(RebuildSummaryReporter.class);
 
@@ -83,15 +100,30 @@ public final class RebuildSummaryReporter {
 
   private RebuildSummaryReporter() {}
 
-  
+  /**
+   * Records a {@code !rebuild} request so the next startup can report back in the channel/thread
+   * it came from. Use this overload for the normal case; the summary is posted to {@code channelId},
+   * never DM'd.
+   */
   public static void recordRebuildRequest(final String channelId, final String userId,
       final String instruction) {
+    recordRebuildRequest(channelId, userId, instruction, false);
+  }
+
+  /**
+   * Records a {@code !rebuild} request. When {@code dm} is true the summary is DM'd to
+   * {@code userId} instead of being posted to {@code channelId} - only for requests that
+   * explicitly asked to be DM'd.
+   */
+  public static void recordRebuildRequest(final String channelId, final String userId,
+      final String instruction, final boolean dm) {
     try {
       Files.createDirectories(REQUEST_FILE.getParent());
       final JsonObject o = new JsonObject();
       o.addProperty("channelId", channelId);
       o.addProperty("userId", userId);
       o.addProperty("instruction", instruction == null ? "" : instruction);
+      o.addProperty("dm", dm);
       Files.writeString(REQUEST_FILE, new Gson().toJson(o), StandardCharsets.UTF_8);
     } catch (final IOException e) {
       logger.error("Failed to record rebuild request", e);
@@ -112,10 +144,17 @@ public final class RebuildSummaryReporter {
   private static void runReport(final JDA jda) {
     if (!Files.exists(REQUEST_FILE)) {
       return;    }
-    final String userId = readUserId();
-    final MessageChannel channel = resolveDmChannel(jda, userId);
+    final String request = readRequest();
+    final String userId = parseRequestField(request, "userId");
+    final String channelId = parseRequestField(request, "channelId");
+    final boolean dm = wantsDm(request);
+    // Default: post back where the request came from. DM only when it explicitly asked to be.
+    final MessageChannel channel = dm
+        ? resolveDmChannel(jda, userId)
+        : resolveChannel(jda, channelId);
     if (channel == null) {
-      logger.warn("[text kept private]", userId);
+      logger.warn("Rebuild summary: could not resolve target (dm={}, user={}, channel={})",
+          dm, userId, channelId);
       cleanup();
       return;
     }
@@ -293,12 +332,39 @@ public final class RebuildSummaryReporter {
     }
   }
 
-  private static String readUserId() {
+  /**
+   * Resolves the originating channel or thread by id. Works for both text channels and coding
+   * threads (both are {@link MessageChannel}s); returns null when it is not in cache - e.g. an
+   * archived thread the restart did not reload - so we skip rather than fall back to a DM.
+   */
+  private static MessageChannel resolveChannel(final JDA jda, final String channelId) {
+    if (channelId == null || channelId.isBlank()) {
+      return null;
+    }
     try {
-      return parseRequestField(Files.readString(REQUEST_FILE), "userId");
+      return jda.getChannelById(MessageChannel.class, channelId);
+    } catch (final RuntimeException e) {
+      logger.warn("Rebuild summary: channel lookup failed for {}: {}", channelId, e.getMessage());
+      return null;
+    }
+  }
+
+  private static String readRequest() {
+    try {
+      return Files.readString(REQUEST_FILE);
     } catch (final IOException e) {
       logger.error("Could not read rebuild_request.json", e);
       return null;
+    }
+  }
+
+  /** True only when the request explicitly asked to be DM'd; defaults to false. */
+  static boolean wantsDm(final String json) {
+    try {
+      final JsonObject o = JsonParser.parseString(json).getAsJsonObject();
+      return o.has("dm") && !o.get("dm").isJsonNull() && o.get("dm").getAsBoolean();
+    } catch (final RuntimeException e) {
+      return false;
     }
   }
 
