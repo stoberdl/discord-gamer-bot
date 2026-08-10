@@ -60,9 +60,6 @@ public final class DiscordLogAppender extends AppenderBase<ILoggingEvent> {
   private static final String GREEN = ESC + "32m";
   private static final String GREEN_BOLD = ESC + "1;32m";
 
-  
-  static final String PLAYER1_MENTION = "<@100000000000000001>";
-
   private static final DateTimeFormatter TIME_FMT =
       DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.of("America/Chicago"));
 
@@ -114,7 +111,8 @@ public final class DiscordLogAppender extends AppenderBase<ILoggingEvent> {
     final String line = format(event);
     synchronized (queue) {
       while (queue.size() >= MAX_BUFFERED_LINES) {
-        queue.pollFirst();      }
+        queue.pollFirst(); // drop oldest to bound memory if Discord is unreachable
+      }
       queue.addLast(line);
     }
   }
@@ -199,11 +197,6 @@ public final class DiscordLogAppender extends AppenderBase<ILoggingEvent> {
     return "```ansi\n" + chunk + "\n```";
   }
 
-  
-  static String withMention(final String wrappedChunk) {
-    return PLAYER1_MENTION + "\n" + wrappedChunk;
-  }
-
   private void flush() {
     final JDA local = jda;
     if (local == null) {
@@ -219,7 +212,7 @@ public final class DiscordLogAppender extends AppenderBase<ILoggingEvent> {
         break;
       }
       try {
-        channel.sendMessage(withMention(wrap(chunk))).queue(null, error -> {});
+        channel.sendMessage(wrap(chunk)).queue(null, error -> {});
       } catch (final RuntimeException ignored) {
         // Never let logging shipment break the app.
       }
@@ -234,7 +227,8 @@ public final class DiscordLogAppender extends AppenderBase<ILoggingEvent> {
   static int safeSplitIndex(final String line, final int limit) {
     final int esc = line.lastIndexOf('\u001B', limit - 1);
     if (esc >= 0 && line.indexOf('m', esc) >= limit) {
-      return esc;    }
+      return esc; // the sequence starting here does not finish before the cut
+    }
     return limit;
   }
 
@@ -249,11 +243,14 @@ public final class DiscordLogAppender extends AppenderBase<ILoggingEvent> {
         String line = queue.peekFirst();
         if (line.length() > CHUNK_SOFT_LIMIT) {
           if (sb.length() > 0) {
-            break;          }
+            break; // ship what we have; the long line goes next tick
+          }
           queue.pollFirst();
           final int cut = safeSplitIndex(line, CHUNK_SOFT_LIMIT);
           final String head = line.substring(0, cut);
-          queue.addFirst(line.substring(cut));          return head + RESET;
+          queue.addFirst(line.substring(cut)); // requeue remainder
+          // Close any colour the head was left in, so the fence never ends mid-sequence.
+          return head + RESET;
         }
         if (sb.length() > 0 && sb.length() + 1 + line.length() > CHUNK_SOFT_LIMIT) {
           break;

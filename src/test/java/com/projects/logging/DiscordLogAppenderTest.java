@@ -76,19 +76,12 @@ class DiscordLogAppenderTest {
     assertTrue(wrapped.endsWith("\n```"), wrapped);
   }
 
-  
+  /** Log posts must not @-mention anyone - the per-message ping was removed. */
   @Test
-  void everyMessageMentionsPlayer1() {
-    final String out = DiscordLogAppender.withMention(DiscordLogAppender.wrap("scraper log"));
-    assertTrue(out.startsWith("<@100000000000000001>"), out);
-    assertEquals(DiscordLogAppender.PLAYER1_MENTION, "<@100000000000000001>");
-  }
-
-  
-  @Test
-  void mentionSitsOutsideTheAnsiFence() {
-    final String out = DiscordLogAppender.withMention(DiscordLogAppender.wrap("hello"));
-    assertTrue(out.indexOf("<@100000000000000001>") < out.indexOf("```ansi"), out);
+  void logPostsCarryNoMention() {
+    final String out = DiscordLogAppender.wrap("scraper log");
+    assertFalse(out.contains("<@"), out);
+    assertTrue(out.startsWith("```ansi"), out);
   }
 
   /**
