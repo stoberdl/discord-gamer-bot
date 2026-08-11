@@ -46,13 +46,22 @@ class RecurringReminderSchedulerTest {
 
   @Test
   @DisplayName("[text kept private]")
-  void halfPastEntriesArePermanentlyDisabled() {
-    final JsonObject hours = entry("{\"minute\":30,\"hours\":[10,13,16,19,22]}");
-    assertFalse(RecurringReminderScheduler.matchesSchedule(hours, at(10, 30)), "listed hour");
-    assertFalse(RecurringReminderScheduler.matchesSchedule(hours, at(22, 30)), "listed hour");
+  void halfPastHoursEntryFiresAtEachListedHour() {
+    final JsonObject r = entry("{\"minute\":30,\"hours\":[9,12,15,18,21]}");
+    assertTrue(RecurringReminderScheduler.matchesSchedule(r, at(9, 30)), "9:30");
+    assertTrue(RecurringReminderScheduler.matchesSchedule(r, at(12, 30)), "12:30");
+    assertTrue(RecurringReminderScheduler.matchesSchedule(r, at(15, 30)), "15:30");
+    assertTrue(RecurringReminderScheduler.matchesSchedule(r, at(18, 30)), "18:30");
+    assertTrue(RecurringReminderScheduler.matchesSchedule(r, at(21, 30)), "21:30");
+  }
 
-    final JsonObject range = entry("{\"minute\":30,\"startHour\":7,\"endHour\":23}");
-    assertFalse(RecurringReminderScheduler.matchesSchedule(range, at(15, 30)), "within window");
+  @Test
+  @DisplayName("[text kept private]")
+  void halfPastHoursEntryIgnoresOtherTimes() {
+    final JsonObject r = entry("{\"minute\":30,\"hours\":[9,12,15,18,21]}");
+    assertFalse(RecurringReminderScheduler.matchesSchedule(r, at(10, 30)), "unlisted hour");
+    assertFalse(RecurringReminderScheduler.matchesSchedule(r, at(9, 29)), "wrong minute");
+    assertFalse(RecurringReminderScheduler.matchesSchedule(r, at(9, 0)), "wrong minute");
   }
 
   @Test

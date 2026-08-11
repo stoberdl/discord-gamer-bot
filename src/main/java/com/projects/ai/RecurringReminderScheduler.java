@@ -27,8 +27,6 @@ import org.slf4j.LoggerFactory;
 public final class RecurringReminderScheduler {
 
   private static final Logger logger = LoggerFactory.getLogger(RecurringReminderScheduler.class);
-  
-  private static final int DISABLED_MINUTE = 30;
   private static final Path CONFIG_FILE = Path.of("data", "recurring_reminders.json");
   private static final Path STATE_FILE = Path.of("data", "recurring_reminders_state.json");
   private static final Gson GSON = new Gson();
@@ -113,9 +111,6 @@ public final class RecurringReminderScheduler {
   
   static boolean matchesSchedule(final JsonObject r, final ZonedDateTime now) {
     final int minute = r.get("minute").getAsInt();
-    if (minute == DISABLED_MINUTE) {
-      return false;
-    }
     if (now.getMinute() != minute) {
       return false;
     }
