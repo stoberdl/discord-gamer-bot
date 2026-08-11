@@ -1589,10 +1589,10 @@ public final class DiscordCommandExecutor {
         return "[set_reminder: missing required fields: user_id, message, trigger_time]";
       }
 
-      final boolean dm = cmd.has("dm") && cmd.get("dm").getAsBoolean();
-      final String targetChannelId = dm
-          ? ReminderScheduler.dmTarget(userId)
-          : (cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId);
+      // Reminders are always delivered to the user's DMs, never posted in-channel (per user
+      // request). Any channel_id/dm hint in the command is ignored - the DM marker is persisted
+      // via channel_id so the reminder still fires as a DM after a restart replay.
+      final String targetChannelId = ReminderScheduler.dmTarget(userId);
 
       final java.time.OffsetDateTime triggerTime = java.time.OffsetDateTime.parse(triggerTimeStr);
       return ReminderScheduler.schedule(userId, targetChannelId, message, triggerTime);
