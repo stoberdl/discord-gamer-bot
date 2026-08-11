@@ -75,6 +75,18 @@ class RecurringReminderSchedulerTest {
 
   @Test
   @DisplayName("[text kept private]")
+  void hourlyBoostEntryFiresEveryWakingHour() {
+    final JsonObject r = entry("{\"minute\":9,\"startHour\":7,\"endHour\":23}");
+    for (int hour = 7; hour <= 23; hour++) {
+      assertTrue(RecurringReminderScheduler.matchesSchedule(r, at(hour, 9)), "fires at " + hour + ":09");
+      assertFalse(RecurringReminderScheduler.matchesSchedule(r, at(hour, 10)), "wrong minute at " + hour);
+    }
+    assertFalse(RecurringReminderScheduler.matchesSchedule(r, at(6, 9)), "before waking window");
+    assertFalse(RecurringReminderScheduler.matchesSchedule(r, at(0, 9)), "overnight, outside window");
+  }
+
+  @Test
+  @DisplayName("[text kept private]")
   void rangeEntryRejectsOutsideWindow() {
     final JsonObject r = entry("{\"minute\":9,\"startHour\":7,\"endHour\":23}");
     assertFalse(RecurringReminderScheduler.matchesSchedule(r, at(6, 9)), "before window");
