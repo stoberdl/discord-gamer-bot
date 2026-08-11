@@ -163,6 +163,7 @@ public final class CodingLiveView implements ClaudeStreamSession.Listener {
       case "WebSearch", "WebFetch" -> touch("🌐 " + truncate(
           input.has("query") ? str(input, "query") : str(input, "url"), 90));
       case "Agent" -> touch("🤖 subagent: " + truncate(str(input, "description"), 70));
+      case "TodoWrite" -> touch("📋 checklist updated");
       default -> touch("🔧 " + name);
     }
   }

@@ -73,6 +73,7 @@ public final class DiscordCommandExecutor {
     final List<String> gifUrls = new ArrayList<>();
     final Matcher matcher = CMD_PATTERN.matcher(rawResponse);
     final StringBuilder cleanedText = new StringBuilder();
+    boolean codingSessionStarted = false;
     int lastEnd = 0;
 
     // Resolve guild once
@@ -232,6 +233,7 @@ public final class DiscordCommandExecutor {
             final String reqUserId = requestingUser != null ? requestingUser.getId() : null;
             if (reqUserId != null && com.projects.botconfig.AiConfig.isFullToolsUser(reqUserId)) {
               com.projects.coding.CodingFlow.startFromChannel(jda, channelId, triggerMessageId, reqUserId, request);
+              codingSessionStarted = true;
             } else {
               resultText = "[text kept private]";
             }
@@ -258,7 +260,11 @@ public final class DiscordCommandExecutor {
           case "edit_event" -> resultText = executeEditEvent(guild, cmd, requestingUser);
           case "set_voice_status" -> resultText = executeSetVoiceStatus(guild, cmd, requestingUser);
 
-          default -> logger.warn("Unknown command action: {}", action);
+          default -> {
+            logger.warn("Unknown command action: {}", action);
+            // Surface it: a silently-dropped CMD is how "fired but nothing happened" starts.
+            resultText = "[⚠️ unknown action: " + action + " — nothing was executed]";
+          }
         }
 
         if (resultText != null) {
@@ -266,13 +272,18 @@ public final class DiscordCommandExecutor {
         }
       } catch (final Exception e) {
         logger.error("[text kept private]", json, e);
+        // Never swallow a failed CMD silently: the model (and the user) must see it failed,
+        // or the reply reads as a success for an action that never happened.
+        final String reason = e.getMessage() != null ? e.getMessage()
+            : e.getClass().getSimpleName();
+        cleanedText.append("[⚠️ command failed: ").append(reason).append("]");
       }
     }
 
     cleanedText.append(rawResponse, lastEnd, rawResponse.length());
     final String substituted = FlairWordList.applySubstitution(cleanedText.toString().trim());
     final String finalText = suppressUrlEmbeds(substituted);
-    return new Result(finalText, embeds, imagePaths, gifUrls);
+    return new Result(finalText, embeds, imagePaths, gifUrls, codingSessionStarted);
   }
 
 
@@ -1805,32 +1816,27 @@ public final class DiscordCommandExecutor {
       final StringBuilder stdout = new StringBuilder();
       final StringBuilder stderr = new StringBuilder();
 
-      final Thread stderrThread = Thread.startVirtualThread(() -> {
-        try (BufferedReader reader = new BufferedReader(
-            new InputStreamReader(process.getErrorStream(), StandardCharsets.UTF_8))) {
-          String line;
-          while ((line = reader.readLine()) != null) {
-            stderr.append(line).append("\n");
-          }
-        } catch (final Exception ignored) {}
-      });
-
-      try (BufferedReader reader = new BufferedReader(
-          new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-        String line;
-        while ((line = reader.readLine()) != null) {
-          stdout.append(line);
-        }
-      }
+      // Both pipes are drained on their own threads. Draining stdout on this
+      // thread instead would block until the child closes it, which a wedged
+      // Chromium never does - that made the waitFor timeout below unreachable
+      // and let one render hang for 8.5 minutes holding this thread.
+      final Thread stdoutThread = Thread.startVirtualThread(
+          () -> drainStream(process.getInputStream(), stdout));
+      final Thread stderrThread = Thread.startVirtualThread(
+          () -> drainStream(process.getErrorStream(), stderr));
 
       final boolean finished = process.waitFor(RENDER_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-      stderrThread.join(3000);
 
       if (!finished) {
-        process.destroyForcibly();
-        logger.warn("Card render timed out");
+        killProcessTree(process);
+        logger.warn("Card render timed out after {}s - killed node and Chromium",
+            RENDER_TIMEOUT_SECONDS);
         return null;
       }
+
+      // Killing the process closes both pipes, so these always terminate.
+      stdoutThread.join(3000);
+      stderrThread.join(3000);
 
       if (!stderr.isEmpty()) {
         logger.warn("Card render stderr: {}", stderr.toString().trim());
@@ -1854,6 +1860,29 @@ public final class DiscordCommandExecutor {
       logger.error("Failed to render card", e);
       return null;
     }
+  }
+
+  /** Reads a child stream to EOF into {@code sink}; the caller joins before reading it. */
+  private static void drainStream(final java.io.InputStream in, final StringBuilder sink) {
+    try (BufferedReader reader =
+        new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+      String line;
+      while ((line = reader.readLine()) != null) {
+        sink.append(line).append('\n');
+      }
+    } catch (final Exception ignored) {
+      // A killed child closes the pipe mid-read; nothing useful to report.
+    }
+  }
+
+  /**
+   * Force-kills a render subprocess and everything under it. node leaves its
+   * Chromium behind when killed on its own, so descendants are collected first
+   * (the parent's exit would otherwise reparent and hide them).
+   */
+  private static void killProcessTree(final Process process) {
+    process.descendants().forEach(ProcessHandle::destroyForcibly);
+    process.destroyForcibly();
   }
 
   private static String executeFetchImage(final JsonObject cmd) {
@@ -2405,7 +2434,8 @@ public final class DiscordCommandExecutor {
     return sb.append("]").toString();
   }
 
-  public record Result(String text, List<MessageEmbed> embeds, List<String> imagePaths, List<String> gifUrls) {
+  public record Result(String text, List<MessageEmbed> embeds, List<String> imagePaths,
+      List<String> gifUrls, boolean codingSessionStarted) {
     public boolean hasEmbeds() { return embeds != null && !embeds.isEmpty(); }
     public boolean hasText() { return text != null && !text.isEmpty(); }
     public boolean hasImages() { return imagePaths != null && !imagePaths.isEmpty(); }

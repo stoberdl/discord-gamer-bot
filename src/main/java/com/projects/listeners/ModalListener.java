@@ -5,7 +5,6 @@ import com.projects.coding.CodingFlow;
 import com.projects.coding.CodingSession;
 import com.projects.coding.CodingSessionManager;
 import java.util.Objects;
-import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.dv8tion.jda.api.interactions.components.buttons.Button;
@@ -65,16 +64,18 @@ public final class ModalListener extends ListenerAdapter {
       return;
     }
 
-    final MessageEmbed locked =
-        CodingFlow.buildQuestionEmbed(session, "✏️ " + CodingFlow.truncate(answer, 200));
     if (event.getMessage() != null) {
-      event.editMessageEmbeds(locked).setComponents().queue();
+      event.editMessage(CodingFlow.truncate(
+              event.getMessage().getContentRaw() + "\n✏️ " + CodingFlow.truncate(answer, 200),
+              1990))
+          .setComponents().queue();
     } else {
       event.deferEdit().queue();
       CodingFlow.lockQuestionMessage(session, event.getJDA(), "✏️ " + answer);
     }
     CodingFlow.continueWithAnswer(session,
-        "The user typed a custom answer: \"" + answer + "\". Proceed.", event.getJDA());
+        "The user answered: \"" + answer + "[text kept private]"
+        + "[text kept private]", event.getJDA());
   }
 
   private void handleReadyAtModal(final ModalInteractionEvent event, final String modalId) {

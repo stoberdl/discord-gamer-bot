@@ -48,4 +48,41 @@ class CodingTurnResultTest {
     final CodingTurnResult r = CodingTurnResult.parse("oops %%CODE{not valid json}%%");
     assertEquals("info", r.status);
   }
+
+  @Test
+  void parsesPlanWithRequirements() {
+    final String raw = "Here's the plan.\n"
+        + "%%CODE{\"status\":\"plan\",\"plan\":\"add a /ping command\","
+        + "\"requirements\":[\"register /ping\",\"reply under 100ms\",\"add a unit test\"]}%%";
+    final CodingTurnResult r = CodingTurnResult.parse(raw);
+    assertEquals("plan", r.status);
+    assertEquals("add a /ping command", r.plan);
+    assertEquals(3, r.requirements.size());
+    assertEquals("register /ping", r.requirements.get(0));
+    assertTrue(r.verdicts.isEmpty());
+  }
+
+  @Test
+  void parsesDoneWithVerdictsAndFindsUnmet() {
+    final String raw = "%%CODE{\"status\":\"done\",\"summary\":\"did it\",\"files\":[\"A.java\"],"
+        + "\"verdicts\":[{\"req\":\"register /ping\",\"status\":\"met\",\"evidence\":\"compiles\"},"
+        + "{\"req\":\"add a unit test\",\"status\":\"unmet\",\"evidence\":\"ran out of scope\"},"
+        + "{\"req\":\"reply fast\",\"status\":\"cant_verify\"}]}%%";
+    final CodingTurnResult r = CodingTurnResult.parse(raw);
+    assertEquals("done", r.status);
+    assertEquals(3, r.verdicts.size());
+    assertTrue(r.verdicts.get(0).met());
+    assertEquals(2, r.unmetVerdicts().size());
+    assertEquals("add a unit test", r.unmetVerdicts().get(0).req());
+    assertEquals("cant_verify", r.unmetVerdicts().get(1).status());
+  }
+
+  @Test
+  void doneWithoutVerdictsStillParses() {
+    final CodingTurnResult r = CodingTurnResult.parse(
+        "%%CODE{\"status\":\"done\",\"summary\":\"typo fix\",\"files\":[\"B.java\"]}%%");
+    assertEquals("done", r.status);
+    assertTrue(r.verdicts.isEmpty());
+    assertTrue(r.requirements.isEmpty());
+  }
 }

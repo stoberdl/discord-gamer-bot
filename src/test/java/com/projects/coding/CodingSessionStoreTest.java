@@ -41,5 +41,27 @@ class CodingSessionStoreTest {
     assertEquals("only-session", back.get("thread-x").sessionId());
     assertNull(back.get("thread-x").requesterId());
     assertNull(back.get("thread-x").parentChannelId());
+    assertTrue(back.get("thread-x").requirements().isEmpty());
+    assertTrue(back.get("thread-x").unmet().isEmpty());
+    assertEquals(0, back.get("thread-x").attempts());
+    assertTrue(!back.get("thread-x").pendingVerify());
+  }
+
+  @Test
+  void roundTripsPlanAndVerifyState() {
+    final Map<String, CodingSessionStore.Record> map = new LinkedHashMap<>();
+    map.put("thread-p", new CodingSessionStore.Record("sess-p", "user-p", "chan-p",
+        java.util.List.of("req one", "req two"), "small refactor",
+        java.util.List.of("req two"), 1, true));
+
+    final Map<String, CodingSessionStore.Record> back =
+        CodingSessionStore.deserialize(CodingSessionStore.serialize(map));
+
+    final CodingSessionStore.Record r = back.get("thread-p");
+    assertEquals(java.util.List.of("req one", "req two"), r.requirements());
+    assertEquals("small refactor", r.approach());
+    assertEquals(java.util.List.of("req two"), r.unmet());
+    assertEquals(1, r.attempts());
+    assertTrue(r.pendingVerify());
   }
 }

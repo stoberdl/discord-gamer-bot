@@ -788,10 +788,35 @@ function buildLaunchOpts(execPath) {
   return launchOpts;
 }
 
+const HARD_TIMEOUT_MS = 60000;
+// browser.close() is itself a CDP round-trip, so it hangs on exactly the
+// browsers most in need of teardown. Past this we stop asking and SIGKILL.
+const CLOSE_TIMEOUT_MS = 5000;
+
+// Browser currently owned by renderOnce, so a bail-out can SIGKILL it rather
+// than orphaning a headless Chromium on the host.
+let activeBrowser = null;
+
+// Closes the browser, or kills it outright if the graceful close stalls.
+async function closeBrowser(browser) {
+  const proc = browser.process();
+  let timer;
+  const killed = new Promise(resolve => {
+    timer = setTimeout(() => {
+      console.error('browser.close() stalled - SIGKILLing Chromium');
+      try { if (proc) proc.kill('SIGKILL'); } catch (e) {  }
+      resolve();
+    }, CLOSE_TIMEOUT_MS);
+  });
+  await Promise.race([browser.close().catch(() => {}), killed]);
+  clearTimeout(timer);
+}
+
 // One render attempt: launch, screenshot the .card, tear down. The browser is
 // always closed in finally so a failed attempt can't leak a Chromium process.
 async function renderOnce(html, launchOpts) {
   const browser = await puppeteer.launch(launchOpts);
+  activeBrowser = browser;
   try {
     const page = await browser.newPage();
     // Viewport must be at least as wide as the card or the screenshot clips it.
@@ -806,7 +831,8 @@ async function renderOnce(html, launchOpts) {
     await card.screenshot({ path: tmpFile, omitBackground: true });
     return tmpFile;
   } finally {
-    await browser.close().catch(() => {});
+    activeBrowser = null;
+    await closeBrowser(browser);
   }
 }
 
@@ -822,9 +848,23 @@ async function main() {
 }
 
 if (require.main === module) {
+  // Backstop: bail out on our own clock so the caller logs a failure instead of
+  // waiting forever. unref() so a healthy render is never held open by the timer.
+  const watchdog = setTimeout(() => {
+    console.error(`Card render exceeded ${HARD_TIMEOUT_MS}ms - aborting`);
+    if (activeBrowser) {
+      try { activeBrowser.process().kill('SIGKILL'); } catch (e) {  }
+    }
+    process.exit(1);
+  }, HARD_TIMEOUT_MS);
+  watchdog.unref();
+
   main()
-    .then(tmpFile => process.stdout.write(tmpFile))
-    .catch(err => { console.error(err); process.exit(1); });
+    .then(tmpFile => { clearTimeout(watchdog); process.stdout.write(tmpFile); })
+    .catch(err => { clearTimeout(watchdog); console.error(err); process.exit(1); });
 }
 
-module.exports = { buildLaunchOpts, resolveExecPath, renderOnce };
+module.exports = {
+  buildLaunchOpts, resolveExecPath, renderOnce, closeBrowser,
+  HARD_TIMEOUT_MS, CLOSE_TIMEOUT_MS,
+};

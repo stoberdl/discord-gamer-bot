@@ -8,7 +8,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-const { buildLaunchOpts, resolveExecPath, renderOnce } = require('./render-card.js');
+const {
+  buildLaunchOpts, resolveExecPath, renderOnce, closeBrowser, HARD_TIMEOUT_MS,
+} = require('./render-card.js');
 
 test('[text kept private]', () => {
   const opts = buildLaunchOpts();
@@ -41,3 +43,37 @@ test('renderOnce is exported so main() can retry a failed attempt on a fresh bro
   // fully owns one browser lifecycle; guard against it being dropped.
   assert.strictEqual(typeof renderOnce, 'function');
 });
+
+
+test('a hard timeout bounds the whole render and fires before the caller gives up', () => {
+  // Java's DiscordCommandExecutor.RENDER_TIMEOUT_SECONDS is 90s. Ours must be
+  // lower so node aborts itself first and the caller gets a real exit code and
+  // stderr, rather than being killed mid-flight with no explanation.
+  assert.ok(HARD_TIMEOUT_MS > 0, 'hard timeout must be set');
+  assert.ok(HARD_TIMEOUT_MS < 90000, 'hard timeout must fire before the 90s Java backstop');
+});
+
+test('closeBrowser resolves normally when the browser closes cleanly', async () => {
+  let killed = false;
+  const browser = {
+    close: async () => {},
+    process: () => ({ kill: () => { killed = true; } }),
+  };
+  await closeBrowser(browser);
+  assert.strictEqual(killed, false, 'a clean close must not SIGKILL the browser');
+});
+
+test('closeBrowser SIGKILLs Chromium when the graceful close hangs', async () => {
+  // The exact 8.5-minute stall: close() never settles. Without the race here
+  // the await sits forever and no timeout in the process can end it.
+  let signal = null;
+  const browser = {
+    close: () => new Promise(() => {}),    process: () => ({ kill: sig => { signal = sig; } }),
+  };
+  await closeBrowser(browser);
+  assert.strictEqual(signal, 'SIGKILL', 'a stalled close must escalate to SIGKILL');
+});
+
+test('closeBrowser survives a browser with no process handle', async () => {
+  const browser = { close: () => new Promise(() => {}), process: () => null };
+  await closeBrowser(browser);});

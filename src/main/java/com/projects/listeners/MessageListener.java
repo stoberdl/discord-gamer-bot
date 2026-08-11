@@ -71,6 +71,19 @@ public final class MessageListener extends ListenerAdapter {
   /** Claude asking the user a blocking question mid-chat: %%ASK{"question":"..."}%% */
   private static final Pattern ASK_PATTERN = Pattern.compile("%%ASK(\\{.*?\\})%%", Pattern.DOTALL);
 
+  /**
+   * First-person claim of a bot-code change. Deliberately narrow (first person + past-tense
+   * change verb + code-ish object within the same sentence) so ordinary gaming chat about
+   * "fixing" things never trips it - it exists to catch the bot claiming ITS code changed
+   * when no coding session ran.
+   */
+  private static final Pattern CODE_CLAIM_PATTERN = Pattern.compile(
+      "(?i)\\bi(?:'?ve)?\\s+(?:just\\s+)?"
+      + "(?:added|fixed|changed|updated|patched|implemented|refactored|rewrote|wired)\\b"
+      + "[^.\\n]{0,60}?"
+      + "\\b(?:the\\s+)?(?:code|class|method|listener|handler|scheduler|prompt|config|"
+      + "claude\\s?\\.?md|\\.java\\b|json\\b)");
+
   private static final List<String> MEMBER9_LOSS_ROASTS = Arrays.asList(
       "Bredda... another loss? Your LP dropping faster than your metabolism. Go eat a salad and think about what you did.",
       "DEFEAT. Again. Member9 you are built like a geographical feature and you play like one too - slow, immovable, and everyone walks around you.",
@@ -962,7 +975,12 @@ public final class MessageListener extends ListenerAdapter {
           event.getChannel().sendMessageEmbeds(result.embeds()).queue();
         }
         if (result.hasText()) {
-          final String textToSend = result.text();
+          String textToSend = result.text();
+          if (!result.codingSessionStarted() && CODE_CLAIM_PATTERN.matcher(textToSend).find()) {
+            logger.warn("[text kept private]");
+            textToSend += "[text kept private]"
+                + "nothing was actually changed";
+          }
           // Log with model metadata in header (no footer in body)
           final String logModel = finalFlairOverride ? finalModel + "/flair" : finalModel;
           ConversationLogger.logResponse(textToSend, logModel);

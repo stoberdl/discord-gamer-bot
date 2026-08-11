@@ -1,13 +1,11 @@
 package com.projects.coding;
 
+import com.google.gson.JsonObject;
 import com.projects.ai.ClaudeCliRunner;
 import com.projects.ai.RebuildSummaryReporter;
-import java.awt.Color;
 import java.util.ArrayList;
 import java.util.List;
-import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.JDA;
-import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.emoji.Emoji;
 import net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
@@ -97,9 +95,6 @@ public final class CodingFlow {
       final String userId, final String requestText, final JDA jda) {
     final CodingSession session = new CodingSession(thread.getId(), userId, parentChannelId);
     CodingSessionManager.put(session);
-    thread.sendMessage(
-        "[text kept private]"
-        + "or when it's done (then I auto-rebuild).").queue();
     Thread.startVirtualThread(() -> runTurn(thread, session, requestText, userId, jda));
   }
 
@@ -107,7 +102,9 @@ public final class CodingFlow {
   public static void continueFromMessage(final CodingSession session, final String text,
       final JDA jda) {
     lockQuestionMessage(session, jda, "✏️ " + truncate(text, 200));
-    continueWithAnswer(session, "The user answered: \"" + text + "\". Proceed.", jda);
+    continueWithAnswer(session, "The user answered: \"" + text + "\". If you were awaiting plan"
+        + "[text kept private]",
+        jda);
   }
 
   
@@ -117,18 +114,22 @@ public final class CodingFlow {
     if (rec == null) {
       return false;
     }
-    final CodingSession session =
-        new CodingSession(threadId, rec.requesterId(), rec.parentChannelId());
-    session.sessionId = rec.sessionId();    session.status = CodingSession.Status.AWAITING_ANSWER;
-    CodingSessionManager.put(session);
-    final ThreadChannel thread = jda.getThreadChannelById(threadId);
-    if (thread != null) {
-      thread.sendMessage("🔄 Picking this coding session back up where it left off…").queue();
-    }
+    final CodingSession session = rehydrate(threadId, rec);
     continueWithAnswer(session,
         "The user sent a new message in this coding thread:\n\"" + text + "\"\nPlease continue.",
         jda);
     return true;
+  }
+
+  
+  static CodingSession rehydrate(final String threadId, final CodingSessionStore.Record rec) {
+    final CodingSession session =
+        new CodingSession(threadId, rec.requesterId(), rec.parentChannelId());
+    session.sessionId = rec.sessionId();    session.status = CodingSession.Status.AWAITING_ANSWER;
+    session.requirements = rec.requirements();
+    session.approach = rec.approach();
+    CodingSessionManager.put(session);
+    return session;
   }
 
   
@@ -178,7 +179,10 @@ public final class CodingFlow {
               view.onThinking(t);
             }
 
-            @Override public void onToolUse(final String n, final com.google.gson.JsonObject i) {
+            @Override public void onToolUse(final String n, final JsonObject i) {
+              if ("TodoWrite".equals(n)) {
+                updateChecklist(thread, session, i);
+              }
               view.onToolUse(n, i);
             }
 
@@ -190,7 +194,7 @@ public final class CodingFlow {
               view.onText(t);
             }
 
-            @Override public void onResultEnvelope(final com.google.gson.JsonObject r) {
+            @Override public void onResultEnvelope(final JsonObject r) {
               ClaudeCliRunner.recordCodingUsage(r, userId);
             }
 
@@ -212,7 +216,7 @@ public final class CodingFlow {
       com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
           "coding-session", session.threadId, userId);
 
-      if (!stream.sendTurn(turnListener, input)) {
+      if (!stream.sendTurn(turnListener, withPlanReminder(session, input))) {
         view.stop();
         thread.sendMessage("⚠️ The coding engine wouldn't accept that turn. Reply to retry.")
             .queue();
@@ -267,6 +271,24 @@ public final class CodingFlow {
   }
 
   
+  static String withPlanReminder(final CodingSession session, final String input) {
+    if (session.requirements.isEmpty()) {
+      return input;
+    }
+    final StringBuilder sb = new StringBuilder(input);
+    sb.append("\n\n[Approved plan reminder - not a user message]\n");
+    if (session.approach != null && !session.approach.isBlank()) {
+      sb.append("Approach: ").append(session.approach).append('\n');
+    }
+    sb.append("Requirements (each needs a verdict before status:done):\n");
+    int i = 1;
+    for (final String r : session.requirements) {
+      sb.append(i++).append(". ").append(r).append('\n');
+    }
+    return sb.toString();
+  }
+
+  
   public static void interruptWith(final CodingSession session, final String text,
       final JDA jda) {
     final ClaudeStreamSession stream = session.stream;
@@ -288,6 +310,7 @@ public final class CodingFlow {
       final CodingTurnResult r) {
     postNarration(thread, r.prose);
     switch (r.status) {
+      case "plan" -> renderPlan(thread, session, r);
       case "need_info" -> renderQuestion(thread, session, r);
       case "done" -> renderDone(thread, session, r);
       case "usage_limit" -> {
@@ -352,6 +375,63 @@ public final class CodingFlow {
     splitNarration(prose, out);
   }
 
+
+  
+  private static void renderPlan(final MessageChannel thread, final CodingSession session,
+      final CodingTurnResult r) {
+    session.pendingRequirements = r.requirements;
+    session.pendingApproach = r.plan;
+    session.status = CodingSession.Status.AWAITING_ANSWER;
+
+    final StringBuilder sb = new StringBuilder("📋 **Plan**");
+    if (r.plan != null && !r.plan.isBlank()) {
+      sb.append('\n').append(r.plan);
+    }
+    if (!r.requirements.isEmpty()) {
+      sb.append("\n**Requirements**");
+      int i = 1;
+      for (final String req : r.requirements) {
+        sb.append('\n').append(i++).append(". ").append(req);
+      }
+    }
+    thread.sendMessage(truncate(sb.toString(), DISCORD_LIMIT))
+        .setActionRow(
+            Button.success("code:" + session.threadId + ":approve", "✅ Approve"),
+            Button.secondary("code:" + session.threadId + ":adjust", "✏️ Adjust"))
+        .queue(msg -> {
+          session.planMessageId = msg.getId();
+          session.questionMessageId = msg.getId();        }, err -> logger.warn("[CODING] failed to post plan: {}", err.getMessage()));
+  }
+
+  
+  public static void approvePlan(final CodingSession session, final JDA jda) {
+    session.requirements = session.pendingRequirements;
+    session.approach = session.pendingApproach;
+    CodingSessionStore.putPlan(session.threadId, session.requirements, session.approach);
+    continueWithAnswer(session, "Plan approved. Implement it now, keeping the TodoWrite"
+        + " checklist in sync as you complete each requirement.", jda);
+  }
+
+
+  
+  public static String questionText(final CodingSession session, final String responseLine) {
+    final StringBuilder sb = new StringBuilder("❓ ");
+    if (session.lastQuestion != null) {
+      sb.append("**").append(session.lastQuestion).append("**");
+    }
+    for (final CodingSession.Option o : session.options) {
+      sb.append('\n').append("**").append(o.key().toUpperCase()).append("** — ")
+          .append(o.label());
+      if (o.description() != null && !o.description().isBlank()) {
+        sb.append("\n-# ").append(o.description());
+      }
+    }
+    if (responseLine != null) {
+      sb.append("\n✅ ").append(responseLine);
+    }
+    return truncate(sb.toString(), DISCORD_LIMIT);
+  }
+
   private static void renderQuestion(final MessageChannel thread, final CodingSession session,
       final CodingTurnResult r) {
     List<CodingSession.Option> opts = r.options;
@@ -363,7 +443,6 @@ public final class CodingFlow {
     session.lastPlan = r.plan;
     session.status = CodingSession.Status.AWAITING_ANSWER;
 
-    final MessageEmbed embed = buildQuestionEmbed(session, null);
     final List<Button> buttons = new ArrayList<>();
     for (final CodingSession.Option o : opts) {
       buttons.add(Button.primary("code:" + session.threadId + ":" + o.key(),
@@ -371,10 +450,11 @@ public final class CodingFlow {
     }
     buttons.add(Button.secondary("code:" + session.threadId + ":custom", "✏️ Custom"));
 
-    thread.sendMessageEmbeds(embed).setActionRow(buttons).queue(
+    thread.sendMessage(questionText(session, null)).setActionRow(buttons).queue(
         msg -> session.questionMessageId = msg.getId(),
         err -> logger.warn("[CODING] failed to post question: {}", err.getMessage()));
   }
+
 
   
   private static void renderDone(final MessageChannel thread, final CodingSession session,
@@ -385,22 +465,48 @@ public final class CodingFlow {
         : (r.prose != null && !r.prose.isBlank() ? r.prose : "Done.");
     session.pendingRebuildSummary = summary;
 
-    final EmbedBuilder eb = new EmbedBuilder();
-    eb.setColor(new Color(0x2ECC71));
-    eb.setTitle("✅ Coding task complete");
-    eb.setDescription(truncate(summary, 4000));
+    final List<String> unmet = new ArrayList<>();
+    final StringBuilder sb = new StringBuilder("✅ **Coding task complete**\n")
+        .append(truncate(summary, 900));
     if (r.files != null && !r.files.isEmpty()) {
-      eb.addField("Files changed", truncate(String.join("\n", r.files), 1000), false);
+      sb.append("\n**Files:** ").append(truncate(String.join(", ", r.files), 300));
     }
-    if (r.plan != null && !r.plan.isBlank()) {
-      eb.addField("Plan followed", truncate(r.plan, 1000), false);
+    if (!session.requirements.isEmpty()) {
+      if (r.verdicts.isEmpty()) {
+        unmet.addAll(session.requirements);
+        sb.append("\n⚠️ no requirement verdicts were given - nothing is verified.");
+      } else {
+        sb.append("\n**Requirements**");
+        for (final CodingTurnResult.Verdict v : r.verdicts) {
+          final String icon = v.met() ? "✅" : "unmet".equalsIgnoreCase(v.status()) ? "❌" : "❓";
+          sb.append('\n').append(icon).append(' ').append(truncate(v.req(), 150));
+          if (!v.met()) {
+            unmet.add(v.req());
+            if (v.evidence() != null && !v.evidence().isBlank()) {
+              sb.append("\n-# ").append(truncate(v.evidence(), 150));
+            }
+          }
+        }
+        if (r.verdicts.size() < session.requirements.size()) {
+          final int missing = session.requirements.size() - r.verdicts.size();
+          unmet.add(missing + " requirement(s) with no verdict");
+          sb.append("\n❓ ").append(missing).append(" requirement(s) got no verdict");
+        }
+      }
     }
-    eb.setFooter("Nothing is committed or restarted until you pick.");
+    session.lastUnmet = List.copyOf(unmet);
+    sb.append("\n-# nothing is committed or restarted until you pick");
 
-    thread.sendMessageEmbeds(eb.build())
-        .setActionRow(
-            Button.success("code:" + session.threadId + ":rebuild", "🚀 Rebuild now"),
-            Button.secondary("code:" + session.threadId + ":keepgoing", "⏭️ Keep working"))
+    final List<Button> buttons = new ArrayList<>();
+    if (unmet.isEmpty()) {
+      buttons.add(Button.success("code:" + session.threadId + ":rebuild", "🚀 Rebuild now"));
+      buttons.add(Button.secondary("code:" + session.threadId + ":keepgoing", "⏭️ Keep working"));
+    } else {
+      buttons.add(Button.success("code:" + session.threadId + ":keepgoing", "⏭️ Keep working"));
+      buttons.add(Button.danger("code:" + session.threadId + ":rebuild", "🚀 Rebuild anyway"));
+    }
+    thread.sendMessage(truncate(sb.toString(), DISCORD_LIMIT))
+        .setActionRow(buttons)
         .queue(null,
             err -> logger.warn("[CODING] completion post failed: {}", err.getMessage()));
   }
@@ -409,6 +515,7 @@ public final class CodingFlow {
   public static void confirmRebuild(final CodingSession session, final JDA jda) {
     final String summary = session.pendingRebuildSummary != null
         ? session.pendingRebuildSummary : "code change";
+    CodingSessionStore.markRebuild(session.threadId, session.lastUnmet);
     session.status = CodingSession.Status.DONE;
     ClaudeStreamSession.closeThread(session.threadId);
     CodingSessionManager.remove(session.threadId);
@@ -428,8 +535,7 @@ public final class CodingFlow {
     session.status = CodingSession.Status.AWAITING_ANSWER;
     final ThreadChannel thread = jda.getThreadChannelById(session.threadId);
     if (thread != null) {
-      thread.sendMessage("⏭️ Staying open — tell me what's next. "
-          + "The rebuild button comes back when I finish again.").queue();
+      thread.sendMessage("⏭️ staying open").queue();
     }
   }
 
@@ -441,31 +547,56 @@ public final class CodingFlow {
     System.exit(42);
   }
 
+
   
-  public static MessageEmbed buildQuestionEmbed(final CodingSession session,
-      final String responseLine) {
-    final EmbedBuilder eb = new EmbedBuilder();
-    eb.setColor(new Color(0x5865F2));
-    eb.setTitle("🛠️ Need a call");
-    final StringBuilder desc = new StringBuilder();
-    if (session.lastQuestion != null) {
-      desc.append(session.lastQuestion).append("\n\n");
+  private static void updateChecklist(final MessageChannel thread, final CodingSession session,
+      final JsonObject input) {
+    final String text = checklistText(input);
+    if (text == null) {
+      return;
     }
-    for (final CodingSession.Option o : session.options) {
-      desc.append("**").append(o.key().toUpperCase()).append("** — ").append(o.label()).append("\n");
-      if (o.description() != null && !o.description().isBlank()) {
-        desc.append("  ↳ ").append(o.description()).append("\n");
-      }
+    if (session.checklistMessageId == null) {
+      thread.sendMessage(text).queue(
+          msg -> session.checklistMessageId = msg.getId(),
+          err -> logger.debug("[CODING] checklist post failed: {}", err.getMessage()));
+    } else {
+      thread.editMessageById(session.checklistMessageId, text).queue(null, err -> {
+        session.checklistMessageId = null;
+        logger.debug("[CODING] checklist edit failed: {}", err.getMessage());
+      });
     }
-    eb.setDescription(truncate(desc.toString(), 4000));
-    if (session.lastPlan != null && !session.lastPlan.isBlank()) {
-      eb.addField("Plan so far", truncate(session.lastPlan, 1000), false);
-    }
-    if (responseLine != null) {
-      eb.addField("✅ Response", truncate(responseLine, 1000), false);
-    }
-    return eb.build();
   }
+
+  
+  static String checklistText(final JsonObject input) {
+    if (input == null || !input.has("todos") || !input.get("todos").isJsonArray()) {
+      return null;
+    }
+    final StringBuilder sb = new StringBuilder("📋 **Checklist**");
+    int shown = 0;
+    for (final var el : input.getAsJsonArray("todos")) {
+      if (!el.isJsonObject()) {
+        continue;
+      }
+      final JsonObject todo = el.getAsJsonObject();
+      final String content = todo.has("content") && !todo.get("content").isJsonNull()
+          ? todo.get("content").getAsString() : "";
+      if (content.isBlank()) {
+        continue;
+      }
+      final String status = todo.has("status") && !todo.get("status").isJsonNull()
+          ? todo.get("status").getAsString() : "pending";
+      final String icon = switch (status) {
+        case "completed" -> "✅";
+        case "in_progress" -> "🔄";
+        default -> "⬜";
+      };
+      sb.append('\n').append(icon).append(' ').append(truncate(content, 120));
+      shown++;
+    }
+    return shown == 0 ? null : truncate(sb.toString(), DISCORD_LIMIT);
+  }
+
 
   
   public static void lockQuestionMessage(final CodingSession session, final JDA jda,
@@ -477,9 +608,12 @@ public final class CodingFlow {
     if (thread == null) {
       return;
     }
-    final MessageEmbed embed = buildQuestionEmbed(session, responseLine);
-    thread.editMessageEmbedsById(session.questionMessageId, embed).setComponents(List.of()).queue(
-        null, err -> logger.debug("[CODING] lock edit failed: {}", err.getMessage()));
+    thread.retrieveMessageById(session.questionMessageId).queue(
+        msg -> thread.editMessageById(session.questionMessageId,
+                truncate(msg.getContentRaw() + "\n" + responseLine, DISCORD_LIMIT))
+            .setComponents(List.of())
+            .queue(null, err -> logger.debug("[CODING] lock edit failed: {}", err.getMessage())),
+        err -> logger.debug("[CODING] lock fetch failed: {}", err.getMessage()));
   }
 
   public static String truncate(final String s, final int max) {

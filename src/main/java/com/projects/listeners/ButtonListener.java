@@ -9,7 +9,6 @@ import com.projects.coding.CodingFlow;
 import com.projects.coding.CodingSession;
 import com.projects.coding.CodingSessionManager;
 import com.projects.readycheck.SupabasePersistence;
-import net.dv8tion.jda.api.entities.MessageEmbed;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.Executors;
@@ -498,13 +497,25 @@ public final class ButtonListener extends ListenerAdapter {
       return;
     }
 
-    if ("custom".equals(key)) {
-      final TextInput input = TextInput.create("answer", "Your answer", TextInputStyle.PARAGRAPH)
+    if ("approve".equals(key)) {
+      event.editMessage(CodingFlow.truncate(
+              event.getMessage().getContentRaw() + "\n✅ **approved**", 1990))
+          .setComponents().queue();
+      CodingFlow.approvePlan(session, event.getJDA());
+      return;
+    }
+    if ("adjust".equals(key) || "custom".equals(key)) {
+      final boolean adjust = "adjust".equals(key);
+      final TextInput input = TextInput.create("answer",
+              adjust ? "What should change?" : "Your answer", TextInputStyle.PARAGRAPH)
           .setRequired(true)
           .setMaxLength(1000)
-          .setPlaceholder("[text kept private]")
+          .setPlaceholder(adjust
+              ? "[text kept private]"
+              : "[text kept private]")
           .build();
-      final Modal modal = Modal.create(CODING_PREFIX + threadId, "Custom answer")
+      final Modal modal = Modal.create(CODING_PREFIX + threadId,
+              adjust ? "Adjust plan" : "Custom answer")
           .addComponents(ActionRow.of(input))
           .build();
       event.replyModal(modal).queue();
@@ -512,9 +523,10 @@ public final class ButtonListener extends ListenerAdapter {
     }
 
     final String label = session.labelForKey(key);
-    final MessageEmbed locked =
-        CodingFlow.buildQuestionEmbed(session, key.toUpperCase() + " — " + label);
-    event.editMessageEmbeds(locked).setComponents().queue();
+    event.editMessage(CodingFlow.truncate(
+            event.getMessage().getContentRaw() + "\n✅ **" + key.toUpperCase() + "** — " + label,
+            1990))
+        .setComponents().queue();
     CodingFlow.continueWithAnswer(session,
         "The user chose option " + key + ": \"" + label + "\". Proceed.", event.getJDA());
   }

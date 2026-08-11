@@ -89,6 +89,7 @@ public final class Bot {
       reportBuildFailure();
       reportTestFailure();
       RebuildSummaryReporter.report(jda);
+      com.projects.coding.CodingRequirementVerifier.report(jda);
       NightlyCompactionScheduler.start(jda);
       ReminderScheduler.start(jda);
       RecurringReminderScheduler.start(jda);

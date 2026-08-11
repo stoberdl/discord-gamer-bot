@@ -31,6 +31,22 @@ public final class CodingSession {
   public volatile List<Option> options = List.of();
 
   
+  public volatile List<String> requirements = List.of();
+  public volatile String approach;
+
+  
+  public volatile List<String> pendingRequirements = List.of();
+  public volatile String pendingApproach;
+  
+  public volatile String planMessageId;
+
+  
+  public volatile String checklistMessageId;
+
+  
+  public volatile List<String> lastUnmet = List.of();
+
+  
   public volatile ClaudeStreamSession stream;
 
   

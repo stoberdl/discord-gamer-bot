@@ -18,11 +18,23 @@ public final class CodingTurnResult {
   public final String summary;
   public final List<String> files;
   
+  public final List<String> requirements;
+  
+  public final List<Verdict> verdicts;
+  
   public final String resetTime;
+
+  
+  public record Verdict(String req, String status, String evidence) {
+    public boolean met() {
+      return "met".equalsIgnoreCase(status);
+    }
+  }
 
   private CodingTurnResult(final String status, final String prose, final String question,
       final List<CodingSession.Option> options, final String plan, final String summary,
-      final List<String> files, final String resetTime) {
+      final List<String> files, final List<String> requirements, final List<Verdict> verdicts,
+      final String resetTime) {
     this.status = status;
     this.prose = prose;
     this.question = question;
@@ -30,6 +42,8 @@ public final class CodingTurnResult {
     this.plan = plan;
     this.summary = summary;
     this.files = files;
+    this.requirements = requirements;
+    this.verdicts = verdicts;
     this.resetTime = resetTime;
   }
 
@@ -37,17 +51,16 @@ public final class CodingTurnResult {
     final String text = resultText == null ? "" : resultText;
     if (text.contains("session limit") && text.contains("resets")) {
       return new CodingTurnResult("usage_limit", text.trim(), null, List.of(),
-          null, null, List.of(), extractResetTime(text));
+          null, null, List.of(), List.of(), List.of(), extractResetTime(text));
     }
     final int marker = text.indexOf("%%CODE");
     if (marker < 0) {
-      return new CodingTurnResult("info", text.trim(), null, List.of(), null, null, List.of(), null);
+      return info(text.trim());
     }
     final String prose = text.substring(0, marker).trim();
     final String json = extractJson(text, marker);
     if (json == null) {
-      return new CodingTurnResult("info", prose.isEmpty() ? text.trim() : prose,
-          null, List.of(), null, null, List.of(), null);
+      return info(prose.isEmpty() ? text.trim() : prose);
     }
     try {
       final JsonObject obj = JsonParser.parseString(json).getAsJsonObject();
@@ -68,17 +81,47 @@ public final class CodingTurnResult {
         }
       }
 
-      final List<String> files = new ArrayList<>();
-      if (obj.has("files") && obj.get("files").isJsonArray()) {
-        for (var el : obj.getAsJsonArray("files")) {
-          if (!el.isJsonNull()) files.add(el.getAsString());
+      final List<String> files = stringList(obj, "files");
+      final List<String> requirements = stringList(obj, "requirements");
+
+      final List<Verdict> verdicts = new ArrayList<>();
+      if (obj.has("verdicts") && obj.get("verdicts").isJsonArray()) {
+        for (final var el : obj.getAsJsonArray("verdicts")) {
+          if (!el.isJsonObject()) continue;
+          final JsonObject v = el.getAsJsonObject();
+          verdicts.add(new Verdict(getString(v, "req", ""),
+              getString(v, "status", "cant_verify"), getString(v, "evidence", null)));
         }
       }
-      return new CodingTurnResult(status, prose, question, options, plan, summary, files, null);
+      return new CodingTurnResult(status, prose, question, options, plan, summary,
+          files, requirements, verdicts, null);
     } catch (final Exception e) {
-      return new CodingTurnResult("info", prose.isEmpty() ? text.trim() : prose,
-          null, List.of(), null, null, List.of(), null);
+      return info(prose.isEmpty() ? text.trim() : prose);
     }
+  }
+
+  private static CodingTurnResult info(final String prose) {
+    return new CodingTurnResult("info", prose, null, List.of(), null, null,
+        List.of(), List.of(), List.of(), null);
+  }
+
+  private static List<String> stringList(final JsonObject obj, final String key) {
+    final List<String> out = new ArrayList<>();
+    if (obj.has(key) && obj.get(key).isJsonArray()) {
+      for (final var el : obj.getAsJsonArray(key)) {
+        if (!el.isJsonNull()) out.add(el.getAsString());
+      }
+    }
+    return out;
+  }
+
+  
+  public List<Verdict> unmetVerdicts() {
+    final List<Verdict> out = new ArrayList<>();
+    for (final Verdict v : verdicts) {
+      if (!v.met()) out.add(v);
+    }
+    return out;
   }
 
   
