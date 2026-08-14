@@ -9,6 +9,7 @@ import com.projects.ai.ConversationLogger;
 import com.projects.ai.RebuildSummaryReporter;
 import com.projects.ai.DiscordCommandExecutor;
 import com.projects.ai.JailbreakFilter;
+import com.projects.ai.OpSecFilter;
 import com.projects.ai.ServerContextBuilder;
 import com.projects.botconfig.AiConfig;
 import com.projects.cluck.CluckCluckBoomEmbedBuilder;
@@ -84,6 +85,18 @@ public final class MessageListener extends ListenerAdapter {
       + "\\b(?:the\\s+)?(?:code|class|method|listener|handler|scheduler|prompt|config|"
       + "claude\\s?\\.?md|\\.java\\b|json\\b)");
 
+  
+  private static final List<String> OPSEC_DELETE_REASONS = Arrays.asList(
+      "deleted that. quit posting your address for every flair in here to see",
+      "yeah no. keep your school and neighborhood off main chat dumbass",
+      "nuked it. flexing when your house is empty is how you get robbed",
+      "gone. stop doxxing yourself for zero reason",
+      "deleted - real name plus real location doesn't go in a discord server flair",
+      "yoinked that. opsec is free, use your really brain",
+      "not happening. that's exactly how some freak shows up at your house",
+      "deleted. tell your business somewhere that isn't a public server"
+  );
+
   private static final List<String> MEMBER9_LOSS_ROASTS = Arrays.asList(
       "Bredda... another loss? Your LP dropping faster than your metabolism. Go eat a salad and think about what you did.",
       "DEFEAT. Again. Member9 you are built like a geographical feature and you play like one too - slow, immovable, and everyone walks around you.",
@@ -153,6 +166,14 @@ public final class MessageListener extends ListenerAdapter {
     // Log all incoming guild messages for daily conversation records (include message ID for link lookups)
     ConversationLogger.logMessage(
         event.getAuthor().getName(), event.getAuthor().getId(), event.getMessageId(), messageContent);
+
+    // Op-sec check - runs on every guild message, addressed to the bot or not, before any other
+    // handling. Catches oversharing (address, school/neighborhood, a schedule that reveals a
+    // home is empty) and deletes it before it sits in chat.
+    if (OpSecFilter.isRisky(messageContent)) {
+      handleOpSecRisk(event);
+      return;
+    }
 
     final long now = System.currentTimeMillis();
     final long last = lastLurkerTime.get();
@@ -299,6 +320,19 @@ public final class MessageListener extends ListenerAdapter {
       return null;
     }
     return content.substring(7).trim();
+  }
+
+  
+  private void handleOpSecRisk(final MessageReceivedEvent event) {
+    logger.info("[OPSEC] risky message from {} deleted in #{}",
+        event.getAuthor().getName(), event.getChannel().getName());
+    event.getMessage().delete().queue(
+        deleted -> {
+          final String reason = OPSEC_DELETE_REASONS.get(random.nextInt(OPSEC_DELETE_REASONS.size()));
+          event.getChannel().sendMessage(reason).queue();
+        },
+        error -> logger.warn("[OPSEC] failed to delete risky message {}: {}",
+            event.getMessageId(), error.getMessage()));
   }
 
   private void handleCluck(final MessageReceivedEvent event) {
