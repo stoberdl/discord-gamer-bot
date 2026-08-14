@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,11 +23,14 @@ class RivalsPresenceTest {
   void enableTestMode() {
     RivalsMatchTracker.testMode = true;
     RivalsMatchTracker.resetPresenceForTest();
+    RivalsMatchTracker.clearScheduleForTest();
   }
 
   @AfterEach
   void reset() {
     RivalsMatchTracker.resetPresenceForTest();
+    RivalsMatchTracker.clearScheduleForTest();
+    RivalsRoster.setForTest(null);
     RivalsMatchTracker.testMode = false;
   }
 
@@ -104,6 +108,33 @@ class RivalsPresenceTest {
     RivalsMatchTracker.presenceStart(B, "player b");
     RivalsMatchTracker.presenceStop(A, "player a");
     assertFalse(RivalsMatchTracker.isFinalSweepPending());
+  }
+
+  /**
+   * The core of the presence-only model: with nobody in game and no manual add,
+   * not a single roster player has a cycle booked. The old always-on idle
+   * cadence would have scheduled every one of them.
+   */
+  @Test
+  void idleRosterIsNeverScheduledForPolling() {
+    RivalsRoster.setForTest(List.of(
+        new RivalsRoster.Entry("A", "1001", null),
+        new RivalsRoster.Entry("B", "1002", null)));
+    // A clean, idle start (see @BeforeEach) must leave nothing to scrape.
+    assertEquals(0, RivalsMatchTracker.scheduledPlayerCount(),
+        "an idle roster must not be polled");
+  }
+
+  /** Presence is the ONLY thing that books polling - and it books the whole crew. */
+  @Test
+  void presenceStartSchedulesTheWholeRoster() {
+    RivalsRoster.setForTest(List.of(
+        new RivalsRoster.Entry("A", "1001", null),
+        new RivalsRoster.Entry("B", "1002", null)));
+    assertEquals(0, RivalsMatchTracker.scheduledPlayerCount());
+    RivalsMatchTracker.presenceStart(A, "player a");
+    assertEquals(2, RivalsMatchTracker.scheduledPlayerCount(),
+        "one member starting puts the whole squad on the live cadence");
   }
 
   /** Queue dodging back in must cancel the pending finalise, not double it. */

@@ -40,12 +40,58 @@ import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Tracks Marvel Rivals players on rivalsmeta.com: periodically runs the
+ * Playwright scraper ({@code scripts/scrape-rivalsmeta-player.js}), which
+ * clicks the site's Update button and pulls fresh match history, then posts a
+ * programmatic match-history embed (no AI calls) for any unseen matches.
+ *
+ * <p><b>Dedup is by match id, never by timestamp.</b> rivalsmeta backfills
+ * matches OUT OF ORDER - a game played at 19:36 can be inserted after one
+ * played at 20:16 - so the old "everything newer than the high-water mark"
+ * window permanently orphaned anything that landed underneath it. Instead the
+ * seen-id set is handed to the scraper on stdin and it pages back until a whole
+ * page is already known. Every Nth cycle does a {@code --deep} sweep of the
+ * full 100-match window to catch late inserts that landed below the surface.
+ *
+ * <p><b>Presence-driven, nothing else.</b> The tracker has no standing poll: an
+ * idle roster is never scraped. Discord presence is the ONLY thing that opens
+ * and drives a session. {@link #onMemberRivalsStart} fires when a linked roster
+ * member starts playing Marvel Rivals and puts the whole crew on the
+ * ~{@link #SESSION_POLL_MINUTES}min live cadence, so a night's matches post as
+ * they land rather than trickling out over the following days. Polling continues
+ * through one closing refresh - {@link #PRESENCE_FINAL_REFRESH_MINUTES} after the
+ * last player's presence drops (see {@link #isPresenceLive}) - which catches the
+ * final games rivalsmeta ingests late; then the session embed is finalised and
+ * all polling stops until presence fires again. The embed is posted when the
+ * first match lands and then EDITED in place as more arrive, so the channel gets
+ * one living scoreboard per night rather than a string of one-match posts. A
+ * session also closes early after {@link #SESSION_IDLE_CLOSE_MINUTES} with
+ * nothing new. Finding a match for one player nudges the rest of the roster to
+ * check in soon (spaced apart), since this group plays as a squad.
+ *
+ * <p>Non-per-player upkeep still runs on its own clock: the global hero table
+ * ({@link RivalsGlobalStats}) refreshes on a fixed schedule whether or not
+ * anyone is playing.
+ *
+ * <p>Within a live session different players' cycles are kept a few random
+ * minutes apart (colliding timers get deferred, not run back-to-back). Next-run
+ * times are NOT persisted - a restart just drops back to idle until presence
+ * fires again; the per-player seen set is what prevents old matches from being
+ * (re-)announced. The single-threaded executor doubles as the "one chromium at a
+ * time" guard for the 1GB host.
+ */
 public final class RivalsMatchTracker {
   private static final Logger logger = LoggerFactory.getLogger(RivalsMatchTracker.class);
 
-  private static final long MIN_DELAY_MINUTES = 60;
-  private static final long MAX_DELAY_MINUTES = 270;  /**
+  /**
+   * How often the standalone background job checks whether the global hero table
+   * is due a refresh. It is only a clock comparison until the ~weekly window is
+   * up (see {@link RivalsGlobalStats#refreshIfStale}), so this can be coarse -
+   * it runs whether or not anyone is playing, decoupled from player polling.
+   */
+  private static final long GLOBAL_STATS_CHECK_MINUTES = 360;
+  /**
    * Cadence while a session is live. The site only accepts an Update every 30
    * min, so this is the read-only "has a teammate's refresh backfilled anything"
    * check; the refresh click itself lands whenever the cooldown has lapsed.
@@ -167,16 +213,22 @@ public final class RivalsMatchTracker {
     loadState();
     RivalsSessionPager.load();
     RivalsGlobalStats.init();
-    final List<RivalsRoster.Entry> roster = RivalsRoster.all();
-    logger.info("Rivals tracker starting - {} player(s), idle {}-{}min / session ~{}min, channel {}",
-        roster.size(), MIN_DELAY_MINUTES, MAX_DELAY_MINUTES, SESSION_POLL_MINUTES,
-        RivalsConfig.getChannelId());
-    for (int i = 0; i < roster.size(); i++) {
-      scheduleNext(roster.get(i).uid, 3 + i * 8L);
-    }
+    // Presence-only: no player is scraped on a standing schedule. The tracker
+    // stays dark until onMemberRivalsStart puts the crew on the live cadence.
+    // Only the global hero table refreshes on its own clock, independent of play.
+    SCHED.scheduleAtFixedRate(RivalsGlobalStats::refreshIfStale,
+        1, GLOBAL_STATS_CHECK_MINUTES, TimeUnit.MINUTES);
+    logger.info("Rivals tracker starting - {} player(s), presence-driven "
+        + "(session ~{}min), channel {}",
+        RivalsRoster.all().size(), SESSION_POLL_MINUTES, RivalsConfig.getChannelId());
   }
 
-  
+  /**
+   * Kicks off a one-time baseline cycle for a newly added player so its seen set
+   * is established before any presence-driven session. This does NOT start a
+   * standing poll: once the single cycle runs the player stays idle until Discord
+   * presence fires (see {@link #runPlayer}).
+   */
   public static synchronized void trackNow(final String uid) {
     scheduleNext(uid, 1);
   }
@@ -292,7 +344,10 @@ public final class RivalsMatchTracker {
     };
   }
 
-  
+  /**
+   * After a manual refresh of a tracked player, marks all returned matches as
+   * seen so a later presence-driven session won't re-announce them.
+   */
   private static void absorbIntoState(final String uid, final JsonArray newestFirst) {
     if (RivalsRoster.findByUid(uid).isEmpty()) {
       return;
@@ -312,8 +367,6 @@ public final class RivalsMatchTracker {
     trimSeen(st);
     updateLastRs(st, newestFirst);
     saveState();
-    scheduleNext(uid, ThreadLocalRandom.current()
-        .nextLong(MIN_DELAY_MINUTES, MAX_DELAY_MINUTES + 1));
   }
 
   /**
@@ -379,6 +432,24 @@ public final class RivalsMatchTracker {
     scheduleNext(uid, delayMinutes);
   }
 
+  /**
+   * How many players currently have a cycle booked. In the presence-only model
+   * this is 0 whenever the crew is idle. Package-private for tests.
+   */
+  static synchronized int scheduledPlayerCount() {
+    return nextRunDueMs.size();
+  }
+
+  /**
+   * Drops every pending schedule booking. Package-private for tests only, so a
+   * presence test starts from a known-idle state.
+   */
+  static synchronized void clearScheduleForTest() {
+    nextRuns.values().forEach(f -> f.cancel(false));
+    nextRuns.clear();
+    nextRunDueMs.clear();
+  }
+
   // ── Discord presence ────────────────────────────────────────────────────
 
   /**
@@ -402,7 +473,20 @@ public final class RivalsMatchTracker {
     return !playersInGame.isEmpty() || finalSweepPending;
   }
 
-  
+  /**
+   * A linked roster member started playing - the ONLY thing that opens a session.
+   * Nothing scrapes until this fires, so a night starts the moment someone boots
+   * the game rather than after a finished match has already surfaced on
+   * rivalsmeta and been caught by a poll.
+   *
+   * <p>The crew is the {@code AI_TOOLS_FULL} user list - the same group every
+   * other tracker watches, so no tracker keeps its own idea of who counts. A
+   * roster entry's optional {@code discordUserId} is display only and is
+   * deliberately NOT consulted here.
+   *
+   * <p>The whole roster is pulled in, not just this player: this group queues
+   * together, so one of them starting means everyone's matches are coming.
+   */
   public static void onMemberRivalsStart(final Member member) {
     if (member == null || !AiConfig.isFullToolsUser(member.getId())) {
       return;
@@ -574,15 +658,25 @@ public final class RivalsMatchTracker {
       logger.error("Rivals tracker: cycle failed for {}", uid, e);
     } finally {
       lastCycleEndMs = System.currentTimeMillis();
-      final long delay;
-      if (!ok) {
-        delay = jitter(RETRY_MINUTES);
-      } else if (session || isPresenceLive()) {
-        delay = jitter(SESSION_POLL_MINUTES);
+      // Presence-only: keep cycling ONLY while this crew is playing, or while a
+      // session is still open (so the last games and the closing refresh land).
+      // Once nobody is in game and the session has closed there is nothing left
+      // to catch, so this player's loop stops entirely - an idle roster is never
+      // polled again until presence fires.
+      if (session || isPresenceLive()) {
+        // Failures (scraper crash, rivalsmeta 5xx) retry soon; otherwise the
+        // scraper's own 30-min UPDATE_COOLDOWN_SECS decides when a poll also
+        // clicks Update, so ~12min means a refresh click roughly every third
+        // cycle and a free read of anything a squadmate backfilled in between.
+        scheduleNext(uid, ok ? jitter(SESSION_POLL_MINUTES) : jitter(RETRY_MINUTES));
       } else {
-        delay = ThreadLocalRandom.current().nextLong(MIN_DELAY_MINUTES, MAX_DELAY_MINUTES + 1);
+        synchronized (RivalsMatchTracker.class) {
+          nextRuns.remove(uid);
+          nextRunDueMs.remove(uid);
+        }
+        logger.info("Rivals tracker: {} idle and nobody in game - stopping poll "
+            + "until presence resumes", uid);
       }
-      scheduleNext(uid, delay);
     }
   }
 
