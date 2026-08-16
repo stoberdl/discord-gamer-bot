@@ -1267,7 +1267,7 @@ public final class ClaudeCliRunner {
    * resumed (reply-chain continuity), and when {@code jsonOutput} is true the CLI emits a JSON
    * envelope so the caller can recover the {@code session_id} for the next turn.
    */
-  private static List<String> buildCommand(final String model,
+  static List<String> buildCommand(final String model,
       final String allowedTools, final String conversationContext, final String systemPromptOverride,
       final String resumeSessionId, final String personaName, final boolean jsonOutput) {
     final List<String> cmd = new ArrayList<>();
@@ -1325,18 +1325,21 @@ public final class ClaudeCliRunner {
     cmd.add("--system-prompt");
     cmd.add(sysPrompt);
     final String personaText = personaName != null ? PersonaStore.load(personaName) : "";
-    final String appendedPrompt = personaText.isEmpty() ? loadClaudeMd() : personaText;
-    if (!appendedPrompt.isEmpty()) {
+    final String personaPrompt = personaText.isEmpty() ? loadClaudeMd() : personaText;
+    final StringBuilder appended = new StringBuilder(personaPrompt);
+    if (conversationContext != null && !conversationContext.isEmpty()) {
+      if (appended.length() > 0) {
+        appended.append("\n\n---\n\n");
+      }
+      appended.append(conversationContext);
+    }
+    if (appended.length() > 0) {
       cmd.add("--append-system-prompt");
-      cmd.add(appendedPrompt);
+      cmd.add(appended.toString());
     }
     if (allowedTools != null) {
       cmd.add("--allowedTools");
       cmd.add(allowedTools);
-    }
-    if (conversationContext != null && !conversationContext.isEmpty()) {
-      cmd.add("--append-system-prompt");
-      cmd.add(conversationContext);
     }
     // Message is piped via stdin in executeInternal (avoids OS arg-length limits)
     return cmd;
