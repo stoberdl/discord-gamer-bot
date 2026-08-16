@@ -336,7 +336,8 @@ public final class ApexSessionManager {
       }
       sb.append('\n');
       if (tp.currentLegend != null && !tp.currentLegend.isBlank()) {
-        sb.append("> Playing · ").append(tp.currentLegend).append('\n');
+        sb.append("> Playing · ").append(ApexLegendEmoji.tagFor(tp.currentLegend))
+            .append(tp.currentLegend).append('\n');
       }
       shown++;
     }

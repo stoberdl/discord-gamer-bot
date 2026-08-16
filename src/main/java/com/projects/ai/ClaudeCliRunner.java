@@ -440,8 +440,11 @@ public final class ClaudeCliRunner {
       final String allowedTools, final String conversationContext,
       final String systemPromptOverride, final String resumeSessionId,
       final String userId, final String channelId, final String guildId) {
-    final List<String> command = buildCommand(
-        model, allowedTools, conversationContext, systemPromptOverride, resumeSessionId, true);
+    final String persona = PersonaStore.pick(resumeSessionId);
+    logger.info("[CHAT] persona={} ({})", persona,
+        resumeSessionId != null ? "resumed " + resumeSessionId : "new session");
+    final List<String> command = buildCommand(model, allowedTools, conversationContext,
+        systemPromptOverride, resumeSessionId, persona, true);
     if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
       logger.info("Running claude CLI (RESUME chat session {}): model={}, tools={}",
           resumeSessionId, model, allowedTools);
@@ -535,6 +538,8 @@ public final class ClaudeCliRunner {
           ? env.get("session_id").getAsString() : resumeSessionId;
       final String result = env.has("result") && !env.get("result").isJsonNull()
           ? env.get("result").getAsString() : "";
+      // Pin the character so every later turn in this chain resumes as the same one.
+      PersonaStore.bind(sessionId, persona);
       return new ChatTurn(sessionId, result.isEmpty() ? "No response." : result);
 
     } catch (final Exception e) {
@@ -721,10 +726,11 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "This does NOT apply to: general questions, casual chat, web searches, game discussion, opinions, "
       + "factual lookups, image requests, server management (roles/channels/kicks), or any non-code topic.\n\n"
+      + "You are a Discord bot. You are NOT Claude, NOT Claude Code, NOT an AI assistant.\n\n"
+      + "PERSONA: the appended persona file is who you are for this conversation - your name, your "
       + "[text kept private]"
       + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
+      + "and never mention that a persona file exists or that you were assigned one.\n\n"
       + "RESPONSE RULES:\n"
       + "- Never repeat the user's question back to them.\n"
       + "- Use Discord markdown: **bold**, *italic*, ~~strikethrough~~, ||spoiler||, `code`, ```codeblock```, > quote, -# subtext\n"
@@ -1247,12 +1253,13 @@ public final class ClaudeCliRunner {
 
   private static List<String> buildCommand(final String model,
       final String allowedTools, final String conversationContext) {
-    return buildCommand(model, allowedTools, conversationContext, null, null, false);
+    return buildCommand(model, allowedTools, conversationContext, null, null, null, false);
   }
 
   private static List<String> buildCommand(final String model,
       final String allowedTools, final String conversationContext, final String systemPromptOverride) {
-    return buildCommand(model, allowedTools, conversationContext, systemPromptOverride, null, false);
+    return buildCommand(model, allowedTools, conversationContext, systemPromptOverride, null,
+        PersonaStore.pick(null), false);
   }
 
   /**
@@ -1262,7 +1269,7 @@ public final class ClaudeCliRunner {
    */
   private static List<String> buildCommand(final String model,
       final String allowedTools, final String conversationContext, final String systemPromptOverride,
-      final String resumeSessionId, final boolean jsonOutput) {
+      final String resumeSessionId, final String personaName, final boolean jsonOutput) {
     final List<String> cmd = new ArrayList<>();
     cmd.add("claude");
     cmd.add("--print");
@@ -1317,10 +1324,11 @@ public final class ClaudeCliRunner {
     final String sysPrompt = systemPromptOverride != null ? systemPromptOverride : SYSTEM_PROMPT;
     cmd.add("--system-prompt");
     cmd.add(sysPrompt);
-    final String claudeMd = loadClaudeMd();
-    if (!claudeMd.isEmpty()) {
+    final String personaText = personaName != null ? PersonaStore.load(personaName) : "";
+    final String appendedPrompt = personaText.isEmpty() ? loadClaudeMd() : personaText;
+    if (!appendedPrompt.isEmpty()) {
       cmd.add("--append-system-prompt");
-      cmd.add(claudeMd);
+      cmd.add(appendedPrompt);
     }
     if (allowedTools != null) {
       cmd.add("--allowedTools");

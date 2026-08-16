@@ -5,6 +5,7 @@ import static com.projects.apex.ApexRankEmoji.emojiFor;
 import com.projects.apex.AlsApiClient;
 import com.projects.apex.AlsApiClient.RankSnapshot;
 import com.projects.apex.ApexConfig;
+import com.projects.apex.ApexLegendEmoji;
 import com.projects.apex.ApexRoster;
 import com.projects.apex.ApexSessionManager;
 import java.util.List;
@@ -27,7 +28,7 @@ public final class ApexCommandListener extends ListenerAdapter {
         case "apextrack" -> handleApexTrack(event);
         case "apexsession" -> handleApexSession(event);
         case "apexrank" -> handleRankLookup(event);
-        default -> {  }
+        default -> { /* not ours */ }
       }
     } catch (final RuntimeException e) {
       logger.error("Apex command failed", e);
@@ -176,7 +177,7 @@ public final class ApexCommandListener extends ListenerAdapter {
         sb.append("  ").append(statusEmoji).append(' ').append(stateText).append('\n');
         final StringBuilder detail = new StringBuilder();
         if (!rs.selectedLegend().isBlank()) {
-          detail.append(rs.selectedLegend());
+          detail.append(ApexLegendEmoji.tagFor(rs.selectedLegend())).append(rs.selectedLegend());
         }
         if (rs.level() > 0) {
           if (detail.length() > 0) {
@@ -223,7 +224,8 @@ public final class ApexCommandListener extends ListenerAdapter {
 
   private static void sleep() {
     try {
-      Thread.sleep(2200);    } catch (final InterruptedException e) {
+      Thread.sleep(2200); // respect ALS free-tier rate limit
+    } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
     }
   }

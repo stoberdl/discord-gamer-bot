@@ -51,6 +51,10 @@ public final class MessageListener extends ListenerAdapter {
   // attach only the last few messages (text + attachment URLs, no image downloads)
   // as background. Anything older is fetched on demand via the Discord tools.
   private static final int SECONDARY_CONTEXT_MESSAGES = 5;
+  // A reply target is the actual subject of the request, so it gets far more room than a
+  // background message - link-heavy posts blew past the old 500 and lost the very URL being
+  // asked about.
+  private static final int REPLY_TARGET_CHARS = 1500;
   private final AtomicLong lastLurkerTime = new AtomicLong(0);
   private final Map<String, Boolean> processedMessages = new ConcurrentHashMap<>();
 
@@ -642,14 +646,33 @@ public final class MessageListener extends ListenerAdapter {
         : raw.replaceAll("<@!?" + selfId + ">", "").trim();
     logger.debug("Bot mention - raw: '{}', mentionText: '{}'", raw, mentionText);
 
+    // A Discord reply is pointed: "@R thoughts?" on a link means thoughts on THAT link. The old
+    // "[Replying to X]" label was too weak to beat the recent-channel-history block, so R would
+    // answer about whatever topic had been loudest in the channel instead of the thing being
+    // replied to. State the subject explicitly, and carry the target's links and attachments -
+    // they live in embeds as often as in the text, and they are usually the whole point.
     final Message referencedMessage = event.getMessage().getReferencedMessage();
     String replyContext = "";
     if (referencedMessage != null) {
-      final String refContent = referencedMessage.getContentRaw().trim();
       final String refAuthor = referencedMessage.getAuthor().getName();
-      if (!refContent.isEmpty()) {
-        final String truncated = refContent.length() > 500 ? refContent.substring(0, 500) + "..." : refContent;
-        replyContext = "[Replying to " + refAuthor + ": \"" + truncated + "\"]\n";
+      final StringBuilder ref = new StringBuilder(referencedMessage.getContentRaw().trim());
+      for (final var embed : referencedMessage.getEmbeds()) {
+        if (embed.getUrl() != null && ref.indexOf(embed.getUrl()) < 0) {
+          ref.append(ref.length() > 0 ? " " : "").append(embed.getUrl());
+        }
+      }
+      for (final Message.Attachment att : referencedMessage.getAttachments()) {
+        ref.append(ref.length() > 0 ? " " : "").append("[Attachment: ")
+            .append(att.getFileName()).append(" - ").append(att.getUrl()).append("]");
+      }
+      if (ref.length() > 0) {
+        final String truncated = ref.length() > REPLY_TARGET_CHARS
+            ? ref.substring(0, REPLY_TARGET_CHARS) + "..." : ref.toString();
+        replyContext = "[REPLY TARGET - this is the subject of the message below. "
+            + refAuthor + " posted:\n\"" + truncated + "\"\n"
+            + "Answer about THIS. Whatever the message below asks applies to it, including when "
+            + "the ask is implied (\"thoughts?\", \"is this real?\", \"do this\", or just an @). "
+            + "Do not answer about a different link or topic from recent channel history.]\n";
       }
     }
 
@@ -1174,8 +1197,10 @@ public final class MessageListener extends ListenerAdapter {
       }
 
       return "[text kept private]"
-          + "[text kept private]"
-          + " or fetch anything older):\n" + String.join("\n", turns);
+          + " that pinged you is the subject, and if it has a REPLY TARGET then that target is"
+          + " the subject. Links and topics below are not what you were asked about unless the"
+          + " pinging message actually points at them. Use the Discord tools to search or fetch"
+          + " anything older:\n" + String.join("\n", turns);
 
     } catch (final Exception e) {
       logger.debug("Failed to build conversation context: {}", e.getMessage());
@@ -1438,8 +1463,10 @@ public final class MessageListener extends ListenerAdapter {
 
       if (turns.isEmpty()) return null;
       return "[text kept private]"
-          + "[text kept private]"
-          + " or fetch anything older):\n" + String.join("\n", turns);
+          + " that pinged you is the subject, and if it has a REPLY TARGET then that target is"
+          + " the subject. Links and topics below are not what you were asked about unless the"
+          + " pinging message actually points at them. Use the Discord tools to search or fetch"
+          + " anything older:\n" + String.join("\n", turns);
     } catch (final Exception e) {
       logger.debug("Failed to build static conversation context: {}", e.getMessage());
       return null;
