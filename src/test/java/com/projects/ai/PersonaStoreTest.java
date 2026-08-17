@@ -84,6 +84,49 @@ class PersonaStoreTest {
     assertEquals("", PersonaStore.load(null));
   }
 
+  /** The footer name is the file's "# Name" heading (e.g. "The Gumshoe"), not the slug. */
+  @Test
+  void displayNameIsTheHeadingNotTheSlug() throws IOException {
+    final String name = PersonaStore.available().get(0);
+    final String body = Files.readString(DIR.resolve(name + ".md"));
+    final String expected = body.split("\n", 2)[0].strip().substring(2).strip();
+    assertEquals(expected, PersonaStore.displayName(name));
+  }
+
+  @Test
+  void displayNameFallsBackToSlugWhenUnknown() {
+    assertEquals("no-such-persona", PersonaStore.displayName("no-such-persona"));
+  }
+
+  
+  @Test
+  void appendPersonaFooterAddsSubtextLineForBoundSession() {
+    PersonaStore.bind("sess-1", "gumshoe");
+    final String out = PersonaStore.appendPersonaFooter("here is your answer", "sess-1");
+    assertEquals("here is your answer\n-# persona: " + PersonaStore.displayName("gumshoe"), out);
+    assertTrue(out.endsWith("\n-# persona: The Gumshoe"), out);
+  }
+
+  
+  @Test
+  void appendPersonaFooterLeavesTextAloneWhenNoPersonaBound() {
+    assertEquals("plain text", PersonaStore.appendPersonaFooter("plain text", "never-bound"));
+  }
+
+  /** Blank/null text (CMD/card/image-only replies) must never get a bare footer. */
+  @Test
+  void appendPersonaFooterLeavesBlankOrNullTextAlone() {
+    PersonaStore.bind("sess-2", "gumshoe");
+    assertEquals("", PersonaStore.appendPersonaFooter("", "sess-2"));
+    assertEquals("   ", PersonaStore.appendPersonaFooter("   ", "sess-2"));
+    assertEquals(null, PersonaStore.appendPersonaFooter(null, "sess-2"));
+  }
+
+  @Test
+  void appendPersonaFooterLeavesTextAloneWhenSessionIdNull() {
+    assertEquals("text", PersonaStore.appendPersonaFooter("text", null));
+  }
+
   
   @Test
   void noPersonaFileContainsAnEmDash() throws IOException {

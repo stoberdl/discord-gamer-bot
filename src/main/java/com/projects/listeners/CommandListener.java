@@ -556,8 +556,9 @@ public class CommandListener extends ListenerAdapter {
 
         boolean sentSomething = false;
         if (result.hasText() && !result.text().isBlank()) {
-          final String textToSend = ASK_PATTERN.matcher(result.text()).replaceAll("").trim();
+          String textToSend = ASK_PATTERN.matcher(result.text()).replaceAll("").trim();
           if (!textToSend.isEmpty()) {
+            textToSend = com.projects.ai.PersonaStore.appendPersonaFooter(textToSend, newSessionId);
             com.projects.ai.ConversationLogger.logResponse("[slash] " + textToSend, model);
             sendChunkedFollowup(event, textToSend);
             sentSomething = true;

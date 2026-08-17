@@ -1038,6 +1038,7 @@ public final class MessageListener extends ListenerAdapter {
             textToSend += "[text kept private]"
                 + "nothing was actually changed";
           }
+          textToSend = com.projects.ai.PersonaStore.appendPersonaFooter(textToSend, newSessionId);
           // Log with model metadata in header (no footer in body)
           final String logModel = finalFlairOverride ? finalModel + "/flair" : finalModel;
           ConversationLogger.logResponse(textToSend, logModel);

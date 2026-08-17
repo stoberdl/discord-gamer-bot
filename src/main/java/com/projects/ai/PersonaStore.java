@@ -88,6 +88,29 @@ public final class PersonaStore {
     return shared.isEmpty() ? character : shared + "\n\n---\n\n" + character;
   }
 
+  
+  public static String displayName(final String personaName) {
+    if (personaName == null || personaName.isEmpty()) {
+      return personaName == null ? "" : personaName;
+    }
+    final String body = read(DIR.resolve(personaName + ".md"));
+    final int nl = body.indexOf('\n');
+    final String first = (nl >= 0 ? body.substring(0, nl) : body).strip();
+    return first.startsWith("# ") ? first.substring(2).strip() : personaName;
+  }
+
+  
+  public static String appendPersonaFooter(final String text, final String sessionId) {
+    if (text == null || text.isBlank() || sessionId == null) {
+      return text;
+    }
+    final String persona = SESSION_PERSONA.get(sessionId);
+    if (persona == null) {
+      return text;
+    }
+    return text + "\n-# persona: " + displayName(persona);
+  }
+
   /** Test hook: forget every session binding. */
   static void clearForTest() {
     SESSION_PERSONA.clear();

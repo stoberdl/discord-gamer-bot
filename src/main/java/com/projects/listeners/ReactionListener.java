@@ -5,6 +5,7 @@ import com.projects.ai.ClaudeCliRunner;
 import com.projects.ai.ClaudeUsageMonitor;
 import com.projects.ai.ConversationLogger;
 import com.projects.ai.DiscordCommandExecutor;
+import com.projects.ai.PersonaStore;
 import com.projects.ai.QueueEmoji;
 import com.projects.botconfig.AiConfig;
 import com.projects.league.LeagueMatchTracker;
@@ -110,7 +111,7 @@ public final class ReactionListener extends ListenerAdapter {
         }
         if (result.hasText() && !result.text().isBlank()) {
           ConversationLogger.logResponse("[reroll] " + result.text(), "opus-high");
-          String text = result.text();
+          String text = PersonaStore.appendPersonaFooter(result.text(), turn.sessionId());
           if (text.length() > MAX_DISCORD_LENGTH) {
             text = text.substring(0, MAX_DISCORD_LENGTH);
           }
