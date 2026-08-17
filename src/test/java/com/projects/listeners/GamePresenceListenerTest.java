@@ -3,8 +3,11 @@ package com.projects.listeners;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import net.dv8tion.jda.api.entities.Activity;
+import net.dv8tion.jda.api.entities.RichPresence;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -16,6 +19,28 @@ class GamePresenceListenerTest {
 
   private static String routed(final String activityName) {
     return GamePresenceListener.gameFor(Activity.playing(activityName))
+        .map(GamePresenceListener.Game::label)
+        .orElse(null);
+  }
+
+  /**
+   * A Medal recording combo: Medal's own activity name stays "Medal" while the game it is
+   * capturing rides in the rich-presence detail/state fields.
+   */
+  private static Activity medalActivity(final String name, final String details,
+      final String state) {
+    final RichPresence rp = mock(RichPresence.class);
+    when(rp.getDetails()).thenReturn(details);
+    final Activity a = mock(Activity.class);
+    when(a.getName()).thenReturn(name);
+    when(a.getState()).thenReturn(state);
+    when(a.isRich()).thenReturn(true);
+    when(a.asRichPresence()).thenReturn(rp);
+    return a;
+  }
+
+  private static String routed(final Activity activity) {
+    return GamePresenceListener.gameFor(activity)
         .map(GamePresenceListener.Game::label)
         .orElse(null);
   }
@@ -51,6 +76,38 @@ class GamePresenceListenerTest {
   @Test
   void nullActivityIsIgnored() {
     assertTrue(GamePresenceListener.gameFor(null).isEmpty());
+  }
+
+  /** Medal surfaces the captured game in the rich-presence detail line - Apex must still route. */
+  @Test
+  void medalSurfacedApexRoutesToApexViaDetails() {
+    final Activity a = medalActivity("Medal", "Apex Legends", null);
+    assertTrue(GamePresenceListener.indicatesApex(a));
+    assertEquals("Apex Legends", routed(a));
+  }
+
+  /** Some Medal combos put the game in the state line instead - that must route too. */
+  @Test
+  void medalSurfacedApexRoutesToApexViaState() {
+    final Activity a = medalActivity("Medal", null, "Playing Apex Legends");
+    assertTrue(GamePresenceListener.indicatesApex(a));
+    assertEquals("Apex Legends", routed(a));
+  }
+
+  /** A Medal combo capturing some OTHER game must not be mistaken for Apex. */
+  @Test
+  void medalCapturingAnotherGameDoesNotRouteToApex() {
+    final Activity a = medalActivity("Medal", "Fortnite", null);
+    assertFalse(GamePresenceListener.indicatesApex(a));
+    assertEquals(null, routed(a));
+  }
+
+  /** The shared Apex matcher still honours a plain, directly-reported activity. */
+  @Test
+  void indicatesApexMatchesDirectActivity() {
+    assertTrue(GamePresenceListener.indicatesApex(Activity.playing("Apex Legends")));
+    assertFalse(GamePresenceListener.indicatesApex(Activity.playing("Apex")));
+    assertFalse(GamePresenceListener.indicatesApex(null));
   }
 
   /**

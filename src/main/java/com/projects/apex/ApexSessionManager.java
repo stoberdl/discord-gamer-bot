@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import com.projects.apex.AlsApiClient.RankSnapshot;
 import com.projects.botconfig.AiConfig;
 import com.projects.botconfig.AppPaths;
+import com.projects.listeners.GamePresenceListener;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -51,7 +52,8 @@ import org.slf4j.LoggerFactory;
 public final class ApexSessionManager {
   private static final Logger logger = LoggerFactory.getLogger(ApexSessionManager.class);
 
-  private static final String APEX_ACTIVITY = "Apex Legends";
+  
+  private static final String ISLAND3_ID = "100000000000000018";
   private static final Duration GRACE = Duration.ofMinutes(5);
   private static final long UPDATE_MINUTES = 1;
   private static final long DAILY_LOG_MINUTES = 24 * 60;
@@ -61,7 +63,8 @@ public final class ApexSessionManager {
   private static final int API_BATCH_SIZE = 4;
   private static final long API_BATCH_PAUSE_MS = 5_000;
   private static final long API_INTRA_BATCH_MS = 600;
-  private static final long STARTUP_SCAN_DELAY_SEC = 15;
+  private static final long STARTUP_SCAN_DELAY_SEC = 15; // let member chunking finish
+
   private static final Path LOG_FILE = Paths.get(AppPaths.PROJECT_DIR, "logs/apex_sessions.log");
   private static final Path HISTORY = Paths.get(AppPaths.PROJECT_DIR, "logs/apex_sessions.json");
   private static final Path ACTIVE_FILE =
@@ -114,7 +117,8 @@ public final class ApexSessionManager {
     long startMs;
     long endMs;
     String triggeredBy;
-    String updateMessageId;    List<TrackedPlayer> players = new ArrayList<>();
+    String updateMessageId; // ID of the single embed message edited in-place
+    List<TrackedPlayer> players = new ArrayList<>();
   }
 
   // ── lifecycle ────────────────────────────────────────────────────────────
@@ -171,7 +175,7 @@ public final class ApexSessionManager {
   // ── presence events (called by GamePresenceListener) ─────────────────────
 
   public static synchronized void onMemberApexStart(final Member member) {
-    if (member == null || !AiConfig.isFullToolsUser(member.getId())) {
+    if (member == null || !isTriggerMember(member.getId())) {
       return;
     }
     final boolean added = playersOnApex.add(member.getId());
@@ -198,7 +202,8 @@ public final class ApexSessionManager {
 
   private static synchronized void graceCheck() {
     if (active == null || !playersOnApex.isEmpty() || allOffSince == null) {
-      return;    }
+      return; // session over already, or someone is (back) on Apex
+    }
     if (Duration.between(allOffSince, Instant.now()).compareTo(GRACE) >= 0) {
       endSession();
     }
@@ -498,12 +503,18 @@ public final class ApexSessionManager {
     return jda.getGuilds().get(0);
   }
 
+  
+  static boolean isTriggerMember(final String userId) {
+    return AiConfig.isFullToolsUser(userId) || ISLAND3_ID.equals(userId);
+  }
+
   private static boolean isApexTrigger(final Member m) {
-    if (m == null || !AiConfig.isFullToolsUser(m.getId())) {
+    if (m == null || !isTriggerMember(m.getId())) {
       return false;
     }
     for (final Activity a : m.getActivities()) {
-      if (a.getName() != null && a.getName().equalsIgnoreCase(APEX_ACTIVITY)) {
+      // Shared matcher: catches Apex whether shown directly or surfaced via Medal's combo.
+      if (GamePresenceListener.indicatesApex(a)) {
         return true;
       }
     }
