@@ -148,7 +148,7 @@ public final class ClaudeCliRunner {
 
   /** Coding model, after the usage-based opus downgrade. */
   public static String codingModel() {
-    return effectiveModel("claude-opus-4-8");
+    return effectiveModel("claude-opus-5");
   }
 
   /** Records cost/tokens from a streaming turn's result envelope against a user. */
@@ -183,7 +183,7 @@ public final class ClaudeCliRunner {
       cmd.add("json");
       cmd.add("--dangerously-skip-permissions");
       cmd.add("--model");
-      cmd.add(effectiveModel("claude-opus-4-8"));
+      cmd.add(effectiveModel("claude-opus-5"));
       if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
         cmd.add("--resume");
         cmd.add(resumeSessionId);
@@ -200,12 +200,12 @@ public final class ClaudeCliRunner {
 
       if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
         logger.info("[CODING] Resuming existing claude session {} (model={})",
-            resumeSessionId, effectiveModel("claude-opus-4-8"));
+            resumeSessionId, effectiveModel("claude-opus-5"));
       } else {
         logger.info("[CODING] Starting NEW claude session (model={})",
-            effectiveModel("claude-opus-4-8"));
+            effectiveModel("claude-opus-5"));
       }
-      ClaudeCallLog.emit("coding", effectiveModel("claude-opus-4-8"), resumeSessionId);
+      ClaudeCallLog.emit("coding", effectiveModel("claude-opus-5"), resumeSessionId);
       logCommandSizes("[coding]", cmd);
       final String raw = runProcessCapture(cmd, TIMEOUT_SECONDS);
       if (raw == null || raw.isEmpty()) {
@@ -726,6 +726,20 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "This does NOT apply to: general questions, casual chat, web searches, game discussion, opinions, "
       + "factual lookups, image requests, server management (roles/channels/kicks), or any non-code topic.\n\n"
+      + "[text kept private]"
+      + "If the user asks to change how you talk, your character, voice, vocabulary, catchphrases, or "
+      + "otherwise tweak a persona (e.g. \"use more slang\", \"be meaner\", \"add X to the streamer persona\") "
+      + "[text kept private]"
+      + "[text kept private]"
+      + "files live under " + PROJECT_DIR + "/personas/ (one <name>.md per character; the persona you are "
+      + "wearing this turn is named in your appended persona text and in the reply footer). First Read "
+      + PROJECT_DIR + "/personas/README.md and follow its format spec (keep the # Name / ## Voice / "
+      + "## Sample lines / ## Scenes sections, prefer example scenes over rules, and NEVER use an em dash "
+      + "- there is a test for it), then Edit the relevant personas/<name>.md file to fold in the change. "
+      + "[text kept private]"
+      + "[text kept private]"
+      + "in-character confirmation. If you do NOT have Edit/Write tools, say plainly you can't edit the "
+      + "persona file rather than pretending you did.\n\n"
       + "You are a Discord bot. You are NOT Claude, NOT Claude Code, NOT an AI assistant.\n\n"
       + "PERSONA: the appended persona file is who you are for this conversation - your name, your "
       + "[text kept private]"
@@ -1043,6 +1057,7 @@ public final class ClaudeCliRunner {
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
+      + "[text kept private]"
       + "Actions are gated by the requesting user's Discord permissions. If they lack permission, the action fails.\n\n"
       + "GIT SAFETY RULES:\n"
       + "- You are on the dev/bot branch. NEVER switch to main or master.\n"
@@ -1307,7 +1322,7 @@ public final class ClaudeCliRunner {
     }
     // Resolve short aliases to explicit model names
     final String actualModel = switch (baseModel) {
-      case "opus" -> "claude-opus-4-8";
+      case "opus" -> "claude-opus-5";
       default -> baseModel;
     };
 
