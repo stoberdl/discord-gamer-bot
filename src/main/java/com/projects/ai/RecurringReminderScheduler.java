@@ -4,16 +4,12 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -30,8 +26,26 @@ public final class RecurringReminderScheduler {
   private static final Path CONFIG_FILE = Path.of("data", "recurring_reminders.json");
   private static final Path STATE_FILE = Path.of("data", "recurring_reminders_state.json");
   private static final Gson GSON = new Gson();
-  private static final HttpClient HTTP =
-      HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
+
+  
+  static final List<String> WORDS = List.of(
+      "anchor", "amber", "acorn", "atlas", "arrow", "aurora", "basalt", "beacon",
+      "bramble", "breeze", "bucket", "canyon", "cedar", "chalk", "cinder", "clover",
+      "cobalt", "comet", "copper", "crater", "cricket", "crimson", "dagger", "dawn",
+      "delta", "dune", "ember", "engine", "falcon", "fathom", "fennel", "ferry",
+      "flint", "forest", "fountain", "fossil", "gadget", "garnet", "glacier", "granite",
+      "gravel", "grotto", "harbor", "hazel", "helix", "hollow", "horizon", "hurdle",
+      "indigo", "ingot", "ivory", "jasper", "jetty", "junction", "kettle", "kindling",
+      "lantern", "ledger", "lichen", "lumber", "magnet", "mallet", "marble", "meadow",
+      "mesa", "meteor", "mineral", "mitten", "monsoon", "mortar", "nectar", "nickel",
+      "nomad", "notch", "oasis", "obsidian", "onyx", "orbit", "otter", "oxide",
+      "paddle", "pebble", "pigment", "pillar", "pinnacle", "plateau", "prairie", "prism",
+      "quarry", "quartz", "quiver", "radish", "rafter", "ravine", "reef", "ribbon",
+      "rivet", "rudder", "saffron", "sapling", "satchel", "shale", "shovel", "signal",
+      "silo", "sledge", "socket", "spindle", "sprocket", "steeple", "summit", "syrup",
+      "tackle", "talon", "tandem", "tapestry", "thicket", "thimble", "timber", "tundra",
+      "turbine", "twine", "umber", "valley", "vessel", "vector", "walnut", "willow",
+      "wharf", "whisker", "wicker", "windmill", "wrench", "zenith", "zephyr", "zinc");
 
   private static final ScheduledExecutorService scheduler =
       Executors.newSingleThreadScheduledExecutor(r -> {
@@ -127,60 +141,16 @@ public final class RecurringReminderScheduler {
   }
 
   
-  private static String resolveMessage(final JsonObject r) {
-    final String fallback = r.has("message") ? r.get("message").getAsString() : "";
-    if (!r.has("source") || !"quote_or_fact".equals(r.get("source").getAsString())) {
-      return fallback;
+  static String resolveMessage(final JsonObject r) {
+    if (r.has("source") && "random_word".equals(r.get("source").getAsString())) {
+      return randomWord();
     }
-    final boolean quoteFirst = ThreadLocalRandom.current().nextBoolean();
-    String firstFailure = null;
-    for (int attempt = 0; attempt < 2; attempt++) {
-      final boolean quote = quoteFirst == (attempt == 0);
-      try {
-        return quote ? fetchQuote() : fetchFunFact();
-      } catch (final Exception e) {
-        if (firstFailure == null) {
-          firstFailure = describe(e);
-        } else {
-          logger.warn("[text kept private]",
-              firstFailure, describe(e));
-        }
-      }
-    }
-    return fallback;
+    return r.has("message") ? r.get("message").getAsString() : "";
   }
 
   
-  private static String describe(final Exception e) {
-    final String msg = e.getMessage();
-    return msg != null && !msg.isBlank()
-        ? e.getClass().getSimpleName() + ": " + msg
-        : e.getClass().getSimpleName();
-  }
-
-  private static String fetchQuote() throws Exception {
-    final String body = httpGet("https://zenquotes.io/api/random");
-    final JsonObject o = JsonParser.parseString(body).getAsJsonArray().get(0).getAsJsonObject();
-    return "💪 " + o.get("q").getAsString().trim() + " - " + o.get("a").getAsString().trim();
-  }
-
-  private static String fetchFunFact() throws Exception {
-    final String body = httpGet("[text kept private]");
-    final JsonObject o = JsonParser.parseString(body).getAsJsonObject();
-    return "🧠 fun fact: " + o.get("text").getAsString().trim();
-  }
-
-  private static String httpGet(final String url) throws Exception {
-    final HttpRequest req = HttpRequest.newBuilder(URI.create(url))
-        .timeout(Duration.ofSeconds(8))
-        .header("Accept", "application/json")
-        .GET()
-        .build();
-    final HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
-    if (resp.statusCode() / 100 != 2) {
-      throw new IllegalStateException("HTTP " + resp.statusCode() + " from " + url);
-    }
-    return resp.body();
+  static String randomWord() {
+    return WORDS.get(ThreadLocalRandom.current().nextInt(WORDS.size()));
   }
 
   private static void loadState() {

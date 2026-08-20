@@ -1,11 +1,17 @@
 package com.projects.ai;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.HashSet;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -91,5 +97,81 @@ class RecurringReminderSchedulerTest {
     final JsonObject r = entry("{\"minute\":9,\"startHour\":7,\"endHour\":23}");
     assertFalse(RecurringReminderScheduler.matchesSchedule(r, at(6, 9)), "before window");
     assertFalse(RecurringReminderScheduler.matchesSchedule(r, at(15, 8)), "wrong minute");
+  }
+
+  @Test
+  @DisplayName("[text kept private]")
+  void wordPoolIsPlainSingleWords() {
+    assertFalse(RecurringReminderScheduler.WORDS.isEmpty(), "[text kept private]");
+    for (final String word : RecurringReminderScheduler.WORDS) {
+      assertTrue(word.matches("[a-z]+"), "not a bare lowercase word: " + word);
+    }
+  }
+
+  @Test
+  @DisplayName("[text kept private]")
+  void randomWordEntryResolvesToSingleWord() {
+    final JsonObject r = entry("{\"source\":\"random_word\",\"minute\":30}");
+    final Set<String> seen = new HashSet<>();
+    for (int i = 0; i < 200; i++) {
+      final String msg = RecurringReminderScheduler.resolveMessage(r);
+      assertTrue(RecurringReminderScheduler.WORDS.contains(msg), "off-pool message: " + msg);
+      assertTrue(msg.matches("[a-z]+"), "not a single plain word: " + msg);
+      assertEquals(msg.trim(), msg, "message carries whitespace");
+      seen.add(msg);
+    }
+    assertTrue(seen.size() > 1, "picks should vary across draws");
+  }
+
+  @Test
+  @DisplayName("[text kept private]")
+  void randomWordIgnoresStaticMessage() {
+    final JsonObject r =
+        entry("[text kept private]");
+    final String msg = RecurringReminderScheduler.resolveMessage(r);
+    assertTrue(RecurringReminderScheduler.WORDS.contains(msg), "[text kept private]");
+  }
+
+  @Test
+  @DisplayName("[text kept private]")
+  void plainEntryStillSendsStaticMessage() {
+    final JsonObject r = entry("[text kept private]");
+    assertEquals("take out the trash", RecurringReminderScheduler.resolveMessage(r));
+  }
+
+  @Test
+  @DisplayName("[text kept private]")
+  void liveConfigEntriesUseRandomWord() throws Exception {
+    final Path config = Path.of("data", "recurring_reminders.json");
+    assumeTrue(Files.exists(config), "[text kept private]");
+    final JsonArray entries = JsonParser.parseString(Files.readString(config)).getAsJsonArray();
+
+    JsonObject halfPast = null;
+    JsonObject hourly = null;
+    for (final var element : entries) {
+      final JsonObject r = element.getAsJsonObject();
+      if ("boost-island2".equals(r.get("id").getAsString())) {
+        halfPast = r;
+      } else if ("boost-island2-hourly".equals(r.get("id").getAsString())) {
+        hourly = r;
+      }
+    }
+    assertNotNull(halfPast, "boost-island2 entry missing");
+    assertNotNull(hourly, "boost-island2-hourly entry missing");
+
+    for (final JsonObject r : new JsonObject[] {halfPast, hourly}) {
+      final String id = r.get("id").getAsString();
+      assertEquals("random_word", r.get("source").getAsString(), id + " source");
+      assertEquals("100000000000000023", r.get("userId").getAsString(), id + " DM target");
+      assertEquals("America/New_York", r.get("zone").getAsString(), id + " zone");
+      assertTrue(RecurringReminderScheduler.WORDS.contains(RecurringReminderScheduler.resolveMessage(r)),
+          id + " must resolve to a pooled word");
+    }
+
+    assertEquals(30, halfPast.get("minute").getAsInt());
+    assertEquals("[9,12,15,18,21]", halfPast.getAsJsonArray("hours").toString());
+    assertEquals(9, hourly.get("minute").getAsInt());
+    assertEquals(7, hourly.get("startHour").getAsInt());
+    assertEquals(23, hourly.get("endHour").getAsInt());
   }
 }
