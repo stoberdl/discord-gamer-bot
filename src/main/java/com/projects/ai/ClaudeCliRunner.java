@@ -1266,6 +1266,84 @@ public final class ClaudeCliRunner {
     }
   }
 
+  /**
+   * System prompt for a one-shot utterance in a named character. Deliberately not the chat
+   * SYSTEM_PROMPT: there is no tool contract, no CMD block vocabulary and no session to resume, so
+   * anything the model might emit beyond the message itself is noise.
+   */
+  private static final String PERSONA_ONESHOT_PROMPT =
+      "You are the character described in the appended persona text, posting one message in a "
+          + "Discord server. Output that message and nothing else: no preamble, no narration of "
+          + "what you are doing, no explanation, no code fences, no CMD blocks. Every word of it "
+          + "is in that character's voice.";
+
+  
+  public static String runAsPersona(final String personaName, final String prompt,
+      final String model) {
+    if (personaName == null || prompt == null) {
+      return null;
+    }
+    try {
+      if (!GLOBAL_CLI_LOCK.tryAcquire(60, TimeUnit.SECONDS)) {
+        logger.warn("[PERSONA] one-shot skipped: global CLI lock busy");
+        return null;
+      }
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return null;
+    }
+    try {
+      final List<String> cmd = buildCommand(model, null, null, PERSONA_ONESHOT_PROMPT, null,
+          personaName, false);
+      ClaudeCallLog.emit("persona-oneshot", model, null);
+      logCommandSizes("[persona-oneshot]", cmd);
+
+      final ProcessBuilder pb = new ProcessBuilder(cmd);
+      pb.directory(new File(PROJECT_DIR));
+      final Process process = pb.start();
+
+      final Thread stdinThread = Thread.startVirtualThread(() -> {
+        try (var os = process.getOutputStream()) {
+          os.write(prompt.getBytes(StandardCharsets.UTF_8));
+          os.flush();
+        } catch (final Exception ignored) {}
+      });
+      final StringBuilder stdout = new StringBuilder();
+      final Thread stdoutThread = Thread.startVirtualThread(() -> {
+        try (BufferedReader reader = new BufferedReader(
+            new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+          String line;
+          while ((line = reader.readLine()) != null) {
+            if (!stdout.isEmpty()) stdout.append("\n");
+            stdout.append(line);
+          }
+        } catch (final Exception ignored) {}
+      });
+
+      if (!process.waitFor(180, TimeUnit.SECONDS)) {
+        process.destroyForcibly();
+        stdinThread.join(3000);
+        stdoutThread.join(3000);
+        logger.warn("[PERSONA] one-shot for {} timed out", personaName);
+        return null;
+      }
+      stdinThread.join(5000);
+      stdoutThread.join(5000);
+      if (process.exitValue() != 0) {
+        logger.warn("[PERSONA] one-shot for {} exited {}", personaName, process.exitValue());
+        return null;
+      }
+      final String text = stdout.toString().trim();
+      return text.isEmpty() ? null : text;
+    } catch (final Exception e) {
+      logger.error("[PERSONA] one-shot for {} failed", personaName, e);
+      return null;
+    } finally {
+      GLOBAL_CLI_LOCK.release();
+      ClaudeCallLog.clear();
+    }
+  }
+
   private static List<String> buildCommand(final String model,
       final String allowedTools, final String conversationContext) {
     return buildCommand(model, allowedTools, conversationContext, null, null, null, false);

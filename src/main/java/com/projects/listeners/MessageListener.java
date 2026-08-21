@@ -1524,6 +1524,10 @@ public final class MessageListener extends ListenerAdapter {
   static void seedReactions(final Message botMessage) {
     botMessage.addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("🔄")).queue();
     botMessage.addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("❌")).queue();
+    if (botMessage.getContentRaw().contains(com.projects.ai.PersonaStore.FOOTER_PREFIX)) {
+      botMessage.addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode(
+          com.projects.ai.PersonaStore.KILL_EMOJI)).queue();
+    }
   }
 
   private void sendChunked(final MessageReceivedEvent event, final String text,

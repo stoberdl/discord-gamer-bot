@@ -3,6 +3,7 @@ package com.projects.ai;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.projects.botconfig.AppPaths;
@@ -30,7 +31,7 @@ class PersonaStoreTest {
 
   @Test
   void availableListsShippedPersonasAndHidesShared() {
-    final List<String> names = PersonaStore.available();
+    final List<String> names = PersonaStore.installed();
     assertFalse(names.isEmpty(), "no personas installed");
     assertFalse(names.contains("_shared"), "_shared is plumbing, not a character");
     assertFalse(names.contains("README"), "README is documentation, not a character");
@@ -63,6 +64,7 @@ class PersonaStoreTest {
   @Test
   void rollingCoversTheWholeRoster() {
     final List<String> names = PersonaStore.available();
+    assertFalse(names.isEmpty(), "every persona has been killed");
     final Set<String> seen = new HashSet<>();
     for (int i = 0; i < names.size() * 300; i++) {
       seen.add(PersonaStore.pick(null));
@@ -103,8 +105,44 @@ class PersonaStoreTest {
   void appendPersonaFooterAddsSubtextLineForBoundSession() {
     PersonaStore.bind("sess-1", "gumshoe");
     final String out = PersonaStore.appendPersonaFooter("here is your answer", "sess-1");
-    assertEquals("here is your answer\n-# persona: " + PersonaStore.displayName("gumshoe"), out);
-    assertTrue(out.endsWith("\n-# persona: The Gumshoe"), out);
+    assertEquals("here is your answer\n" + PersonaStore.footerLine("gumshoe"), out);
+    assertTrue(out.contains("\n-# persona: The Gumshoe · 🔫 kill "), out);
+  }
+
+  /** The footer is the only durable record of who wrote a message once bindings are lost. */
+  @Test
+  void footerNameRoundTripsBackToItsSlug() {
+    PersonaStore.bind("sess-r", "registrar");
+    final String out = PersonaStore.appendPersonaFooter("determination issued", "sess-r");
+    assertEquals("The Registrar", PersonaStore.personaNameInFooter(out));
+    assertEquals("registrar", PersonaStore.slugForDisplayName(PersonaStore.personaNameInFooter(out)));
+  }
+
+  /** Footers written before the kill tally shipped still have to parse, or old messages go mute. */
+  @Test
+  void personaNameInFooterReadsTallylessLegacyFooters() {
+    assertEquals("The Gumshoe",
+        PersonaStore.personaNameInFooter("an answer\n-# persona: The Gumshoe"));
+    assertNull(PersonaStore.personaNameInFooter("an answer with no footer at all"));
+  }
+
+  /**
+   * A vote rewrites the tally in place and leaves the body of the message untouched. The input here
+   * deliberately still carries the old 💀 footer: messages posted before the emoji changed are still
+   * on screen collecting votes, and they have to keep updating.
+   */
+  @Test
+  void refreshFooterReplacesOnlyTheFooterLine() {
+    final String body = "line one\nline two";
+    final String withFooter = body + "\n-# persona: The Gumshoe · 💀 kill 0/3";
+    final String out = PersonaStore.refreshFooter(withFooter, "gumshoe");
+    assertEquals(body + "\n" + PersonaStore.footerLine("gumshoe"), out);
+    assertTrue(out.startsWith(body), out);
+  }
+
+  @Test
+  void refreshFooterLeavesFooterlessTextAlone() {
+    assertEquals("no footer here", PersonaStore.refreshFooter("no footer here", "gumshoe"));
   }
 
   
@@ -143,11 +181,27 @@ class PersonaStoreTest {
   /** A character with no example scenes drifts back to assistant voice within a few turns. */
   @Test
   void everyPersonaShipsVoiceAndScenes() throws IOException {
-    for (final String name : PersonaStore.available()) {
+    for (final String name : PersonaStore.installed()) {
       final String body = Files.readString(DIR.resolve(name + ".md"));
       assertTrue(body.contains("## Voice"), name + " has no Voice section");
+      assertTrue(body.contains("## Sample lines"), name + " has no Sample lines section");
       assertTrue(body.contains("## Scenes"), name + " has no Scenes section");
       assertTrue(body.startsWith("# "), name + " does not open with its character name");
+    }
+  }
+
+  
+  @Test
+  void everyPersonaShowsItselfAnsweringAtLength() throws IOException {
+    for (final String name : PersonaStore.installed()) {
+      final String body = Files.readString(DIR.resolve(name + ".md"));
+      assertTrue(body.contains("Under information load"),
+          name + " has no 'Under information load' paragraph in its Voice section");
+      final String scenes = body.substring(body.indexOf("## Scenes"));
+      final int longest = java.util.Arrays.stream(scenes.split("\n\n"))
+          .mapToInt(String::length).max().orElse(0);
+      assertTrue(longest > 900,
+          name + " has no long-answer scene (longest is " + longest + " chars)");
     }
   }
 }

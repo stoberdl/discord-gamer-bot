@@ -5,6 +5,8 @@ import com.projects.ai.ClaudeCliRunner;
 import com.projects.ai.ClaudeUsageMonitor;
 import com.projects.ai.ConversationLogger;
 import com.projects.ai.DiscordCommandExecutor;
+import com.projects.ai.PersonaEulogy;
+import com.projects.ai.PersonaGraveyard;
 import com.projects.ai.PersonaStore;
 import com.projects.ai.QueueEmoji;
 import com.projects.botconfig.AiConfig;
@@ -37,10 +39,11 @@ public final class ReactionListener extends ListenerAdapter {
     final String emoji = event.getEmoji().getName();
     final boolean isDelete = DELETE_EMOJI.equals(emoji);
     final boolean isReroll = REROLL_EMOJI.equals(emoji);
+    final boolean isKill = PersonaStore.KILL_EMOJI.equals(emoji);
     // League build analysis; unicode name may arrive with or without the variation
     // selector (⚔️ vs ⚔), so match on the base codepoint.
     final boolean isBuild = emoji.startsWith("⚔");
-    if (!isDelete && !isReroll && !isBuild) {
+    if (!isDelete && !isReroll && !isBuild && !isKill) {
       return;
     }
 
@@ -58,6 +61,10 @@ public final class ReactionListener extends ListenerAdapter {
         message.delete().queue();
         return;
       }
+      if (isKill) {
+        handleKillVote(event, message);
+        return;
+      }
       handleReroll(event, message);
     }, err -> logger.debug("[REACT] could not retrieve message: {}", err.getMessage()));
   }
@@ -67,6 +74,10 @@ public final class ReactionListener extends ListenerAdapter {
     if (!event.isFromGuild()
         || event.getUserIdLong() == event.getJDA().getSelfUser().getIdLong()) {
       return;    }
+    if (PersonaStore.KILL_EMOJI.equals(event.getEmoji().getName())) {
+      handleKillVoteWithdrawn(event);
+      return;
+    }
     if (!QueueEmoji.NAME.equalsIgnoreCase(event.getEmoji().getName())) {
       return;
     }
@@ -74,6 +85,80 @@ public final class ReactionListener extends ListenerAdapter {
       logger.info("[REACT] :{}: removed on {} - queued reply cancelled",
           QueueEmoji.NAME, event.getMessageId());
     }
+  }
+
+  /**
+   * Counts one 🔫 against the character that wrote {@code message}, rewrites the tally into that
+   * message's footer, and stages the death message when the vote is the fatal one.
+   */
+  private void handleKillVote(final MessageReactionAddEvent event, final Message message) {
+    final String persona = personaOf(message);
+    if (persona == null) {
+      return;    }
+    final PersonaGraveyard.Vote vote =
+        PersonaGraveyard.castKillVote(persona, event.getUserId());
+    final String voter = event.getUser() != null ? event.getUser().getName() : event.getUserId();
+    logger.info("[REACT] {} voted to kill {} -> {} ({}/{})",
+        voter, persona, vote.outcome(), vote.votes(), vote.needed());
+
+    switch (vote.outcome()) {
+      case KILLED -> {
+        refreshFooter(message, persona);
+        PersonaEulogy.announce(persona, event.getChannel());
+      }
+      case PROTECTED -> {
+        refreshFooter(message, persona);
+        event.getChannel().sendMessage("-# " + PersonaStore.displayName(persona)
+            + " survives: the rotation is down to its last " + PersonaGraveyard.MIN_ALIVE
+            + " and they can't be voted out.").queue();
+      }
+      case COUNTED -> refreshFooter(message, persona);
+      default -> {  }
+    }
+  }
+
+  /** Someone took their 🔫 back: drop the vote and put the message's tally back where it was. */
+  private void handleKillVoteWithdrawn(final MessageReactionRemoveEvent event) {
+    event.retrieveMessage().queue(message -> {
+      if (message.getAuthor().getIdLong() != event.getJDA().getSelfUser().getIdLong()) {
+        return;
+      }
+      final String persona = personaOf(message);
+      if (persona != null && PersonaGraveyard.withdrawKillVote(persona, event.getUserId())) {
+        refreshFooter(message, persona);
+      }
+    }, err -> logger.debug("[REACT] could not retrieve message: {}", err.getMessage()));
+  }
+
+  /**
+   * Which character wrote {@code message}. The session binding is the accurate answer but lives in
+   * memory, so after a restart it is gone while the message is still on screen collecting votes;
+   * the footer R printed on the message itself is the durable fallback.
+   */
+  private static String personaOf(final Message message) {
+    final String sessionId = ChatSessionStore.get(message.getId());
+    final String bound = PersonaStore.boundPersona(sessionId);
+    if (bound != null) {
+      return bound;
+    }
+    return PersonaStore.slugForDisplayName(
+        PersonaStore.personaNameInFooter(message.getContentRaw()));
+  }
+
+  /**
+   * Rewrites the message's footer line so the new tally is visible where the vote was cast.
+   *
+   */
+  private static void refreshFooter(final Message message, final String persona) {
+    final String current = message.getContentRaw();
+    final String updated = PersonaStore.refreshFooter(current, persona);
+    if (updated == null || updated.equals(current)) {
+      return;
+    }
+    message.editMessage(updated)
+        .setSuppressEmbeds(message.getFlags().contains(Message.MessageFlag.EMBEDS_SUPPRESSED))
+        .queue(null,
+            err -> logger.debug("[REACT] could not refresh persona footer: {}", err.getMessage()));
   }
 
   private void handleReroll(final MessageReactionAddEvent event, final Message message) {

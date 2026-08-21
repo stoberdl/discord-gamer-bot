@@ -69,6 +69,13 @@ while true; do
     set +a
   fi
 
+  if [ -f "$RUN_DIR/claude-auth.env" ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . "$RUN_DIR/claude-auth.env"
+    set +a
+  fi
+
   echo "=== Starting bot ==="
   java $JAVA_RUN_OPTS -jar "$GOOD_JAR"
   EXIT_CODE=$?

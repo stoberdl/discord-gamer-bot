@@ -12,6 +12,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +25,24 @@ public final class PersonaStore {
   private static final Path DIR = Paths.get(AppPaths.PROJECT_DIR, "personas");
   private static final String SHARED = "_shared";
   private static final int MAX_ENTRIES = 500;
+
+  /** Leading text of the subtext footer every chat reply carries. */
+  public static final String FOOTER_PREFIX = "-# persona: ";
+
+  /**
+   * The emoji people react with to vote a character out. Deliberately not 💀, which this server
+   * already uses to mean "lmao" - a laughing reaction must never quietly count as an execution.
+   */
+  public static final String KILL_EMOJI = "🔫";
+
+  /**
+   * Matches the footer as its own final line so a vote can rewrite the tally in place. The name is
+   * lazy and the tally is optional and emoji-agnostic, so footers written before the kill vote
+   * shipped, and ones written while it still used a different emoji, both still parse - otherwise
+   * a message already on screen would stop being attributable to the character that wrote it.
+   */
+  private static final Pattern FOOTER_PATTERN = Pattern.compile(
+      "\\n" + Pattern.quote(FOOTER_PREFIX) + "(.+?)(?: · \\S+ kill \\d+/\\d+)?$");
 
   
   private static final Map<String, String> SESSION_PERSONA = Collections.synchronizedMap(
@@ -36,7 +56,7 @@ public final class PersonaStore {
   private PersonaStore() {}
 
   
-  public static List<String> available() {
+  public static List<String> installed() {
     try (Stream<Path> files = Files.list(DIR)) {
       final List<String> names = new ArrayList<>();
       files.map(p -> p.getFileName().toString())
@@ -50,6 +70,20 @@ public final class PersonaStore {
       logger.warn("Could not list personas in {}: {}", DIR, e.getMessage());
       return List.of();
     }
+  }
+
+  /**
+   * The characters still in the rotation: everything {@link #installed()} minus everything the
+   * server has voted out. This is the list {@link #pick} rolls against.
+   */
+  public static List<String> available() {
+    final List<String> alive = new ArrayList<>();
+    for (final String name : installed()) {
+      if (!PersonaGraveyard.isDead(name)) {
+        alive.add(name);
+      }
+    }
+    return alive;
   }
 
   
@@ -72,6 +106,11 @@ public final class PersonaStore {
     if (sessionId != null && !sessionId.isEmpty() && personaName != null) {
       SESSION_PERSONA.put(sessionId, personaName);
     }
+  }
+
+  /** The character bound to {@code sessionId}, or null when nothing is bound (or after a restart). */
+  public static String boundPersona(final String sessionId) {
+    return sessionId == null ? null : SESSION_PERSONA.get(sessionId);
   }
 
   
@@ -100,6 +139,33 @@ public final class PersonaStore {
   }
 
   
+  public static String slugForDisplayName(final String display) {
+    if (display == null || display.isBlank()) {
+      return null;
+    }
+    final String wanted = display.strip();
+    for (final String name : installed()) {
+      if (wanted.equalsIgnoreCase(displayName(name)) || wanted.equalsIgnoreCase(name)) {
+        return name;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The footer line for a character: its name plus the standing kill tally. Rendered as Discord
+   * subtext so it sits small and grey under the reply, and the 🔫 seeded on the message is the
+   * button - reactions are the only genuinely small interactive control Discord offers.
+   *
+   * <p>The denominator is read live rather than baked in, so when the roster thins and the price of
+   * a kill goes up, every footer rendered after that says so.
+   */
+  public static String footerLine(final String personaName) {
+    return FOOTER_PREFIX + displayName(personaName) + " · " + KILL_EMOJI + " kill "
+        + PersonaGraveyard.votes(personaName) + "/" + PersonaGraveyard.votesToKill();
+  }
+
+  
   public static String appendPersonaFooter(final String text, final String sessionId) {
     if (text == null || text.isBlank() || sessionId == null) {
       return text;
@@ -108,7 +174,34 @@ public final class PersonaStore {
     if (persona == null) {
       return text;
     }
-    return text + "\n-# persona: " + displayName(persona);
+    return text + "\n" + footerLine(persona);
+  }
+
+  /**
+   * The display name printed in {@code content}'s footer, or null when it has none. Used to
+   * identify which character a message belongs to when its session binding is gone.
+   */
+  public static String personaNameInFooter(final String content) {
+    if (content == null) {
+      return null;
+    }
+    final Matcher m = FOOTER_PATTERN.matcher(content);
+    return m.find() ? m.group(1).strip() : null;
+  }
+
+  /**
+   * Rewrites the trailing footer of an already-sent message so its kill tally reflects the vote
+   * that just landed. Returns {@code content} unchanged when it carries no footer.
+   */
+  public static String refreshFooter(final String content, final String personaName) {
+    if (content == null || personaName == null) {
+      return content;
+    }
+    final Matcher m = FOOTER_PATTERN.matcher(content);
+    if (!m.find()) {
+      return content;
+    }
+    return content.substring(0, m.start()) + "\n" + footerLine(personaName);
   }
 
   /** Test hook: forget every session binding. */
