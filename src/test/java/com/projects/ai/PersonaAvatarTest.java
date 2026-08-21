@@ -1,0 +1,124 @@
+package com.projects.ai;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.projects.botconfig.AppPaths;
+import com.projects.util.AvatarUtil;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The avatar swap is rate-limit sensitive, so the tests that matter are about when it declines to
+ * do anything. Nothing here touches Discord.
+ */
+// Needs the private personality and rule files, so it is skipped here.
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "PRIVATE_FILES", matches = "true")
+class PersonaAvatarTest {
+
+  private static final Path AVATARS = Paths.get(AppPaths.PROJECT_DIR, "personas", "avatars");
+
+  /** Every living character needs a face, or it silently keeps whoever spoke last. */
+  @Test
+  void everyPersonaHasAnAvatarImage() {
+    for (final String name : PersonaStore.installed()) {
+      assertTrue(Files.exists(AVATARS.resolve(name + ".png")),
+          "no avatar for persona " + name + " (run scripts/generate-persona-avatars.py)");
+    }
+  }
+
+  /** Discord crops to a circle, so a non-square source would be cropped or squashed by Discord. */
+  @Test
+  void everyAvatarIsSquareAndWithinDiscordLimits() throws Exception {
+    for (final String name : PersonaStore.installed()) {
+      final File f = AVATARS.resolve(name + ".png").toFile();
+      final BufferedImage img = ImageIO.read(f);
+      assertNotNull(img, "unreadable avatar: " + name);
+      assertEquals(img.getWidth(), img.getHeight(), name + " avatar is not square");
+      assertTrue(img.getWidth() >= 128, name + " avatar is too small: " + img.getWidth());
+      assertTrue(f.length() < 10 * 1024 * 1024, name + " avatar exceeds Discord's 10MB limit");
+    }
+  }
+
+  /** The continuing-conversation case: same character every turn must never hit the API. */
+  @Test
+  void wearingTheSamePersonaIsANoOp() {
+    PersonaAvatar.resetForTest("riddim", Instant.now().minus(3, ChronoUnit.HOURS));
+    assertFalse(PersonaAvatar.wouldSwapForTest("riddim"));
+    PersonaAvatar.applyAsync("riddim");
+    assertEquals("riddim", PersonaAvatar.currentForTest());
+  }
+
+  @Test
+  void aDifferentPersonaSwapsOnceTheGapHasPassed() {
+    PersonaAvatar.resetForTest("riddim", Instant.now().minus(3, ChronoUnit.HOURS));
+    assertTrue(PersonaAvatar.wouldSwapForTest("jeeves"));
+  }
+
+  /** Two chats rolling different characters minutes apart must not queue a burst of writes. */
+  @Test
+  void aRecentChangeBlocksTheNextSwap() {
+    PersonaAvatar.resetForTest("riddim", Instant.now().minus(90, ChronoUnit.SECONDS));
+    assertFalse(PersonaAvatar.wouldSwapForTest("jeeves"),
+        "swapped again inside the minimum gap");
+  }
+
+  @Test
+  void aPersonaWithNoImageIsSkippedRatherThanFailing() {
+    PersonaAvatar.resetForTest("riddim", Instant.now().minus(3, ChronoUnit.HOURS));
+    assertFalse(PersonaAvatar.wouldSwapForTest("no-such-persona"));
+    PersonaAvatar.applyAsync("no-such-persona");
+    assertEquals("riddim", PersonaAvatar.currentForTest());
+  }
+
+  @Test
+  void nullPersonaIsIgnored() {
+    PersonaAvatar.resetForTest("riddim", Instant.now().minus(3, ChronoUnit.HOURS));
+    PersonaAvatar.applyAsync(null);
+    assertEquals("riddim", PersonaAvatar.currentForTest());
+  }
+
+  /**
+   * The bug this replaced: a 16:9 source was scaled into a square box, squashing everything in it.
+   * A wide image must be centre-cropped to square instead.
+   */
+  @Test
+  void wideImagesAreCroppedToSquareNotSquashed(@TempDir final Path tmp) throws Exception {
+    final BufferedImage wide = new BufferedImage(800, 200, BufferedImage.TYPE_INT_RGB);
+    final File src = tmp.resolve("wide.png").toFile();
+    ImageIO.write(wide, "png", src);
+
+    final File out = AvatarUtil.resizeTo128(src);
+    try {
+      final BufferedImage result = ImageIO.read(out);
+      assertEquals(result.getWidth(), result.getHeight(), "avatar output is not square");
+    } finally {
+      out.delete();
+    }
+  }
+
+  @Test
+  void tallImagesAreAlsoCroppedToSquare(@TempDir final Path tmp) throws Exception {
+    final BufferedImage tall = new BufferedImage(200, 900, BufferedImage.TYPE_INT_RGB);
+    final File src = tmp.resolve("tall.png").toFile();
+    ImageIO.write(tall, "png", src);
+
+    final File out = AvatarUtil.resizeTo128(src);
+    try {
+      final BufferedImage result = ImageIO.read(out);
+      assertEquals(result.getWidth(), result.getHeight(), "avatar output is not square");
+    } finally {
+      out.delete();
+    }
+  }
+}

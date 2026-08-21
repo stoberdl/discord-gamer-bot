@@ -443,6 +443,10 @@ public final class ClaudeCliRunner {
     final String persona = PersonaStore.pick(resumeSessionId);
     logger.info("[CHAT] persona={} ({})", persona,
         resumeSessionId != null ? "resumed " + resumeSessionId : "new session");
+    // Put this character's face on the bot. Fired here, at the start of the turn, so the swap has
+    // the whole model call to land before the reply shows up under it. A resumed session resolves
+    // to the character already being worn, which this no-ops on without touching Discord.
+    PersonaAvatar.applyAsync(persona);
     final List<String> command = buildCommand(model, allowedTools, conversationContext,
         systemPromptOverride, resumeSessionId, persona, true);
     if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
