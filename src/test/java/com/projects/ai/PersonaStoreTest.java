@@ -192,6 +192,57 @@ class PersonaStoreTest {
 
   
   @Test
+  void everyPersonaSpecifiesItsTypingMechanics() throws IOException {
+    for (final String name : PersonaStore.installed()) {
+      final String body = Files.readString(DIR.resolve(name + ".md"));
+      assertTrue(body.contains("## Typing"), name + " has no Typing section");
+      assertTrue(body.contains("> WRONG:"), name + " has no WRONG/RIGHT contrast pair");
+      assertTrue(body.contains("> RIGHT:"), name + " has no WRONG/RIGHT contrast pair");
+    }
+  }
+
+  /** The anchor is what gets replayed after the conversation context, so it has to be non-empty. */
+  @Test
+  void typingAnchorCarriesTheMechanicsAndTheName() {
+    final String anchor = PersonaStore.typingAnchor("streamer");
+    assertTrue(anchor.contains("The Streamer"), anchor);
+    assertTrue(anchor.contains("## Typing"), anchor);
+    assertTrue(anchor.contains("WRONG:"), "anchor dropped the contrast pairs");
+    assertFalse(anchor.contains("## Scenes"), "anchor ran past the Typing section");
+    for (final String name : PersonaStore.installed()) {
+      assertFalse(PersonaStore.typingAnchor(name).isBlank(), name + " has an empty typing anchor");
+    }
+  }
+
+  @Test
+  void typingAnchorIsEmptyForAnUnknownPersona() {
+    assertEquals("", PersonaStore.typingAnchor("no-such-persona"));
+    assertEquals("", PersonaStore.typingAnchor(null));
+  }
+
+  
+  private static final int SCENE_MIN_CHARS = 450;
+
+  /**
+   * Ceiling: the scene is the shape the model copies, so a scene longer than the reply budget in
+   * _shared.md teaches the model to blow that budget. Raw block length including "> " prefixes and
+   * the asker's line, which is roughly the 120 word reply ceiling plus the quoting overhead.
+   */
+  private static final int SCENE_MAX_CHARS = 1000;
+
+  /**
+   * The drift that prompted this section: the voice held for the banter and evaporated for the
+   * answer. Every character has to carry a worked example of itself explaining something, plus the
+   * mechanics paragraph for how it renders a list, or it reverts to assistant prose the moment a
+   * real question arrives.
+   *
+   * <p>The scene is bounded at both ends on purpose. It used to have a floor only, and the files
+   * drifted to 1200-2700 character scenes that the model then treated as the target shape - by
+   * 2026-08 roughly a quarter of real replies ran past 700 characters against a 274 median. A
+   * scene has to demonstrate the voice surviving a technical answer <em>and</em> that answer
+   * fitting in the budget, because the second half is the part that kept getting lost.
+   */
+  @Test
   void everyPersonaShowsItselfAnsweringAtLength() throws IOException {
     for (final String name : PersonaStore.installed()) {
       final String body = Files.readString(DIR.resolve(name + ".md"));
@@ -200,8 +251,11 @@ class PersonaStoreTest {
       final String scenes = body.substring(body.indexOf("## Scenes"));
       final int longest = java.util.Arrays.stream(scenes.split("\n\n"))
           .mapToInt(String::length).max().orElse(0);
-      assertTrue(longest > 900,
+      assertTrue(longest > SCENE_MIN_CHARS,
           name + " has no long-answer scene (longest is " + longest + " chars)");
+      assertTrue(longest <= SCENE_MAX_CHARS,
+          name + " long-answer scene is " + longest + " chars, over the " + SCENE_MAX_CHARS
+              + " ceiling - it will teach the model to write replies that long");
     }
   }
 }

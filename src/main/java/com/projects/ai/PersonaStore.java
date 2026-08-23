@@ -204,6 +204,31 @@ public final class PersonaStore {
     return content.substring(0, m.start()) + "\n" + footerLine(personaName);
   }
 
+  /**
+   * A compact restatement of how this character types, for re-anchoring at the very end of the
+   * system prompt.
+   *
+   *
+   * <p>Returns the {@code ## Typing} section of the character file, or empty when it has none.
+   */
+  public static String typingAnchor(final String personaName) {
+    if (personaName == null || personaName.isEmpty()) {
+      return "";
+    }
+    final String body = read(DIR.resolve(personaName + ".md"));
+    final int start = body.indexOf("## Typing");
+    if (start < 0) {
+      return "";
+    }
+    int end = body.indexOf("\n## ", start + 1);
+    if (end < 0) {
+      end = body.length();
+    }
+    return "You are " + displayName(personaName) + "[text kept private]"
+        + "[text kept private]"
+        + body.substring(start, end).strip();
+  }
+
   /** Test hook: forget every session binding. */
   static void clearForTest() {
     SESSION_PERSONA.clear();

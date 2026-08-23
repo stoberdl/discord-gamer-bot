@@ -25,6 +25,13 @@ public final class ConversationLogger {
   private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
   private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
+  /**
+   * How much of one message the log keeps. Discord caps a single message at 2000 characters, so
+   * this sits above the real ceiling on purpose: the old 1000 silently clipped the longest replies,
+   * which made the log useless for the one question worth asking of it - how long are the bad ones.
+   */
+  private static final int MAX_LOGGED_CHARS = 2500;
+
   private ConversationLogger() {}
 
   /**
@@ -118,7 +125,9 @@ public final class ConversationLogger {
       }
 
       // Truncate very long messages in the log
-      final String truncated = body.length() > 1000 ? body.substring(0, 1000) + "..." : body;
+      final String truncated = body.length() > MAX_LOGGED_CHARS
+          ? body.substring(0, MAX_LOGGED_CHARS) + "..."
+          : body;
       final String entry = header + "\n" + truncated + "\n\n---\n\n";
 
       Files.writeString(logFile, entry, StandardCharsets.UTF_8, StandardOpenOption.APPEND);

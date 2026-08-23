@@ -25,6 +25,8 @@ public final class PersonaEulogy {
       logger.info("[PERSONA] writing death message for {}", personaName);
       try {
         channel.sendTyping().queue();
+        // Attribute the call in the audit log; without this it shows up as "unattributed".
+        ClaudeCallLog.markProgrammatic("persona-death");
         final String text = ClaudeCliRunner.runAsPersona(personaName, prompt(), MODEL);
         if (text == null || text.isBlank()) {
           // Never leave the kill unmarked, even when the CLI is down.
@@ -38,7 +40,8 @@ public final class PersonaEulogy {
         channel.sendMessage(body + "\n-# " + display + " has been killed by the server. "
                 + PersonaStore.KILL_EMOJI)
             .setSuppressEmbeds(true)
-            .queue();
+            .queue(sent -> logger.info("[PERSONA] {} died in #{} ({} chars)",
+                personaName, channel.getName(), body.length()));
       } catch (final Exception e) {
         logger.error("[PERSONA] death message for {} failed", personaName, e);
       }

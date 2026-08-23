@@ -76,15 +76,28 @@ public final class CcquotaTracker {
     try {
       final ProcessBuilder pb = new ProcessBuilder("bash", "scripts/claude-usage.sh");
       pb.directory(new java.io.File(PROJECT_DIR));
+      pb.environment().remove("CLAUDE_CODE_OAUTH_TOKEN");
       final Process proc = pb.start();
 
       final StringBuilder sb = new StringBuilder();
+      final StringBuilder err = new StringBuilder();
+      final Thread errReader = Thread.startVirtualThread(() -> {
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getErrorStream()))) {
+          String line;
+          while ((line = br.readLine()) != null) {
+            err.append(line).append('\n');
+          }
+        } catch (final Exception ignored) {
+        }
+      });
+
       try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
         String line;
         while ((line = br.readLine()) != null) {
           sb.append(line);
         }
       }
+      errReader.join(2000);
 
       final boolean finished = proc.waitFor(CALL_TIMEOUT_SEC, TimeUnit.SECONDS);
       if (!finished) {
@@ -96,8 +109,11 @@ public final class CcquotaTracker {
       final String raw = sb.toString();
       final int jsonStart = raw.indexOf('{');
       if (jsonStart < 0) {
-        logger.warn("ccquota produced no JSON: {}",
-            raw.length() > 200 ? raw.substring(0, 200) : raw);
+        final String reason = err.toString().strip();
+        logger.warn("[text kept private]",
+            proc.exitValue(),
+            raw.length() > 200 ? raw.substring(0, 200) : raw,
+            reason.length() > 600 ? reason.substring(0, 600) : reason);
         return null;
       }
 

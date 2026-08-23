@@ -1338,6 +1338,7 @@ public final class ClaudeCliRunner {
         return null;
       }
       final String text = stdout.toString().trim();
+      ClaudeUsageMonitor.notifyClaudeUsed();
       return text.isEmpty() ? null : text;
     } catch (final Exception e) {
       logger.error("[PERSONA] one-shot for {} failed", personaName, e);
@@ -1429,6 +1430,16 @@ public final class ClaudeCliRunner {
         appended.append("\n\n---\n\n");
       }
       appended.append(conversationContext);
+    }
+    // Re-state the character's typing mechanics AFTER the conversation context. The context is a
+    // block of ordinary punctuated English and it was the last thing before the model's own turn,
+    // which is exactly when the voice was collapsing into neutral prose in the middle of a reply.
+    final String anchor = personaName != null ? PersonaStore.typingAnchor(personaName) : "";
+    if (!anchor.isEmpty()) {
+      if (appended.length() > 0) {
+        appended.append("\n\n---\n\n");
+      }
+      appended.append(anchor);
     }
     if (appended.length() > 0) {
       cmd.add("--append-system-prompt");
