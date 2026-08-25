@@ -83,7 +83,7 @@ public final class LetterboxdTracker {
   /** Generous: a poll with several new films fetches a film page for each of them. */
   private static final long SCRAPER_TIMEOUT_SEC = 300;
   
-  private static final long RENDER_TIMEOUT_SEC = 90;
+  private static final long RENDER_TIMEOUT_SEC = 120;
   private static final int STATE_VERSION = 2;
   /** Letterboxd's green, used for the stars on the card. */
   private static final String CARD_ACCENT = "#00e054";

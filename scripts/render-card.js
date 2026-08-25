@@ -788,7 +788,7 @@ function buildLaunchOpts(execPath) {
   return launchOpts;
 }
 
-const HARD_TIMEOUT_MS = 60000;
+const HARD_TIMEOUT_MS = 100000;
 // browser.close() is itself a CDP round-trip, so it hangs on exactly the
 // browsers most in need of teardown. Past this we stop asking and SIGKILL.
 const CLOSE_TIMEOUT_MS = 5000;

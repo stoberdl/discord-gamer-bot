@@ -10,15 +10,35 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 
 class RecurringReminderSchedulerTest {
 
   private static final ZoneId CHICAGO = ZoneId.of("America/Chicago");
+  private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
+
+  @TempDir Path tempDir;
+
+  
+  @BeforeEach
+  void redirectWordHistory() {
+    RecurringReminderScheduler.useWordHistoryFile(tempDir.resolve("random_word_history.json"));
+    RecurringReminderScheduler.clearFireState();
+  }
+
+  @AfterEach
+  void restoreWordHistory() {
+    RecurringReminderScheduler.useWordHistoryFile(Path.of("data", "random_word_history.json"));
+  }
 
   private static JsonObject entry(final String json) {
     return JsonParser.parseString(json).getAsJsonObject();
@@ -141,7 +161,78 @@ class RecurringReminderSchedulerTest {
 
   @Test
   @DisplayName("[text kept private]")
-  void liveConfigEntriesUseRandomWord() throws Exception {
+  void pickerNeverRepeatsWithinHistoryWindow() {
+    final List<String> recent = new ArrayList<>();
+    for (int i = 0; i < 2000; i++) {
+      final List<String> windowBefore = new ArrayList<>(recent);
+      final String word = RecurringReminderScheduler.pickWord(RecurringReminderScheduler.WORDS, recent);
+      assertFalse(windowBefore.contains(word), "repeated '" + word + "[text kept private]" + i);
+      assertTrue(recent.size() <= RecurringReminderScheduler.WORD_HISTORY_LIMIT, "history outgrew its cap");
+    }
+  }
+
+  @Test
+  @DisplayName("[text kept private]")
+  void pickerCyclesThroughWholePoolBeforeRepeating() {
+    final List<String> recent = new ArrayList<>();
+    final List<String> drawn = new ArrayList<>();
+    for (int i = 0; i < RecurringReminderScheduler.WORDS.size(); i++) {
+      drawn.add(RecurringReminderScheduler.pickWord(RecurringReminderScheduler.WORDS, recent));
+    }
+    assertEquals(RecurringReminderScheduler.WORDS.size(), new HashSet<>(drawn).size(),
+        "[text kept private]");
+    assertTrue(drawn.containsAll(RecurringReminderScheduler.WORDS), "[text kept private]");
+
+    assertEquals(drawn.get(0), RecurringReminderScheduler.pickWord(RecurringReminderScheduler.WORDS, recent),
+        "[text kept private]");
+  }
+
+  @Test
+  @DisplayName("[text kept private]")
+  void wordHistoryPersistsAcrossRestart() {
+    final Path historyFile = tempDir.resolve("random_word_history.json");
+    final Set<String> beforeRestart = new HashSet<>();
+    for (int i = 0; i < 20; i++) {
+      beforeRestart.add(RecurringReminderScheduler.randomWord());
+    }
+    assertTrue(Files.exists(historyFile), "history file was not written");
+
+    RecurringReminderScheduler.useWordHistoryFile(historyFile);    for (int i = 0; i < 20; i++) {
+      final String word = RecurringReminderScheduler.randomWord();
+      assertFalse(beforeRestart.contains(word), "restart replayed recent word: " + word);
+    }
+  }
+
+  @Test
+  @DisplayName("[text kept private]")
+  void claimFireAllowsOnlyOneFirePerInterval() {
+    assertTrue(RecurringReminderScheduler.claimFire("boost", 29_794_629L), "first tick must fire");
+    for (int i = 0; i < 5; i++) {
+      assertFalse(RecurringReminderScheduler.claimFire("boost", 29_794_629L), "[text kept private]");
+    }
+    assertTrue(RecurringReminderScheduler.claimFire("boost", 29_794_630L), "next interval must fire");
+    assertTrue(RecurringReminderScheduler.claimFire("other", 29_794_629L), "a different entry is independent");
+  }
+
+  @Test
+  @DisplayName("[text kept private]")
+  void hourlyEntryFiresExactlyOncePerHourOverADay() {
+    final JsonObject r = entry("{\"minute\":9,\"startHour\":7,\"endHour\":23}");
+    ZonedDateTime now = ZonedDateTime.of(2026, 8, 25, 0, 0, 0, 0, NEW_YORK);
+    final List<Integer> firedHours = new ArrayList<>();
+    for (int tick = 0; tick < 2 * 60 * 24; tick++) {      if (RecurringReminderScheduler.matchesSchedule(r, now)
+          && RecurringReminderScheduler.claimFire("hourly", now.toEpochSecond() / 60)) {
+        firedHours.add(now.getHour());
+      }
+      now = now.plusSeconds(30);
+    }
+    assertEquals(17, firedHours.size(), "[text kept private]" + firedHours);
+    assertEquals(firedHours.size(), new HashSet<>(firedHours).size(), "an hour fired twice: " + firedHours);
+  }
+
+  @Test
+  @DisplayName("[text kept private]")
+  void liveConfigKeepsBothRandomWordEntries() throws Exception {
     final Path config = Path.of("data", "recurring_reminders.json");
     assumeTrue(Files.exists(config), "[text kept private]");
     final JsonArray entries = JsonParser.parseString(Files.readString(config)).getAsJsonArray();
@@ -156,11 +247,12 @@ class RecurringReminderSchedulerTest {
         hourly = r;
       }
     }
-    assertNotNull(halfPast, "boost-island2 entry missing");
-    assertNotNull(hourly, "boost-island2-hourly entry missing");
+    assertNotNull(halfPast, "boost-island2 (:30) entry missing");
+    assertNotNull(hourly, "boost-island2-hourly (:09) entry missing");
 
     for (final JsonObject r : new JsonObject[] {halfPast, hourly}) {
       final String id = r.get("id").getAsString();
+      assertTrue(!r.has("enabled") || r.get("enabled").getAsBoolean(), id + " must stay enabled");
       assertEquals("random_word", r.get("source").getAsString(), id + " source");
       assertEquals("100000000000000023", r.get("userId").getAsString(), id + " DM target");
       assertEquals("America/New_York", r.get("zone").getAsString(), id + " zone");
@@ -173,5 +265,42 @@ class RecurringReminderSchedulerTest {
     assertEquals(9, hourly.get("minute").getAsInt());
     assertEquals(7, hourly.get("startHour").getAsInt());
     assertEquals(23, hourly.get("endHour").getAsInt());
+    assertNotEquals(halfPast.get("minute").getAsInt(), hourly.get("minute").getAsInt(),
+        "[text kept private]");
+  }
+
+  @Test
+  @DisplayName("[text kept private]")
+  void bothEntriesFireOncePerScheduledSlotOverADay() {
+    final JsonObject halfPast = entry("{\"minute\":30,\"hours\":[9,12,15,18,21]}");
+    final JsonObject hourly = entry("{\"minute\":9,\"startHour\":7,\"endHour\":23}");
+    ZonedDateTime now = ZonedDateTime.of(2026, 8, 25, 0, 0, 0, 0, NEW_YORK);
+    final List<String> fires = new ArrayList<>();
+    for (int tick = 0; tick < 2 * 60 * 24; tick++) {      final long epochMinute = now.toEpochSecond() / 60;
+      if (RecurringReminderScheduler.matchesSchedule(halfPast, now)
+          && RecurringReminderScheduler.claimFire("half-past", epochMinute)) {
+        fires.add("half-past@" + now.getHour() + ":30");
+      }
+      if (RecurringReminderScheduler.matchesSchedule(hourly, now)
+          && RecurringReminderScheduler.claimFire("hourly", epochMinute)) {
+        fires.add("hourly@" + now.getHour() + ":09");
+      }
+      now = now.plusSeconds(30);
+    }
+    assertEquals(5 + 17, fires.size(), "[text kept private]" + fires);
+    assertEquals(fires.size(), new HashSet<>(fires).size(), "a slot fired twice: " + fires);
+  }
+
+  @Test
+  @DisplayName("[text kept private]")
+  void bothEntriesDrawFromTheSameHistory() {
+    final JsonObject halfPast = entry("{\"source\":\"random_word\",\"minute\":30}");
+    final JsonObject hourly = entry("{\"source\":\"random_word\",\"minute\":9}");
+    final List<String> sent = new ArrayList<>();
+    for (int i = 0; i < RecurringReminderScheduler.WORDS.size(); i++) {
+      sent.add(RecurringReminderScheduler.resolveMessage(i % 4 == 0 ? halfPast : hourly));
+    }
+    assertEquals(sent.size(), new HashSet<>(sent).size(),
+        "[text kept private]" + sent);
   }
 }

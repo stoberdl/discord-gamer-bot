@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +47,17 @@ public final class RecurringReminderScheduler {
       "tackle", "talon", "tandem", "tapestry", "thicket", "thimble", "timber", "tundra",
       "turbine", "twine", "umber", "valley", "vessel", "vector", "walnut", "willow",
       "wharf", "whisker", "wicker", "windmill", "wrench", "zenith", "zephyr", "zinc");
+
+  
+  static final int WORD_HISTORY_LIMIT = WORDS.size() - 1;
+
+  
+  static Path wordHistoryFile = Path.of("data", "random_word_history.json");
+
+  
+  private static final List<String> recentWords = new ArrayList<>();
+
+  private static boolean wordHistoryLoaded = false;
 
   private static final ScheduledExecutorService scheduler =
       Executors.newSingleThreadScheduledExecutor(r -> {
@@ -105,10 +117,9 @@ public final class RecurringReminderScheduler {
       return;
     }
 
-    final long epochMinute = now.toEpochSecond() / 60;
-    if (lastFired.getOrDefault(id, -1L) == epochMinute) {
-      return;    }
-    lastFired.put(id, epochMinute);
+    if (!claimFire(id, now.toEpochSecond() / 60)) {
+      return;
+    }
     saveState();
 
     final String userId = r.get("userId").getAsString();
@@ -149,8 +160,73 @@ public final class RecurringReminderScheduler {
   }
 
   
-  static String randomWord() {
-    return WORDS.get(ThreadLocalRandom.current().nextInt(WORDS.size()));
+  static synchronized String randomWord() {
+    if (!wordHistoryLoaded) {
+      loadWordHistory();
+      wordHistoryLoaded = true;
+    }
+    final String word = pickWord(WORDS, recentWords);
+    saveWordHistory();
+    return word;
+  }
+
+  
+  static String pickWord(final List<String> pool, final List<String> recent) {
+    final List<String> candidates = new ArrayList<>(pool);
+    candidates.removeAll(recent);
+    if (candidates.isEmpty()) {
+      candidates.addAll(pool);    }
+    final String word = candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
+    recent.add(word);
+    while (recent.size() > WORD_HISTORY_LIMIT) {
+      recent.remove(0);
+    }
+    return word;
+  }
+
+  
+  static synchronized void useWordHistoryFile(final Path file) {
+    wordHistoryFile = file;
+    recentWords.clear();
+    wordHistoryLoaded = false;
+  }
+
+  private static void loadWordHistory() {
+    try {
+      if (Files.exists(wordHistoryFile)) {
+        for (final var element : JsonParser.parseString(Files.readString(wordHistoryFile)).getAsJsonArray()) {
+          recentWords.add(element.getAsString());
+        }
+        while (recentWords.size() > WORD_HISTORY_LIMIT) {
+          recentWords.remove(0);
+        }
+      }
+    } catch (final Exception e) {
+      logger.warn("[text kept private]", e);
+    }
+  }
+
+  private static void saveWordHistory() {
+    try {
+      Files.createDirectories(wordHistoryFile.getParent());
+      Files.writeString(wordHistoryFile, GSON.toJson(recentWords));
+    } catch (final Exception e) {
+      logger.error("[text kept private]", e);
+    }
+  }
+
+  
+  static synchronized boolean claimFire(final String id, final long epochMinute) {
+    if (lastFired.getOrDefault(id, -1L) == epochMinute) {
+      return false;
+    }
+    lastFired.put(id, epochMinute);
+    return true;
+  }
+
+  
+  static synchronized void clearFireState() {
+    lastFired.clear();
   }
 
   private static void loadState() {

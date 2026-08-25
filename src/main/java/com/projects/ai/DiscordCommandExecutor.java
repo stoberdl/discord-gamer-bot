@@ -57,7 +57,10 @@ public final class DiscordCommandExecutor {
   private static final Pattern BARE_URL_PATTERN = Pattern.compile("(?<!<)(https?://[^\\s<>]+)(?!>)");
   private static final Gson gson = new Gson();
   private static final int MAX_DELETE_COUNT = 50;
-  private static final int RENDER_TIMEOUT_SECONDS = 90;
+  // Backstop only, and it must stay above render-card.js's own HARD_TIMEOUT_MS
+  // (100s) so the script's watchdog is what ends a stalled render. It logs why
+  // and SIGKILLs a wedged Chromium; destroyForcibly here does neither.
+  private static final int RENDER_TIMEOUT_SECONDS = 120;
 
   private DiscordCommandExecutor() {}
 

@@ -50,7 +50,10 @@ test('a hard timeout bounds the whole render and fires before the caller gives u
   // lower so node aborts itself first and the caller gets a real exit code and
   // stderr, rather than being killed mid-flight with no explanation.
   assert.ok(HARD_TIMEOUT_MS > 0, 'hard timeout must be set');
-  assert.ok(HARD_TIMEOUT_MS < 90000, 'hard timeout must fire before the 90s Java backstop');
+  assert.ok(HARD_TIMEOUT_MS < 120000,
+    'hard timeout must fire before the 120s Java backstop in BOTH callers '
+    + '(DiscordCommandExecutor and LetterboxdTracker) - if it does not, the JVM kills node '
+    + 'before this watchdog can log the stall or SIGKILL a wedged Chromium');
 });
 
 test('closeBrowser resolves normally when the browser closes cleanly', async () => {
