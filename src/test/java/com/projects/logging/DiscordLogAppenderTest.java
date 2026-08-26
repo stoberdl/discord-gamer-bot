@@ -56,6 +56,17 @@ class DiscordLogAppenderTest {
     assertFalse(DiscordLogAppender.isClaude("MyClaudeThing"), "match is on the prefix, not anywhere");
   }
 
+  /**
+   * A jailbreak trip is reported by logging at WARN from {@code JailbreakFilter} rather than by
+   * posting to the channel directly - so the mirror is the only thing carrying it to the logs
+   * channel. If this rule ever stops forwarding that logger, the trips go silent.
+   */
+  @Test
+  void jailbreakTripsAreMirroredToTheLogsChannel() {
+    assertEquals(FilterReply.NEUTRAL,
+        decide("com.projects.ai.JailbreakFilter", Level.WARN));
+  }
+
   /** A logged string carrying its own fence would end the code block early. */
   @Test
   void sanitizeNeutralisesFences() {

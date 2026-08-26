@@ -698,7 +698,7 @@ public final class MessageListener extends ListenerAdapter {
     // The chat agent itself decides if a coding session is needed and emits
     // a start_coding_session CMD — no regex or haiku classifier.
     if (!fullMessage.isEmpty() || imageAttachment != null) {
-      handleAiChat(event, fullMessage, imageAttachment, referencedMessage);
+      handleAiChat(event, fullMessage, mentionText, imageAttachment, referencedMessage);
       return;
     }
 
@@ -706,7 +706,14 @@ public final class MessageListener extends ListenerAdapter {
     event.getChannel().sendMessage(response).queue();
   }
 
+  /**
+   * @param mentionText the full prompt sent to Claude - may carry a [REPLY TARGET] block quoting
+   *     someone else's message
+   * @param ownText only what THIS user actually typed, with no quoted reply target. The jailbreak
+   *     filter reads this one, never {@code mentionText}.
+   */
   private void handleAiChat(final MessageReceivedEvent event, final String mentionText,
+      final String ownText,
       final Message.Attachment imageAttachment, final Message referencedMessage) {
     if (random.nextInt(100) == 0) {
       event.getChannel().sendMessage(
@@ -749,7 +756,11 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    if (!flairOverride && !message.isEmpty() && JailbreakFilter.isJailbreakAttempt(message)) {
+    final String jailbreakRule =
+        flairOverride || ownText.isEmpty() ? null : JailbreakFilter.matchedRule(ownText);
+    if (jailbreakRule != null) {
+      JailbreakFilter.logTrip(jailbreakRule, event.getAuthor().getName(), userId,
+          event.getChannel().getName(), event.getChannel().getId(), ownText);
       event.getChannel().sendMessage(
           "Yuh really ah try dat? 😒 Mi nuh swing dat way widout consent bredda. Step off.").queue();
       return;

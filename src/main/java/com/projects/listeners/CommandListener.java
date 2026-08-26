@@ -507,7 +507,11 @@ public class CommandListener extends ListenerAdapter {
       return;
     }
 
-    if (com.projects.ai.JailbreakFilter.isJailbreakAttempt(message)) {
+    final String jailbreakRule = com.projects.ai.JailbreakFilter.matchedRule(message);
+    if (jailbreakRule != null) {
+      com.projects.ai.JailbreakFilter.logTrip(jailbreakRule, event.getUser().getName(),
+          event.getUser().getId(), event.getChannel().getName(), event.getChannel().getId(),
+          message);
       event.reply("Yuh really ah try dat? 😒 Mi nuh swing dat way widout consent bredda. Step off.")
           .setEphemeral(true).queue();
       return;
