@@ -2,7 +2,9 @@ package com.projects.ai;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -26,6 +28,10 @@ class PersonaGraveyardTest {
   void useScratchStore() {
     store = tmp.resolve("persona_graveyard.json");
     PersonaGraveyard.useStoreForTest(store);
+    // Killing characters here changes what the rotation can roll, so scratch that store and the
+    // session pins too - otherwise these tests reroll the character the live bot is wearing today.
+    PersonaRotation.useStoreForTest(tmp.resolve("persona_active.json"));
+    PersonaStore.clearForTest();
   }
 
   @AfterEach
@@ -33,6 +39,8 @@ class PersonaGraveyardTest {
     // Leave the in-memory state pointing at a throwaway path so nothing later in the suite writes
     // to the real file.
     PersonaGraveyard.useStoreForTest(tmp.resolve("drained.json"));
+    PersonaRotation.useStoreForTest(tmp.resolve("drained-active.json"));
+    PersonaStore.clearForTest();
   }
 
   /** With a full roster a kill is cheap: two different people are enough. */
@@ -180,6 +188,29 @@ class PersonaGraveyardTest {
     for (int i = 0; i < 500; i++) {
       assertFalse("gremlin".equals(PersonaStore.pick(null)), "a dead persona was rolled");
     }
+  }
+
+  /**
+   * Reaching the kill count has to retire the character everywhere, not just in the graveyard
+   * file: a chat already pinned to it must stop being served it on its very next turn, and the
+   * day's character must move on.
+   *
+   */
+  @Test
+  void aKilledCharacterStopsServingTheSessionsPinnedToIt() {
+    final String doomed = PersonaRotation.activePersona();
+    assumeTrue(doomed != null, "needs at least one persona installed");
+    PersonaStore.bind("sess-kill", doomed);
+    assertEquals(doomed, PersonaStore.pick("sess-kill"), "pinned before any vote landed");
+
+    kill(doomed);
+
+    assertTrue(PersonaGraveyard.isDead(doomed), "the kill count did not retire it");
+    assertFalse(PersonaStore.available().contains(doomed), "a dead character is out of the roll");
+    final String served = PersonaStore.pick("sess-kill");
+    assertNotEquals(doomed, served, "a pinned chat kept being served a killed character");
+    assertTrue(PersonaStore.available().contains(served));
+    assertNotEquals(doomed, PersonaRotation.activePersona(), "the day's character must reroll");
   }
 
   @Test

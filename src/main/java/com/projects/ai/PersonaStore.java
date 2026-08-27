@@ -87,13 +87,19 @@ public final class PersonaStore {
 
   
   public static String pick(final String resumeSessionId) {
+    final String active = PersonaRotation.activePersona();
     if (resumeSessionId != null) {
       final String bound = SESSION_PERSONA.get(resumeSessionId);
       if (bound != null) {
-        return bound;
+        if (!PersonaGraveyard.isDead(bound) && (active == null || bound.equals(active))) {
+          return bound;
+        }
+        SESSION_PERSONA.remove(resumeSessionId);
+        logger.info("[PERSONA] dropped stale pin {} on session {} (active is {})",
+            bound, resumeSessionId, active);
       }
     }
-    return PersonaRotation.activePersona();
+    return active;
   }
 
   

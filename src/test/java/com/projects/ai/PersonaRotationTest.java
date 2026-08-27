@@ -148,8 +148,11 @@ class PersonaRotationTest {
     }
     assertEquals(active, PersonaStore.pick("session-with-no-binding"));
 
-    PersonaStore.bind("session-1", "gumshoe");
-    assertEquals("gumshoe", PersonaStore.pick("session-1"), "a pinned session keeps its character");
+    // A pin is honoured while it still agrees with the rotation. (It used to pin a hard-coded
+    // "gumshoe" here; that is now the stale case pick() drops, since it is not the day's
+    // character - see setPersonaSurvivesTheFinishingTurnsStalePin below for why.)
+    PersonaStore.bind("session-1", active);
+    assertEquals(active, PersonaStore.pick("session-1"), "a pinned session keeps its character");
   }
 
 
@@ -168,6 +171,30 @@ class PersonaRotationTest {
     assertNull(PersonaStore.boundPersona("session-1"),
         "session pins must be dropped so the current chat swaps too");
     assertEquals(wanted, PersonaStore.pick("session-1"), "the current chat now wears the new one");
+  }
+
+  /**
+   * A swap asked for mid-turn has to hold. The turn that ran the action finishes <em>after</em> it
+   * and pins the character it opened with, so the pin written last is the old one - the swap is
+   * only real if {@link PersonaStore#pick} refuses that stale pin on the next turn.
+   *
+   */
+  @Test
+  void setPersonaSurvivesTheFinishingTurnsStalePin() {
+    final List<String> roster = PersonaStore.available();
+    assumeTrue(roster.size() >= 2, "needs two personas to switch between");
+    final String before = PersonaRotation.activePersona();
+    final String wanted =
+        roster.stream().filter(n -> !n.equals(before)).findFirst().orElseThrow();
+
+    PersonaStore.bind("session-1", before);
+    assertEquals(PersonaRotation.Status.CHANGED, PersonaRotation.setByUser(wanted).status());
+    // The in-flight turn coming back and pinning whatever it picked when it started.
+    PersonaStore.bind("session-1", before);
+
+    assertEquals(wanted, PersonaStore.pick("session-1"),
+        "the very next turn must wear the character that was just set");
+    assertEquals(wanted, PersonaRotation.activePersona());
   }
 
   /** Display names work too - people type "The Gumshoe", not "gumshoe". */

@@ -62,12 +62,19 @@ class PersonaStoreTest {
     assertTrue(PersonaStore.available().contains(PersonaStore.pick(null)));
   }
 
-  
+  /**
+   * The whole point of binding: a resumed session must not change character mid-conversation - as
+   * long as the pin still agrees with the roster. This used to pin a hard-coded "jeeves", which is
+   * now the stale case {@link PersonaStore#pick} deliberately drops (that character is not the one
+   * the rotation has active), so it pins the day's character instead.
+   */
   @Test
   void boundSessionKeepsItsPersona() {
-    PersonaStore.bind("sess-1", "jeeves");
+    final String active = PersonaRotation.activePersona();
+    Assumptions.assumeTrue(active != null, "needs at least one persona installed");
+    PersonaStore.bind("sess-1", active);
     for (int i = 0; i < 25; i++) {
-      assertEquals("jeeves", PersonaStore.pick("sess-1"));
+      assertEquals(active, PersonaStore.pick("sess-1"));
     }
   }
 
