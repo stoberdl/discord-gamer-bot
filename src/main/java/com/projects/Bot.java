@@ -91,6 +91,7 @@ public final class Bot {
       RebuildSummaryReporter.report(jda);
       com.projects.coding.CodingRequirementVerifier.report(jda);
       NightlyCompactionScheduler.start(jda);
+      com.projects.ai.PersonaRotation.start();
       ReminderScheduler.start(jda);
       RecurringReminderScheduler.start(jda);
       WorldCupScheduler.start(jda);

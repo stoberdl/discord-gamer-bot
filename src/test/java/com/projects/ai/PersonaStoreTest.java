@@ -16,7 +16,9 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 // Needs the private personality and rule files, so it is skipped here.
 @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "PRIVATE_FILES", matches = "true")
@@ -24,9 +26,23 @@ class PersonaStoreTest {
 
   private static final Path DIR = Paths.get(AppPaths.PROJECT_DIR, "personas");
 
+  @TempDir
+  Path tmp;
+
+  /**
+   * {@link PersonaStore#pick} now resolves through {@link PersonaRotation}, which writes the day's
+   * choice to disk - so point it at a scratch file, or running the suite would reroll (or reset)
+   * the character the live bot is wearing today.
+   */
+  @BeforeEach
+  void useScratchRotationStore() {
+    PersonaRotation.useStoreForTest(tmp.resolve("persona_active.json"));
+  }
+
   @AfterEach
   void clearBindings() {
     PersonaStore.clearForTest();
+    PersonaRotation.useStoreForTest(tmp.resolve("drained.json"));
   }
 
   @Test
@@ -60,16 +76,21 @@ class PersonaStoreTest {
     assertNotNull(PersonaStore.pick("never-seen-this-session"));
   }
 
-  
+  /**
+   * New sessions no longer roll their own character - they all read today's.
+   *
+   */
   @Test
-  void rollingCoversTheWholeRoster() {
+  void everyNewSessionGetsTheSameCharacterForTheDay() {
     final List<String> names = PersonaStore.available();
     assertFalse(names.isEmpty(), "every persona has been killed");
     final Set<String> seen = new HashSet<>();
-    for (int i = 0; i < names.size() * 300; i++) {
+    for (int i = 0; i < names.size() * 20; i++) {
       seen.add(PersonaStore.pick(null));
     }
-    assertEquals(new HashSet<>(names), seen);
+    assertEquals(1, seen.size(), "a day has exactly one character, saw " + seen);
+    assertTrue(names.contains(seen.iterator().next()));
+    assertEquals(PersonaRotation.activePersona(), seen.iterator().next());
   }
 
   @Test

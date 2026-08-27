@@ -11,7 +11,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -94,11 +93,7 @@ public final class PersonaStore {
         return bound;
       }
     }
-    final List<String> names = available();
-    if (names.isEmpty()) {
-      return null;
-    }
-    return names.get(ThreadLocalRandom.current().nextInt(names.size()));
+    return PersonaRotation.activePersona();
   }
 
   
@@ -227,6 +222,16 @@ public final class PersonaStore {
     return "You are " + displayName(personaName) + "[text kept private]"
         + "[text kept private]"
         + body.substring(start, end).strip();
+  }
+
+  /**
+   * Drops every session pin, so the next turn of every live chat re-resolves its character through
+   * {@link #pick}. Called when the active character changes (5 AM rotation, or a user asking for a
+   * different one) - without it the chat that asked for the swap would keep talking to the old
+   * character until its session ended.
+   */
+  public static void unbindAll() {
+    SESSION_PERSONA.clear();
   }
 
   /** Test hook: forget every session binding. */

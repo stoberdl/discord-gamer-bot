@@ -206,6 +206,10 @@ public final class DiscordCommandExecutor {
           case "set_ready_check" -> resultText = executeSetReadyCheck(jda, channelId, cmd, requestingUser);
           case "cancel_ready_check" -> resultText = executeCancelReadyCheck(jda, channelId, cmd);
 
+          // === PERSONA ===
+          case "set_persona" -> resultText = executeSetPersona(cmd);
+          case "list_personas" -> resultText = executeListPersonas();
+
           // === FLAIR WORD LIST ===
           case "flair_add_word" -> resultText = executeFlairAddWord(cmd);
           case "flair_remove_word" -> resultText = executeFlairRemoveWord(cmd);
@@ -1561,6 +1565,51 @@ public final class DiscordCommandExecutor {
       return "[Failed to delete invite: " + e.getMessage() + "]";
     }
     return null;
+  }
+
+  // ========== PERSONA ==========
+
+  /**
+   * Swaps the character R is wearing, because somebody asked for one in plain conversation.
+   *
+   *
+   * <p>The swap takes effect in the chat that asked for it and holds until the next 5 AM rotation.
+   * The cooldown lives in {@link PersonaRotation}'s state file rather than here, so it is one
+   * global limit that survives restarts instead of one per conversation.
+   */
+  static String executeSetPersona(final JsonObject cmd) {
+    if (!cmd.has("name") || cmd.get("name").isJsonNull()) {
+      return "[set_persona requires 'name' field]";
+    }
+    final String requested = cmd.get("name").getAsString().trim();
+    final PersonaRotation.Change change = PersonaRotation.setByUser(requested);
+    return switch (change.status()) {
+      case CHANGED -> {
+        // Put the new character's face on the bot now; the reply this action came with is already
+        // being sent, so waiting for the next turn's avatar swap would look like nothing happened.
+        PersonaAvatar.applyAsync(change.persona());
+        yield "[persona set to " + PersonaStore.displayName(change.persona()) + " ("
+            + change.persona() + ") - active until the next 5am rotation]";
+      }
+      case COOLDOWN -> "[persona change on cooldown - " + PersonaRotation.describe(change.remaining())
+          + " left. Tell the user how long is left; do NOT retry.]";
+      case UNKNOWN -> "[no persona named '" + requested + "'. Available: "
+          + String.join(", ", PersonaStore.available()) + "]";
+    };
+  }
+
+  /** The characters that can be asked for, plus whichever one is active right now. */
+  static String executeListPersonas() {
+    final java.util.List<String> names = PersonaStore.available();
+    if (names.isEmpty()) {
+      return "[no personas installed]";
+    }
+    final java.util.List<String> labelled = new ArrayList<>();
+    for (final String name : names) {
+      labelled.add(name + " (" + PersonaStore.displayName(name) + ")");
+    }
+    return "[personas (" + names.size() + "): " + String.join(", ", labelled)
+        + " | active: " + PersonaRotation.activePersona() + "]";
   }
 
   // ========== FLAIR WORD LIST ==========
