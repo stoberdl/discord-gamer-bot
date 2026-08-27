@@ -33,7 +33,6 @@ import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Message;
-import net.dv8tion.jda.api.entities.messages.MessageSnapshot;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
@@ -639,7 +638,11 @@ public final class MessageListener extends ListenerAdapter {
 
   
   private void handleBotMention(final MessageReceivedEvent event, final String textOverride) {
-    final String raw = getEffectiveContent(event.getMessage());
+    // getContentRaw, NOT getEffectiveContent: on a forward, getEffectiveContent falls back to the
+    // snapshot text, and that same text is already injected below as the [FORWARDED MESSAGE] block.
+    // Reading it here too would duplicate it in the prompt and feed someone else's words to the
+    // jailbreak filter (which scans this text as the user's own).
+    final String raw = event.getMessage().getContentRaw().trim();
     final String selfId = event.getJDA().getSelfUser().getId();
     final String mentionText = textOverride != null
         ? textOverride
@@ -665,6 +668,11 @@ public final class MessageListener extends ListenerAdapter {
         ref.append(ref.length() > 0 ? " " : "").append("[Attachment: ")
             .append(att.getFileName()).append(" - ").append(att.getUrl()).append("]");
       }
+      // The replied-to message can itself be a forward, whose content is in its snapshots.
+      final String refForwarded = ForwardedMessages.summary(referencedMessage);
+      if (!refForwarded.isEmpty()) {
+        ref.append(ref.length() > 0 ? " " : "").append(refForwarded);
+      }
       if (ref.length() > 0) {
         final String truncated = ref.length() > REPLY_TARGET_CHARS
             ? ref.substring(0, REPLY_TARGET_CHARS) + "..." : ref.toString();
@@ -676,13 +684,24 @@ public final class MessageListener extends ListenerAdapter {
       }
     }
 
-    final String fullMessage = replyContext.isEmpty() ? mentionText : replyContext + mentionText;
+    // A Discord forward is pointed the same way a reply is: the forwarded thing IS the subject.
+    // The forwarded text/embeds/attachments live in message snapshots, not in the message body, so
+    // without this the bot received an empty message and had nothing to answer about.
+    final String forwardContext = ForwardedMessages.contextBlock(event.getMessage());
+
+    final String fullMessage = forwardContext + (replyContext.isEmpty() ? mentionText
+        : replyContext + mentionText);
 
     // Check for image attachments on current message, then fall back to referenced message
     Message.Attachment imageAttachment = event.getMessage().getAttachments().stream()
         .filter(MessageListener::isImageAttachment)
         .findFirst()
         .orElse(null);
+    if (imageAttachment == null) {
+      // A forward can be nothing but a picture - pull the snapshot's image so it still reaches
+      // the download/vision path below.
+      imageAttachment = ForwardedMessages.firstImage(event.getMessage());
+    }
     if (imageAttachment == null && referencedMessage != null) {
       imageAttachment = referencedMessage.getAttachments().stream()
           .filter(MessageListener::isImageAttachment)
@@ -1070,7 +1089,7 @@ public final class MessageListener extends ListenerAdapter {
   }
 
   /** Returns true if the attachment is a supported image type. */
-  private static boolean isImageAttachment(final Message.Attachment att) {
+  static boolean isImageAttachment(final Message.Attachment att) {
     final String ct = att.getContentType();
     if (ct != null) {
       return ct.startsWith("image/");
@@ -1189,6 +1208,12 @@ public final class MessageListener extends ListenerAdapter {
             if (entry.length() > 0) entry.append(" ");
             entry.append("[Attachment: ").append(att.getFileName())
                 .append(" - ").append(att.getUrl()).append("]");
+          }
+          // Forwards carry their content in snapshots, so without this they show up blank here.
+          final String forwarded = ForwardedMessages.summary(msg);
+          if (!forwarded.isEmpty()) {
+            if (entry.length() > 0) entry.append(" ");
+            entry.append(forwarded);
           }
           if (entry.length() > 0) {
             turns.add("User (" + msg.getAuthor().getName() + "): " + entry.toString());
@@ -1459,6 +1484,12 @@ public final class MessageListener extends ListenerAdapter {
             entry.append("[Attachment: ").append(att.getFileName())
                 .append(" - ").append(att.getUrl()).append("]");
           }
+          // Forwards carry their content in snapshots, so without this they show up blank here.
+          final String forwarded = ForwardedMessages.summary(msg);
+          if (!forwarded.isEmpty()) {
+            if (entry.length() > 0) entry.append(" ");
+            entry.append(forwarded);
+          }
           if (entry.length() > 0) {
             turns.add("User (" + msg.getAuthor().getName() + "): " + entry.toString());
           }
@@ -1515,19 +1546,8 @@ public final class MessageListener extends ListenerAdapter {
     if (!raw.isEmpty()) {
       return raw;
     }
-    final List<MessageSnapshot> snapshots = message.getMessageSnapshots();
-    if (snapshots == null || snapshots.isEmpty()) {
-      return "";
-    }
-    final StringBuilder sb = new StringBuilder();
-    for (final MessageSnapshot snap : snapshots) {
-      final String content = snap.getContentRaw();
-      if (content != null && !content.isBlank()) {
-        if (sb.length() > 0) sb.append("\n");
-        sb.append("[forwarded] ").append(content);
-      }
-    }
-    return sb.toString().trim();
+    final String forwarded = ForwardedMessages.forwardedText(message);
+    return forwarded.isEmpty() ? "" : "[forwarded] " + forwarded;
   }
 
 
