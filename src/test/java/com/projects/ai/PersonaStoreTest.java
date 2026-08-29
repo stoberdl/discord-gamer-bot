@@ -198,6 +198,19 @@ class PersonaStoreTest {
 
   
   @Test
+  void appendPersonaFooterResolvesEmojisEvenWithNoSession() {
+    PersonaEmojis.setFacesForTest("frieren",
+        List.of(new PersonaEmojis.Face("frieren_sleep", "<a:frieren_sleep:222>", "bored")));
+    try {
+      assertEquals("waited a while <a:frieren_sleep:222>",
+          PersonaStore.appendPersonaFooter("waited a while :frieren_sleep:", null));
+    } finally {
+      PersonaEmojis.setFacesForTest(null, null);
+    }
+  }
+
+  
+  @Test
   void noPersonaFileContainsAnEmDash() throws IOException {
     Assumptions.assumeTrue(Files.isDirectory(DIR), "personas/ not present");
     try (var files = Files.list(DIR)) {

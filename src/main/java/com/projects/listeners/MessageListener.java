@@ -1402,7 +1402,8 @@ public final class MessageListener extends ListenerAdapter {
             response, jda, channel.getId(), member, originalMessage.getId());
 
         if (result.hasText()) {
-          final String textToSend = result.text();
+          final String textToSend =
+              com.projects.ai.PersonaStore.appendPersonaFooter(result.text(), null);
           // Log with model metadata in header (no footer in body)
           ConversationLogger.logResponse(textToSend, model);
           // Send as reply to the original missed message
