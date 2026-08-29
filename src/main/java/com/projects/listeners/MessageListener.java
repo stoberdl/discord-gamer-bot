@@ -509,7 +509,7 @@ public final class MessageListener extends ListenerAdapter {
       final List<Message> chronological = new ArrayList<>(history);
       Collections.reverse(chronological);
 
-      final StringBuilder context = new StringBuilder("Recent messages:\n");
+      final StringBuilder context = new StringBuilder(nowHeader() + "Recent messages:\n");
       File tempImage = null;
       String priorityContent = null;
 
@@ -734,13 +734,6 @@ public final class MessageListener extends ListenerAdapter {
   private void handleAiChat(final MessageReceivedEvent event, final String mentionText,
       final String ownText,
       final Message.Attachment imageAttachment, final Message referencedMessage) {
-    if (random.nextInt(100) == 0) {
-      event.getChannel().sendMessage(
-          "[text kept private]"
-      ).queue();
-      return;
-    }
-
     final String userId = event.getAuthor().getId();
 
     boolean flairOverride = false;
@@ -797,6 +790,8 @@ public final class MessageListener extends ListenerAdapter {
     final String requesterName = event.getAuthor().getName();
 
     Thread.startVirtualThread(() -> {
+      // Usage maxed - queue the mention for a real reply after the limit resets instead of
+      // burning the call just to get the fallback gif.
       if (deferMentionIfUsageMaxed(event)) {
         return;
       }
@@ -998,7 +993,7 @@ public final class MessageListener extends ListenerAdapter {
 
         // The CLI failed because the session limit hit mid-flight - queue the mention for a
         // real reply after reset instead of posting the fallback gif.
-        if (response != null && response.contains("patrick-star")
+        if (com.projects.ai.FallbackGif.isFallback(response)
             && ClaudeSessionLimitManager.wasLimitedRecently()
             && event.getChannelType() == net.dv8tion.jda.api.entities.channel.ChannelType.TEXT) {
           queueMentionForRetry(event, ClaudeSessionLimitManager.getLastSessionLimit());
@@ -1233,7 +1228,8 @@ public final class MessageListener extends ListenerAdapter {
         return null;
       }
 
-      return "[text kept private]"
+      return nowHeader()
+          + "Recent messages in this channel - BACKGROUND ONLY, never the topic. The message"
           + " that pinged you is the subject, and if it has a REPLY TARGET then that target is"
           + " the subject. Links and topics below are not what you were asked about unless the"
           + " pinging message actually points at them. Use the Discord tools to search or fetch"
@@ -1319,7 +1315,14 @@ public final class MessageListener extends ListenerAdapter {
         .queue();
   }
 
-  
+  /**
+   * Processes a queued @R mention that was missed while the bot was offline.
+   * Called by StartupMessageQueue on startup. Replies to the original message.
+   *
+   * <p>If Claude usage is exhausted, the reply is deferred to {@link ClaudeUsageMonitor}'s
+   * retry queue instead of posting the fallback gif - it gets re-sent for real
+   * once session/weekly usage frees up.
+   */
   public static void processQueuedMention(final JDA jda, final TextChannel channel,
       final Message originalMessage) {
     final String raw = originalMessage.getContentRaw().trim();
@@ -1387,7 +1390,7 @@ public final class MessageListener extends ListenerAdapter {
             mentionText, model, allowedTools, conversationContext, userId);
 
         // Usage exhausted / CLI error -> defer for retry instead of posting the fallback gif
-        if (response == null || response.contains("patrick-star")) {
+        if (response == null || com.projects.ai.FallbackGif.isFallback(response)) {
           logger.warn("[QUEUE] got usage fallback for {} - deferring reply for retry", userName);
           ClaudeUsageMonitor.enqueueRetry(originalMessage.getId(),
               () -> processQueuedMention(jda, channel, originalMessage));
@@ -1505,7 +1508,8 @@ public final class MessageListener extends ListenerAdapter {
       }
 
       if (turns.isEmpty()) return null;
-      return "[text kept private]"
+      return nowHeader()
+          + "Recent messages in this channel - BACKGROUND ONLY, never the topic. The message"
           + " that pinged you is the subject, and if it has a REPLY TARGET then that target is"
           + " the subject. Links and topics below are not what you were asked about unless the"
           + " pinging message actually points at them. Use the Discord tools to search or fetch"
@@ -1514,6 +1518,23 @@ public final class MessageListener extends ListenerAdapter {
       logger.debug("Failed to build static conversation context: {}", e.getMessage());
       return null;
     }
+  }
+
+  /**
+   * The dated header every conversation context opens with.
+   *
+   * <p>The context used to be a bare list of "- author: text" lines with no clock on it at all, so
+   * a reply that turned on when something happened ("what time is the scheduler", "you forgot to
+   * remind me", anything with a patch or a season in it) was being answered by a model with no idea
+   * what day it was. 5% of the messages people send R are corrections, and dates are the single
+   * biggest bucket in that 5%.
+   */
+  static String nowHeader() {
+    return "Right now it is "
+        + java.time.ZonedDateTime.now(java.time.ZoneId.of("America/New_York"))
+            .format(java.time.format.DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd HH:mm"))
+        + " EST. Anything you know that moves with time (patches, seasons, prices, rosters,"
+        + " schedules) is worth checking against that before you answer.\n";
   }
 
   static String loadMasterLog() {
@@ -1555,7 +1576,8 @@ public final class MessageListener extends ListenerAdapter {
   static void seedReactions(final Message botMessage) {
     botMessage.addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("🔄")).queue();
     botMessage.addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("❌")).queue();
-    if (botMessage.getContentRaw().contains(com.projects.ai.PersonaStore.FOOTER_PREFIX)) {
+    if (com.projects.ai.PersonaStore.killVotesEnabled()
+        && botMessage.getContentRaw().contains(com.projects.ai.PersonaStore.FOOTER_PREFIX)) {
       botMessage.addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode(
           com.projects.ai.PersonaStore.KILL_EMOJI)).queue();
     }

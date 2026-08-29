@@ -125,7 +125,9 @@ public final class PersonaStore {
       logger.warn("Persona '{}' not found in {}", personaName, DIR);
       return shared;
     }
-    return shared.isEmpty() ? character : shared + "\n\n---\n\n" + character;
+    final String base = shared.isEmpty() ? character : shared + "\n\n---\n\n" + character;
+    final String emojis = PersonaEmojis.promptBlock(personaName);
+    return emojis.isEmpty() ? base : base + "\n\n" + emojis + "\n";
   }
 
   
@@ -154,6 +156,14 @@ public final class PersonaStore {
   }
 
   /**
+   * Whether a 🔫 reaction still counts as a vote.
+   *
+   */
+  public static boolean killVotesEnabled() {
+    return PersonaRotation.pinnedPersona() == null;
+  }
+
+  /**
    * The footer line for a character: its name plus the standing kill tally. Rendered as Discord
    * subtext so it sits small and grey under the reply, and the 🔫 seeded on the message is the
    * button - reactions are the only genuinely small interactive control Discord offers.
@@ -162,20 +172,24 @@ public final class PersonaStore {
    * a kill goes up, every footer rendered after that says so.
    */
   public static String footerLine(final String personaName) {
+    if (!killVotesEnabled()) {
+      return FOOTER_PREFIX + displayName(personaName);
+    }
     return FOOTER_PREFIX + displayName(personaName) + " · " + KILL_EMOJI + " kill "
         + PersonaGraveyard.votes(personaName) + "/" + PersonaGraveyard.votesToKill();
   }
 
   
   public static String appendPersonaFooter(final String text, final String sessionId) {
-    if (text == null || text.isBlank() || sessionId == null) {
+    if (text == null || text.isBlank()) {
       return text;
     }
-    final String persona = SESSION_PERSONA.get(sessionId);
+    final String resolved = PersonaEmojis.resolve(text);
+    final String persona = sessionId == null ? null : SESSION_PERSONA.get(sessionId);
     if (persona == null) {
-      return text;
+      return resolved;
     }
-    return text + "\n" + footerLine(persona);
+    return resolved + "\n" + footerLine(persona);
   }
 
   /**

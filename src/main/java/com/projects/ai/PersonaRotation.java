@@ -57,6 +57,7 @@ public final class PersonaRotation {
   private static Path storePath = Paths.get(AppPaths.PROJECT_DIR, "data", "persona_active.json");
 
   /** Persisted state. Guarded by the class monitor. */
+  private static String pinned;
   private static String persona;
   private static String day;
   private static long lastUserChangeAt;
@@ -71,7 +72,9 @@ public final class PersonaRotation {
     /** Refused: another change landed less than {@link #USER_CHANGE_COOLDOWN} ago. */
     COOLDOWN,
     /** No living character goes by that name. */
-    UNKNOWN
+    UNKNOWN,
+    /** Refused: the roster is pinned to one character and swapping is off. */
+    PINNED
   }
 
   /**
@@ -107,6 +110,32 @@ public final class PersonaRotation {
     return now.minusHours(ROTATE_HOUR).toLocalDate().toString();
   }
 
+  /**
+   * The character the roster is pinned to, or null when the daily rotation is running normally.
+   *
+   */
+  public static synchronized String pinnedPersona() {
+    load();
+    return pinned != null && PersonaStore.installed().contains(pinned) ? pinned : null;
+  }
+
+  /** Pins the roster to one character. Takes effect on the next turn of every live chat. */
+  public static synchronized void pin(final String slug) {
+    pinned = slug;
+    persona = slug;
+    day = personaDay(ZonedDateTime.now(ZONE));
+    save();
+    PersonaStore.unbindAll();
+    logger.info("[PERSONA] pinned to {} - rotation and kill votes are off", slug);
+  }
+
+  
+  public static synchronized void unpin() {
+    pinned = null;
+    save();
+    logger.info("[text kept private]");
+  }
+
   
   public static String activePersona() {
     return activePersonaAt(ZonedDateTime.now(ZONE));
@@ -115,6 +144,10 @@ public final class PersonaRotation {
   
   static synchronized String activePersonaAt(final ZonedDateTime now) {
     load();
+    final String pin = pinnedPersona();
+    if (pin != null) {
+      return pin;
+    }
     final String today = personaDay(now);
     if (persona != null && today.equals(day) && PersonaStore.available().contains(persona)) {
       return persona;
@@ -124,6 +157,10 @@ public final class PersonaRotation {
 
   
   static synchronized void rotate() {
+    if (pinnedPersona() != null) {
+      logger.info("[PERSONA] daily rotation skipped: pinned to {}", pinnedPersona());
+      return;
+    }
     final String previous = persona;
     final String rolled = roll(personaDay(ZonedDateTime.now(ZONE)));
     logger.info("[PERSONA] daily rotation: {} -> {}", previous, rolled);
@@ -139,6 +176,10 @@ public final class PersonaRotation {
    */
   public static synchronized Change setByUser(final String requestedName) {
     load();
+    final String pin = pinnedPersona();
+    if (pin != null) {
+      return new Change(Status.PINNED, pin, Duration.ZERO);
+    }
     final Duration left = cooldownRemaining();
     if (!left.isZero()) {
       return new Change(Status.COOLDOWN, persona, left);
@@ -207,6 +248,7 @@ public final class PersonaRotation {
   /** Test hook: point the store at a scratch file and forget everything in memory (a "restart"). */
   static synchronized void useStoreForTest(final Path path) {
     storePath = path;
+    pinned = null;
     persona = null;
     day = null;
     lastUserChangeAt = 0;
@@ -225,6 +267,9 @@ public final class PersonaRotation {
       final JsonObject root =
           JsonParser.parseString(Files.readString(storePath, StandardCharsets.UTF_8))
               .getAsJsonObject();
+      if (root.has("pinned") && !root.get("pinned").isJsonNull()) {
+        pinned = root.get("pinned").getAsString();
+      }
       if (root.has("persona") && !root.get("persona").isJsonNull()) {
         persona = root.get("persona").getAsString();
       }
@@ -243,6 +288,9 @@ public final class PersonaRotation {
 
   private static void save() {
     final JsonObject root = new JsonObject();
+    if (pinned != null) {
+      root.addProperty("pinned", pinned);
+    }
     root.addProperty("persona", persona);
     root.addProperty("day", day);
     root.addProperty("lastUserChangeAt", lastUserChangeAt);

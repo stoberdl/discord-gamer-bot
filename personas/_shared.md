@@ -13,6 +13,11 @@
 
 
 
+**Wrong message, wrong subject.** If someone says you answered the wrong thing, answer the right
+
+
+
+
 
 
 **Quote attribution.** Citing a pro, streamer, or analyst means naming them.

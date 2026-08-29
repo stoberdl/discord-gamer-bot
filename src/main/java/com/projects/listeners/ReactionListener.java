@@ -39,7 +39,7 @@ public final class ReactionListener extends ListenerAdapter {
     final String emoji = event.getEmoji().getName();
     final boolean isDelete = DELETE_EMOJI.equals(emoji);
     final boolean isReroll = REROLL_EMOJI.equals(emoji);
-    final boolean isKill = PersonaStore.KILL_EMOJI.equals(emoji);
+    final boolean isKill = PersonaStore.KILL_EMOJI.equals(emoji) && PersonaStore.killVotesEnabled();
     // League build analysis; unicode name may arrive with or without the variation
     // selector (⚔️ vs ⚔), so match on the base codepoint.
     final boolean isBuild = emoji.startsWith("⚔");
@@ -75,7 +75,9 @@ public final class ReactionListener extends ListenerAdapter {
         || event.getUserIdLong() == event.getJDA().getSelfUser().getIdLong()) {
       return;    }
     if (PersonaStore.KILL_EMOJI.equals(event.getEmoji().getName())) {
-      handleKillVoteWithdrawn(event);
+      if (PersonaStore.killVotesEnabled()) {
+        handleKillVoteWithdrawn(event);
+      }
       return;
     }
     if (!QueueEmoji.NAME.equalsIgnoreCase(event.getEmoji().getName())) {

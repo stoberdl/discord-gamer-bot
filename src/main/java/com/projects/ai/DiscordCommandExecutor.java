@@ -1595,6 +1595,8 @@ public final class DiscordCommandExecutor {
           + " left. Tell the user how long is left; do NOT retry.]";
       case UNKNOWN -> "[no persona named '" + requested + "'. Available: "
           + String.join(", ", PersonaStore.available()) + "]";
+      case PINNED -> "[persona is pinned to " + PersonaStore.displayName(change.persona())
+          + " and cannot be changed. Say so in character; do NOT retry.]";
     };
   }
 

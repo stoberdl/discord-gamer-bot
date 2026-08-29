@@ -34,7 +34,16 @@ public final class ClaudeSessionLimitManager {
     jda = jdaInstance;
   }
 
-  
+  /**
+   * Parse Claude CLI stderr for session limit info and update bot status.
+   *
+   * <p>Extracts the "Session limit resets X" message from stderr and sets the bot's Discord
+   * activity status to reflect this. Also returns a formatted message with the fallback GIF
+   * for Discord relay.
+   *
+   * @param stderr the stderr output from Claude CLI
+   * @return Discord message with the fallback GIF and session limit info, or null if no limit found
+   */
   public static String processStderr(final String stderr) {
     if (stderr == null || stderr.isEmpty()) {
       return null;
@@ -56,7 +65,8 @@ public final class ClaudeSessionLimitManager {
       logger.debug("JDA not initialized; skipping presence update");
     }
 
-    return "[text kept private]";
+    // Return the fallback GIF command so callers can send it if desired
+    return FallbackGif.command();
   }
 
   /** Eastern time zone used to format epoch reset timestamps. */

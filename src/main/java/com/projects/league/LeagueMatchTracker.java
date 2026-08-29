@@ -316,8 +316,9 @@ public final class LeagueMatchTracker {
         logger.warn("League tracker: analysis returned empty for match {}", matchId);
         return false;      }
 
-      if (analysis.contains("patrick-star") || analysis.contains("patrick-patrick-star")) {
-        logger.warn("League tracker: got patrick star fallback for match {} - will retry", matchId);
+      // Check for the fallback gif (Claude CLI failure indicator)
+      if (com.projects.ai.FallbackGif.isFallback(analysis)) {
+        logger.warn("League tracker: got usage fallback for match {} - will retry", matchId);
         return false;
       }
 
@@ -644,7 +645,8 @@ public final class LeagueMatchTracker {
         }
 
         final String analysis = LeagueAnalyzer.analyzeBuild(matchData, timeline, names);
-        if (analysis == null || analysis.isBlank() || analysis.contains("patrick-star")) {
+        if (analysis == null || analysis.isBlank()
+            || com.projects.ai.FallbackGif.isFallback(analysis)) {
           // Keep the mapping so the reaction can be retried.
           channel.sendMessage("build analysis stuff itself, hit the ⚔️ again to retry").queue();
           return;

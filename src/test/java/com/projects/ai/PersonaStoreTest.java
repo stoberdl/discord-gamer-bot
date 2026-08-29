@@ -131,10 +131,13 @@ class PersonaStoreTest {
   
   @Test
   void appendPersonaFooterAddsSubtextLineForBoundSession() {
-    PersonaStore.bind("sess-1", "gumshoe");
+    final String name = "registrar";
+    Assumptions.assumeTrue(PersonaStore.installed().contains(name), name + " is not installed");
+    PersonaStore.bind("sess-1", name);
     final String out = PersonaStore.appendPersonaFooter("here is your answer", "sess-1");
-    assertEquals("here is your answer\n" + PersonaStore.footerLine("gumshoe"), out);
-    assertTrue(out.contains("\n-# persona: The Gumshoe · 🔫 kill "), out);
+    assertEquals("here is your answer\n" + PersonaStore.footerLine(name), out);
+    assertTrue(out.contains("\n-# persona: The Registrar · " + PersonaStore.KILL_EMOJI + " kill "),
+        out);
   }
 
   /** The footer is the only durable record of who wrote a message once bindings are lost. */
@@ -284,6 +287,23 @@ class PersonaStoreTest {
       assertTrue(longest <= SCENE_MAX_CHARS,
           name + " long-answer scene is " + longest + " chars, over the " + SCENE_MAX_CHARS
               + " ceiling - it will teach the model to write replies that long");
+    }
+  }
+
+  /**
+   * The wiring, checked against the real files rather than a fixture: a character that owns emojis
+   * gets them listed in its system prompt, and one that does not is left exactly as it was.
+   */
+  @Test
+  void loadAppendsTheEmojiBlockForCharactersThatOwnEmojis() {
+    for (final String name : PersonaStore.installed()) {
+      final String text = PersonaStore.load(name);
+      if (PersonaEmojis.facesFor(name).isEmpty()) {
+        assertFalse(text.contains("## Your emojis"), name + " owns no emojis but was given a block");
+      } else {
+        assertTrue(text.contains("## Your emojis"), name + " owns emojis but was not told about them");
+        assertTrue(text.contains(":" + PersonaEmojis.facesFor(name).get(0).name() + ":"), name);
+      }
     }
   }
 }

@@ -525,8 +525,7 @@ public final class ClaudeCliRunner {
       }
       if (process.exitValue() != 0) {
         logger.warn("Claude CLI (chat turn) exited {}: {}", process.exitValue(), stderrStr);
-        return new ChatTurn(resumeSessionId,
-            "[text kept private]");
+        return new ChatTurn(resumeSessionId, FallbackGif.command());
       }
 
       // Parse the JSON envelope: recover session_id + the assistant's final text (result).
@@ -660,7 +659,7 @@ public final class ClaudeCliRunner {
       final int exitCode = process.exitValue();
       if (exitCode != 0) {
         logger.warn("Claude CLI exited with code {}: {}", exitCode, stderrStr);
-        return "[text kept private]";
+        return FallbackGif.command();
       }
 
       final String result = stdout.toString().trim();

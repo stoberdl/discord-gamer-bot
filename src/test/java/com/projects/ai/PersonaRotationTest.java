@@ -1,6 +1,7 @@
 package com.projects.ai;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -312,5 +313,47 @@ class PersonaRotationTest {
     final JsonObject cmd = new JsonObject();
     cmd.addProperty("name", name);
     return cmd;
+  }
+
+  
+  @Test
+  void pinnedPersonaOutranksTheDailyRollAndSetPersona() {
+    final String pin = PersonaStore.installed().get(0);
+    PersonaRotation.pin(pin);
+    assertEquals(pin, PersonaRotation.pinnedPersona());
+    assertEquals(pin, PersonaRotation.activePersona());
+
+    PersonaRotation.rotate();
+    assertEquals(pin, PersonaRotation.activePersona(), "the 5am roll moved a pinned roster");
+
+    final String other = PersonaStore.installed().stream()
+        .filter(n -> !n.equals(pin)).findFirst().orElseThrow();
+    final PersonaRotation.Change change = PersonaRotation.setByUser(other);
+    assertEquals(PersonaRotation.Status.PINNED, change.status());
+    assertEquals(pin, PersonaRotation.activePersona());
+  }
+
+  
+  @Test
+  void pinningTurnsKillVotesOffAndDropsTheTallyFromTheFooter() {
+    assertTrue(PersonaStore.killVotesEnabled(), "votes should be on with no pin");
+    final String pin = PersonaStore.installed().get(0);
+    PersonaRotation.pin(pin);
+    assertFalse(PersonaStore.killVotesEnabled());
+    final String footer = PersonaStore.footerLine(pin);
+    assertFalse(footer.contains(PersonaStore.KILL_EMOJI), footer);
+    assertEquals(PersonaStore.FOOTER_PREFIX + PersonaStore.displayName(pin), footer);
+  }
+
+  /** A pin survives a restart, and releasing it hands the roster back to the rotation. */
+  @Test
+  void pinSurvivesRestartAndUnpinReleasesIt() {
+    final String pin = PersonaStore.installed().get(0);
+    PersonaRotation.pin(pin);
+    simulateRestart();
+    assertEquals(pin, PersonaRotation.pinnedPersona());
+    PersonaRotation.unpin();
+    assertNull(PersonaRotation.pinnedPersona());
+    assertTrue(PersonaStore.killVotesEnabled());
   }
 }
