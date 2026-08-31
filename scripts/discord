@@ -17,6 +17,7 @@
 #                                       ops: player loadout raids
 #   discord ow <op> ['<json-args>']     live Overwatch 2 lookups (OverFast, public profiles)
 #                                       ops: player stats check
+#                                  (read-only; write ops land in a later phase)
 #   discord raw <action> '<json-args>'  low-level: any action + a JSON object of args
 #
 # Auth/scope are implicit: this invocation already carries a token bound to the user and channel that
@@ -90,7 +91,7 @@ req = urllib.request.Request(
     },
 )
 try:
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=120) as resp:
         print(resp.read().decode("utf-8"))
 except urllib.error.HTTPError as e:
     print(e.read().decode("utf-8"), file=sys.stderr)

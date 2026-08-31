@@ -13,9 +13,9 @@ import org.junit.jupiter.api.Test;
 class PersonaEmojisTest {
 
   private static final Face STARE =
-      new Face("frieren_stare", "<a:frieren_stare:111>", "flat, unimpressed");
+      new Face("frieren_stare", "<a:frieren_stare:111>", "flat, unimpressed", "Flat, no reaction");
   private static final Face SLEEP =
-      new Face("frieren_sleep", "<a:frieren_sleep:222>", "bored, or a long wait");
+      new Face("frieren_sleep", "<a:frieren_sleep:222>", "bored, or a long wait", "Tired");
 
   @BeforeEach
   void injectFaces() {
@@ -25,6 +25,7 @@ class PersonaEmojisTest {
   @AfterEach
   void resetFaces() {
     PersonaEmojis.setFacesForTest(null, null);
+    PersonaEmojis.clearRecentForTest();
   }
 
   @Test
@@ -93,5 +94,44 @@ class PersonaEmojisTest {
     PersonaStore.clearForTest();
     assertEquals("<a:frieren_stare:111>",
         PersonaStore.appendPersonaFooter(":frieren_stare:", "unbound-session"));
+  }
+
+  /** Faces are grouped by situation so the model picks by meaning, not by list position. */
+  @Test
+  void promptBlockGroupsFacesBySituation() {
+    final String block = PersonaEmojis.promptBlock("frieren");
+    assertTrue(block.contains("**Flat, no reaction**"), block);
+    assertTrue(block.contains("**Tired**"), block);
+    assertTrue(block.indexOf("**Flat, no reaction**") < block.indexOf(":frieren_stare:")
+        || block.contains("`:frieren_stare:`"), block);
+  }
+
+  
+  @Test
+  void promptBlockNamesTheFacesJustUsedSoTheyAreNotReusedImmediately() {
+    assertFalse(PersonaEmojis.promptBlock("frieren").contains("You have just used"));
+    PersonaEmojis.noteUsed("a reply <a:frieren_stare:111> ending");
+    final String block = PersonaEmojis.promptBlock("frieren");
+    assertTrue(block.contains("You have just used"), block);
+    assertTrue(block.contains("frieren_stare"), block);
+    assertEquals(List.of("frieren_stare"), PersonaEmojis.recent());
+  }
+
+  /** Recency is newest first, bounded, and an unknown or repeated name never doubles up. */
+  @Test
+  void recentTracksNewestFirstWithoutDuplicates() {
+    PersonaEmojis.noteUsed("<a:frieren_stare:111>");
+    PersonaEmojis.noteUsed("<a:frieren_sleep:222>");
+    PersonaEmojis.noteUsed("<a:frieren_stare:111>");
+    PersonaEmojis.noteUsed("<:mr_hulk:9>");
+    assertEquals(List.of("frieren_stare", "frieren_sleep"), PersonaEmojis.recent());
+  }
+
+  /** The reply funnel is what feeds recency, so it must record on the way out. */
+  @Test
+  void appendPersonaFooterRecordsWhatItJustSent() {
+    PersonaStore.clearForTest();
+    PersonaStore.appendPersonaFooter("that is a mimic :frieren_sleep:", "unbound");
+    assertEquals(List.of("frieren_sleep"), PersonaEmojis.recent());
   }
 }

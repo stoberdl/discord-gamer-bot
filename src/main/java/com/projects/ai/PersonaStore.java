@@ -185,8 +185,9 @@ public final class PersonaStore {
       return text;
     }
     final String resolved = PersonaEmojis.resolve(text);
+    PersonaEmojis.noteUsed(resolved);
     final String persona = sessionId == null ? null : SESSION_PERSONA.get(sessionId);
-    if (persona == null) {
+    if (persona == null || !PersonaRotation.footerEnabled()) {
       return resolved;
     }
     return resolved + "\n" + footerLine(persona);
@@ -239,9 +240,43 @@ public final class PersonaStore {
     if (end < 0) {
       end = body.length();
     }
-    return "You are " + displayName(personaName) + "[text kept private]"
-        + "[text kept private]"
-        + body.substring(start, end).strip();
+    final StringBuilder anchor = new StringBuilder("You are " + displayName(personaName)
+        + ". Before you send anything, check it against this. It applies to the whole message, not "
+        + "the first and last line.\n\n" + body.substring(start, end).strip());
+    final String example = lastScene(body);
+    if (!example.isEmpty()) {
+      anchor.append("\n\nAnd this is the shape, not just the rules:\n\n").append(example);
+    }
+    return anchor.toString();
+  }
+
+  /**
+   * The final exchange in a character's {@code ## Scenes} section, replayed at the very end of the
+   * anchor.
+   *
+   */
+  private static String lastScene(final String body) {
+    final int scenes = body.indexOf("## Scenes");
+    if (scenes < 0) {
+      return "";
+    }
+    final String[] blocks = body.substring(scenes).split("\n\n");
+    for (int i = blocks.length - 1; i >= 0; i--) {
+      final String block = blocks[i].strip();
+      if (!block.startsWith("> **")) {
+        continue;
+      }
+      // A long answer is written as two blocks, the question and then the reply, so an anchor that
+      // took only the last block would replay an answer with nothing being answered.
+      if (i > 0) {
+        final String before = blocks[i - 1].strip();
+        if (before.startsWith("> **") && before.lines().count() == 1) {
+          return before + "\n" + block;
+        }
+      }
+      return block;
+    }
+    return "";
   }
 
   /**

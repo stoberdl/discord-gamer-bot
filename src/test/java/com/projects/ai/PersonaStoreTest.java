@@ -200,7 +200,7 @@ class PersonaStoreTest {
   @Test
   void appendPersonaFooterResolvesEmojisEvenWithNoSession() {
     PersonaEmojis.setFacesForTest("frieren",
-        List.of(new PersonaEmojis.Face("frieren_sleep", "<a:frieren_sleep:222>", "bored")));
+        List.of(new PersonaEmojis.Face("frieren_sleep", "<a:frieren_sleep:222>", "bored", "Tired")));
     try {
       assertEquals("waited a while <a:frieren_sleep:222>",
           PersonaStore.appendPersonaFooter("waited a while :frieren_sleep:", null));
@@ -317,6 +317,27 @@ class PersonaStoreTest {
         assertTrue(text.contains("## Your emojis"), name + " owns emojis but was not told about them");
         assertTrue(text.contains(":" + PersonaEmojis.facesFor(name).get(0).name() + ":"), name);
       }
+    }
+  }
+
+  
+  @Test
+  void typingAnchorCarriesTheLastSceneAsAWorkedExample() throws IOException {
+    for (final String name : PersonaStore.installed()) {
+      final String anchor = PersonaStore.typingAnchor(name);
+      final String body = Files.readString(DIR.resolve(name + ".md"));
+      if (!body.contains("## Scenes")) {
+        continue;
+      }
+      assertTrue(anchor.contains("And this is the shape"), name + " anchor carries no example");
+      final String[] blocks = body.substring(body.indexOf("## Scenes")).split("\n\n");
+      String last = "";
+      for (int i = blocks.length - 1; i >= 0 && last.isEmpty(); i--) {
+        if (blocks[i].strip().startsWith("> **")) {
+          last = blocks[i].strip();
+        }
+      }
+      assertTrue(anchor.endsWith(last), name + "[text kept private]");
     }
   }
 }

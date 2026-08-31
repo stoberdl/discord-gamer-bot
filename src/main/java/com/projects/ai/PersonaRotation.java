@@ -58,6 +58,7 @@ public final class PersonaRotation {
 
   /** Persisted state. Guarded by the class monitor. */
   private static String pinned;
+  private static boolean footer = true;
   private static String persona;
   private static String day;
   private static long lastUserChangeAt;
@@ -117,6 +118,20 @@ public final class PersonaRotation {
   public static synchronized String pinnedPersona() {
     load();
     return pinned != null && PersonaStore.installed().contains(pinned) ? pinned : null;
+  }
+
+  
+  public static synchronized boolean footerEnabled() {
+    load();
+    return footer;
+  }
+
+  /** Turns the reply footer on or off and writes the choice through. */
+  public static synchronized void setFooterEnabled(final boolean enabled) {
+    load();
+    footer = enabled;
+    save();
+    logger.info("[PERSONA] reply footer {}", enabled ? "enabled" : "disabled");
   }
 
   /** Pins the roster to one character. Takes effect on the next turn of every live chat. */
@@ -249,6 +264,7 @@ public final class PersonaRotation {
   static synchronized void useStoreForTest(final Path path) {
     storePath = path;
     pinned = null;
+    footer = true;
     persona = null;
     day = null;
     lastUserChangeAt = 0;
@@ -267,6 +283,9 @@ public final class PersonaRotation {
       final JsonObject root =
           JsonParser.parseString(Files.readString(storePath, StandardCharsets.UTF_8))
               .getAsJsonObject();
+      if (root.has("footer") && !root.get("footer").isJsonNull()) {
+        footer = root.get("footer").getAsBoolean();
+      }
       if (root.has("pinned") && !root.get("pinned").isJsonNull()) {
         pinned = root.get("pinned").getAsString();
       }
@@ -291,6 +310,7 @@ public final class PersonaRotation {
     if (pinned != null) {
       root.addProperty("pinned", pinned);
     }
+    root.addProperty("footer", footer);
     root.addProperty("persona", persona);
     root.addProperty("day", day);
     root.addProperty("lastUserChangeAt", lastUserChangeAt);

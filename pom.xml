@@ -127,6 +127,14 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.2.5</version>
+                <configuration>
+                    <!-- Point the lights intent store at a throwaway file during tests so
+                         `mvn test` (run by the deploy pipeline) never stamps test data into the
+                         production data/lights/intent.json. -->
+                    <systemPropertyVariables>
+                        <LIGHTS_INTENT_FILE>${project.build.directory}/test-lights-intent.json</LIGHTS_INTENT_FILE>
+                    </systemPropertyVariables>
+                </configuration>
             </plugin>
         </plugins>
     </build>

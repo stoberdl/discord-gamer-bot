@@ -356,4 +356,24 @@ class PersonaRotationTest {
     assertNull(PersonaRotation.pinnedPersona());
     assertTrue(PersonaStore.killVotesEnabled());
   }
+
+  
+  @Test
+  void footerCanBeSwitchedOffAndBackOnWithoutBreakingOldMessages() {
+    final String name = PersonaStore.installed().get(0);
+    PersonaStore.bind("sess-f", name);
+    assertTrue(PersonaRotation.footerEnabled(), "footer defaults to on when the file says nothing");
+    assertTrue(PersonaStore.appendPersonaFooter("an answer", "sess-f").contains("-# persona: "));
+
+    PersonaRotation.setFooterEnabled(false);
+    assertEquals("an answer", PersonaStore.appendPersonaFooter("an answer", "sess-f"));
+    // A message posted while it was on still parses, so a tally can still be rewritten into it.
+    final String old = "an answer\n" + PersonaStore.footerLine(name);
+    assertEquals(PersonaStore.displayName(name), PersonaStore.personaNameInFooter(old));
+
+    simulateRestart();
+    assertFalse(PersonaRotation.footerEnabled(), "the choice did not survive a restart");
+    PersonaRotation.setFooterEnabled(true);
+    PersonaStore.bind("sess-f", name);    assertTrue(PersonaStore.appendPersonaFooter("an answer", "sess-f").contains("-# persona: "));
+  }
 }
