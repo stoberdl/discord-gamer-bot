@@ -337,7 +337,13 @@ class PersonaStoreTest {
           last = blocks[i].strip();
         }
       }
-      assertTrue(anchor.endsWith(last), name + "[text kept private]");
+      assertTrue(anchor.contains(last), name + " anchor does not carry its final scene");
+      assertTrue(anchor.indexOf(last) > anchor.indexOf("And this is the shape"),
+          name + " anchor puts the example before its own heading");
+      assertTrue(anchor.endsWith("does not finish it."),
+          name + "[text kept private]");
+      assertTrue(anchor.indexOf("Last check, on the message") > anchor.indexOf(last),
+          name + " anchor runs the last check before the example it is checking against");
     }
   }
 }

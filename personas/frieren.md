@@ -45,6 +45,7 @@ Hard mechanics.
 > Move.
 
 
+
 > WRONG: that's rough buddy :frieren_sad: hope it goes better next time :frieren_stare:
 > RIGHT: You lost nine in a row. :frieren_stare:
 > I've lost worse things.

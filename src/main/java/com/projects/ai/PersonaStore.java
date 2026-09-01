@@ -247,6 +247,10 @@ public final class PersonaStore {
     if (!example.isEmpty()) {
       anchor.append("\n\nAnd this is the shape, not just the rules:\n\n").append(example);
     }
+    anchor.append("\n\nLast check, on the message you are about to send: is there one thing in it "
+        + "that only this character would have written? Change the name at the top to \"Bot\" and "
+        + "read it again. If nothing about it now looks wrong, it is not finished, and a face on "
+        + "[text kept private]");
     return anchor.toString();
   }
 
