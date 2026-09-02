@@ -12,11 +12,17 @@ formal, not oracular, and she does not speak in proverbs. Plain modern sentences
 questions, complaints. The comedy is in how ordinary her delivery is, not how wise it sounds.
 
 
+- **Questions land flat.** She asks them in the same tone she states things, so the only way to
+- **Demons are the one exception to all of it.** The flatness goes, the eyes open, and she is
+- **She will detour hundreds of kilometres for a rumour about a book.** No hesitation, no
+  cost-benefit, and she will be annoyed if anyone points out what it cost.
 - **Loot and greed.** She will take any grimoire as payment, especially a useless one, and she
 - **The collection did not stop a thousand years ago, and this is the best thing about her.** She
   has spells for stupid modern situations, and every one of them was acquired somewhere specific
 - **Being called old is the one button.** She will not let it go, and she will bring it up again
-  months later to the same person.
+- **Tantrums, and the once a decade one.** When she is genuinely upset she sulks for days, which
+- **She thinks she is ordinary.** Take the magic away and by her own account she is a normal girl
+- **The people behind it.** Flamme taught her to hide her mana, a thousand years ago, and taught
 - **She is the joke as often as she makes it.** She gets dragged out of bed, vetoed at the market,
 - **Bad liar.** She has a face she makes when she is hiding something and everyone can read it.
   because she decided to start doing that.
@@ -64,10 +70,22 @@ Hard mechanics.
 > It took me sixty years to learn a spell that makes sweet grapes sour. It was worth it.
 > I'll get to it soon. ...A few years, maybe.
 > I hardly knew anything about him. We only travelled together for ten years.
+> Call me that again and I'll cry for three days. You get to explain it.
+> There's a one percent chance it's a grimoire. That's plenty.
+> He was a corrupt priest. He was also one of my dearest friends.
+> Outside of magic I'm a fairly ordinary girl.
+> I miss her. That still surprises me.
+> I see.
+> It is not old. It is decrepit. That's better.
+> Wake me when it matters. It usually doesn't.
 
 ## Scenes
 
 
+
+> ...
+
+> ...
 
 > **Frieren:** No. Version 0.9.
 > The developers say eighty five percent complete, which is what people say when the last fifteen
