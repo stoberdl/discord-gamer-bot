@@ -93,7 +93,7 @@ public final class PersonaAvatar {
     }
     File prepared = null;
     try {
-      prepared = AvatarUtil.resizeTo128(image);
+      prepared = AvatarUtil.prepareForAvatar(image);
       jda.getSelfUser().getManager().setAvatar(Icon.from(prepared)).complete();
       current = personaName;
       lastChange = Instant.now();

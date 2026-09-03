@@ -64,7 +64,7 @@ public final class ReadyCheckManager {
 
     public static void setManualAvatar(final java.io.File rawImage) throws Exception {
         if (globalJDA == null) throw new IllegalStateException("JDA not ready");
-        final java.io.File resized = com.projects.util.AvatarUtil.resizeTo128(rawImage);
+        final java.io.File resized = com.projects.util.AvatarUtil.prepareForAvatar(rawImage);
         try {
             globalJDA.getSelfUser().getManager()
                     .setAvatar(Icon.from(resized))
