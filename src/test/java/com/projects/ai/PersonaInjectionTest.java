@@ -39,6 +39,24 @@ class PersonaInjectionTest {
         "conversation context missing from the built command");
   }
 
+  
+  @Test
+  void preSendChecklistLandsAfterTheConversationContext() {
+    final String persona = PersonaStore.available().get(0);
+    final List<String> cmd = ClaudeCliRunner.buildCommand(
+        "sonnet", "none", CONTEXT_MARKER, null, null, persona, true);
+    final String appended = valueAfter(cmd, "--append-system-prompt");
+
+    assertTrue(appended.contains("PRE-SEND CHECK"),
+        "the pre-send checklist never reached the model");
+    assertTrue(appended.lastIndexOf("PRE-SEND CHECK") > appended.indexOf(CONTEXT_MARKER),
+        "checklist is buried before the conversation context, where the voice already collapses");
+    assertTrue(appended.endsWith("does not finish it."),
+        "something now sits after the anchor, so the anchor is no longer the last thing read");
+    assertTrue(cmd.indexOf("--system-prompt") < cmd.indexOf("--append-system-prompt"),
+        "persona no longer follows the tool/system boilerplate");
+  }
+
   @Test
   void personaStillInjectedWithoutConversationContext() {
     final String persona = PersonaStore.available().get(0);

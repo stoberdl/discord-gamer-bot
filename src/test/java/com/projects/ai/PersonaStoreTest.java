@@ -42,8 +42,31 @@ class PersonaStoreTest {
   @AfterEach
   void clearBindings() {
     PersonaStore.clearForTest();
+    PersonaStore.clearRecentTellsForTest();
     PersonaRotation.useStoreForTest(tmp.resolve("drained.json"));
   }
+
+  /**
+   * The tell rotation is global and every {@code typingAnchor} call advances it, so a test that
+   * asserts on which tell was picked has to start from a known state or the test before it decides
+   * the answer.
+   */
+  @BeforeEach
+  void clearTellRotation() {
+    PersonaStore.clearRecentTellsForTest();
+  }
+
+  /** The tell this anchor steered toward, which is the rotation's only observable output. */
+  private static String steeredTell(final String anchor) {
+    final int at = anchor.indexOf(STEER_PREFIX);
+    if (at < 0) {
+      return "";
+    }
+    final int from = at + STEER_PREFIX.length();
+    return anchor.substring(from, anchor.indexOf('.', from));
+  }
+
+  private static final String STEER_PREFIX = "This message: reach for ";
 
   @Test
   void availableListsShippedPersonasAndHidesShared() {
@@ -344,6 +367,143 @@ class PersonaStoreTest {
           name + "[text kept private]");
       assertTrue(anchor.indexOf("Last check, on the message") > anchor.indexOf(last),
           name + " anchor runs the last check before the example it is checking against");
+    }
+  }
+
+  
+  @Test
+  void anchorOpensOnABlockingPreSendChecklist() {
+    for (final String name : PersonaStore.installed()) {
+      final String anchor = PersonaStore.typingAnchor(name);
+      assertTrue(anchor.contains("PRE-SEND CHECK"), name + " anchor has no pre-send checklist");
+      assertTrue(anchor.contains("1. NAME THE TELL"), name + " checklist never asks for the tell");
+      assertTrue(anchor.contains("2. ONE IN EVERY MESSAGE"),
+          name + " checklist does not state the tell rate");
+      assertTrue(anchor.contains("two once the message runs longer than two lines"),
+          name + " checklist drops the second tell on longer messages");
+      assertTrue(anchor.contains("3. SHORT IS NOT THE VOICE"),
+          name + " checklist lets clipped sentences count as the voice");
+      assertTrue(anchor.contains("4. FACTS ARE NOT AN EXCEPTION"),
+          name + " checklist exempts factual answers, which is where the voice drops first");
+      assertTrue(anchor.contains("5. IT COSTS A CLAUSE"),
+          name + " checklist does not cap the tell, so it can be spent as extra length");
+      assertTrue(anchor.contains("the message is not finished"),
+          name + " checklist does not block a draft that carries no tell");
+      // The checklist has to be read before the mechanics it is checking, not buried under them.
+      assertTrue(anchor.indexOf("PRE-SEND CHECK") < anchor.indexOf("## Typing"),
+          name + " buries the checklist under the mechanics list");
+    }
+  }
+
+  /** A lookup or a stat report is still a message from the character, and it is the usual drift. */
+  @Test
+  void checklistNamesFactualAndToolResultRepliesExplicitly() {
+    final String anchor = PersonaStore.typingAnchor("frieren");
+    for (final String kind : List.of("meta lookup", "stat", "patch note", "price",
+        "search result", "report of something you just ran")) {
+      assertTrue(anchor.contains(kind), "checklist does not cover a " + kind);
+    }
+    assertTrue(anchor.contains("Keep every number exact"),
+        "checklist trades accuracy for voice instead of asking for both");
+  }
+
+  /**
+   * The raw first-person lines are what seeds the register, and they used to sit thousands of
+   * tokens back with the whole conversation transcript between them and the model's turn.
+   */
+  @Test
+  void anchorReplaysTheSampleLinesAfterTheMechanics() throws IOException {
+    for (final String name : PersonaStore.installed()) {
+      final String body = Files.readString(DIR.resolve(name + ".md"));
+      if (!body.contains("## Sample lines")) {
+        continue;
+      }
+      final String anchor = PersonaStore.typingAnchor(name);
+      assertTrue(anchor.contains("## Sample lines"), name + " anchor drops its sample lines");
+      final int cut = body.indexOf("## Sample lines");
+      final String firstLine = body.substring(cut).lines().skip(2).findFirst().orElse("").strip();
+      assertFalse(firstLine.isEmpty(), name + " has an empty sample lines section");
+      assertTrue(anchor.contains(firstLine), name + " anchor carries the heading but not the lines");
+      assertTrue(anchor.indexOf("## Sample lines") > anchor.indexOf("## Typing"),
+          name + " anchor puts the sample lines before the mechanics");
+    }
+  }
+
+  
+  @Test
+  void tellKindsComeOutOfThePersonaFile() throws IOException {
+    final String body = Files.readString(DIR.resolve("frieren.md"));
+    final List<String> kinds = PersonaStore.tellKinds(body);
+    assertTrue(kinds.contains("A number of years"), kinds.toString());
+    assertTrue(kinds.contains("A memory with a cost attached"), kinds.toString());
+    assertTrue(kinds.contains("Her words"), kinds.toString());
+    assertTrue(kinds.contains("A spell"), kinds.toString());
+    // Top-level bullets in the same section are ordinary mechanics and must not be offered as tells.
+    assertFalse(kinds.contains("Mimics"), "picked up a plain mechanics bullet as a tell");
+    final String anchor = PersonaStore.typingAnchor("frieren");
+    for (final String kind : kinds) {
+      assertTrue(anchor.contains(kind), "checklist does not offer the tell " + kind);
+    }
+  }
+
+  @Test
+  void tellKindsAreEmptyForAFileThatListsNone() {
+    assertTrue(PersonaStore.tellKinds("# X\n\n## Typing\n\n- **Plain mechanic** text\n").isEmpty());
+    assertTrue(PersonaStore.tellKinds("# X\n\nno typing section at all\n").isEmpty());
+  }
+
+  /**
+   * Same job as the recently-used-emoji hint: a tell that turns up in reply after reply has become
+   * the signature the emoji already had to be talked out of being.
+   */
+  @Test
+  void tellRotationSteersSomewhereNewEachMessage() {
+    final String first = steeredTell(PersonaStore.typingAnchor("frieren"));
+    final String second = steeredTell(PersonaStore.typingAnchor("frieren"));
+    final String third = steeredTell(PersonaStore.typingAnchor("frieren"));
+    assertFalse(first.isEmpty(), "anchor steered toward no tell at all");
+    assertEquals(3, new HashSet<>(List.of(first, second, third)).size(),
+        "rotation repeated a tell inside three messages: " + List.of(first, second, third));
+    assertEquals(List.of(third, second, first), PersonaStore.recentTells(),
+        "recent tells are not tracked newest first");
+  }
+
+  /** The hint reports what was just used, and stays a lean rather than an order. */
+  @Test
+  void tellRotationNamesWhatItJustUsedAndStaysASteer() {
+    final String first = steeredTell(PersonaStore.typingAnchor("frieren"));
+    final String anchor = PersonaStore.typingAnchor("frieren");
+    assertTrue(anchor.contains("Just used, most recent first: " + first), anchor);
+    assertTrue(anchor.contains("If the message genuinely cannot carry that one"),
+        "rotation is an order, so a spell that does not fit gets forced in anyway");
+  }
+
+  /** Bounded like the emoji memory: it steers off the last few, it does not accumulate forever. */
+  @Test
+  void tellRotationMemoryIsBounded() {
+    for (int i = 0; i < 12; i++) {
+      PersonaStore.typingAnchor("frieren");
+    }
+    assertTrue(PersonaStore.recentTells().size() <= 3,
+        "tell memory grew unbounded: " + PersonaStore.recentTells());
+  }
+
+  /**
+   * A character that enumerates no tells still gets the checklist, just without the menu. Frieren
+   * is the only file that currently lists any, so every other installed character is this case.
+   */
+  @Test
+  void anchorSurvivesAPersonaWithNoTellMenu() throws IOException {
+    for (final String name : PersonaStore.installed()) {
+      final String body = Files.readString(DIR.resolve(name + ".md"));
+      if (!PersonaStore.tellKinds(body).isEmpty()) {
+        continue;
+      }
+      final String anchor = PersonaStore.typingAnchor(name);
+      assertTrue(anchor.contains("PRE-SEND CHECK"), name + " lost its checklist");
+      assertFalse(anchor.contains("The tells that count"), name + " offered an empty tell menu");
+      assertFalse(anchor.contains(STEER_PREFIX),
+          name + " steered toward a tell its file never defines");
     }
   }
 }

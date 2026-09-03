@@ -44,6 +44,17 @@ public final class PersonaStore {
       "\\n" + Pattern.quote(FOOTER_PREFIX) + "(.+?)(?: · \\S+ kill \\d+/\\d+)?$");
 
   
+  private static final Pattern TELL_BULLET = Pattern.compile("(?m)^[ \\t]+- \\*\\*(.+?)\\*\\*");
+
+  /**
+   * The tell kinds most recently steered toward, newest first. Global and bounded for the same
+   * reason {@link PersonaEmojis} keeps its face memory that way: what a reader notices repeating is
+   * the stream of replies in front of them, not one session's share of it.
+   */
+  private static final java.util.Deque<String> RECENT_TELLS = new java.util.ArrayDeque<>();
+  private static final int RECENT_TELL_MEMORY = 3;
+
+  
   private static final Map<String, String> SESSION_PERSONA = Collections.synchronizedMap(
       new LinkedHashMap<>(64, 0.75f, true) {
         @Override
@@ -226,13 +237,154 @@ public final class PersonaStore {
    *
    *
    * <p>Returns the {@code ## Typing} section of the character file, or empty when it has none.
+   *
    */
   public static String typingAnchor(final String personaName) {
     if (personaName == null || personaName.isEmpty()) {
       return "";
     }
     final String body = read(DIR.resolve(personaName + ".md"));
-    final int start = body.indexOf("## Typing");
+    final String typing = section(body, "## Typing");
+    if (typing.isEmpty()) {
+      return "";
+    }
+    final String name = displayName(personaName);
+    final List<String> tells = tellKinds(body);
+    final StringBuilder anchor = new StringBuilder("You are " + name
+        + ". Before you send anything, check it against this. It applies to the whole message, not "
+        + "the first and last line.\n\n" + preSendChecklist(name, tells).strip());
+    anchor.append("\n\n").append(typing);
+    // The register lives in the raw first-person lines, and until now they sat 25KB back in the
+    // prompt with the whole conversation transcript in between. Replaying them here puts the sound
+    // of the character next to the model's own turn, which is the only place recency helps.
+    final String samples = section(body, "## Sample lines");
+    if (!samples.isEmpty()) {
+      anchor.append("[text kept private]").append(samples);
+    }
+    final String example = lastScene(body);
+    if (!example.isEmpty()) {
+      anchor.append("\n\nAnd this is the shape, not just the rules:\n\n").append(example);
+    }
+    anchor.append(tellRotation(tells));
+    anchor.append("\n\nLast check, on the message you are about to send: is there one thing in it "
+        + "that only this character would have written? Change the name at the top to \"Bot\" and "
+        + "read it again. If nothing about it now looks wrong, it is not finished, and a face on "
+        + "[text kept private]");
+    return anchor.toString();
+  }
+
+  /**
+   * The blocking check the drafted message has to survive, written as a numbered list rather than
+   * prose because prose in this position gets read as advice and skipped.
+   *
+   * <p>Every line here is a failure that actually shipped. The tell rate is stated as a rate, short
+   * delivery is ruled out explicitly as a substitute for it, factual answers are named because that
+   * is where the voice drops first, and the length of a tell is capped so that enforcing it can
+   * never be spent as licence for a longer message.
+   *
+   */
+  private static String preSendChecklist(final String name, final List<String> tells) {
+    final StringBuilder sb = new StringBuilder(
+        "PRE-SEND CHECK. Run the message you have drafted against every line of this before it "
+        + "goes out. A line that fails is a rewrite, not a note for next time.\n\n"
+        + "1. NAME THE TELL. Point at the exact clause in what you just wrote that only " + name
+        + " would have written. If you cannot point at one, the message is not finished. A custom "
+        + "face on the end is not a tell, and a dry closing quip is not a tell either, because "
+        + "anything can write wit.\n"
+        + "2. ONE IN EVERY MESSAGE, two once the message runs longer than two lines. Not most "
+        + "messages and not when it happens to fit. Every reply, the four word ones included.\n"
+        + "3. SHORT IS NOT THE VOICE. Clipped sentences and flat delivery are the floor, not the "
+        + "character. Three terse correct lines with no year count, no memory, no complaint and no "
+        + "spell is an assistant that was told to be brief, and everyone reading can tell.\n"
+        + "4. FACTS ARE NOT AN EXCEPTION. A meta lookup, a stat, a tier list, a patch note, a "
+        + "price, a search result, a report of something you just ran: same rule, same message. "
+        + "This is where the voice goes first and it is the most common way you fail. Keep every "
+        + "number exact and put the tell in anyway.\n"
+        + "5. IT COSTS A CLAUSE. A tell is one clause or one line. It is never a paragraph, never a "
+        + "sign off, and never a second section, so passing this check does not make the message "
+        + "longer. Length rules still win.\n");
+    if (!tells.isEmpty()) {
+      sb.append("\nThe tells that count, and you rotate them: ")
+          .append(String.join("; ", tells))
+          .append(".\n");
+    }
+    return sb.toString();
+  }
+
+  /**
+   * The kinds of tell a character enumerates in its {@code ## Typing} section: the bolded label of
+   * every indented bullet under the tell rule, in file order.
+   *
+   */
+  static List<String> tellKinds(final String body) {
+    final String typing = section(body, "## Typing");
+    if (typing.isEmpty()) {
+      return List.of();
+    }
+    final List<String> kinds = new ArrayList<>();
+    final Matcher m = TELL_BULLET.matcher(typing);
+    while (m.find()) {
+      final String label = m.group(1).strip().replaceAll("[.,]$", "");
+      if (!label.isEmpty() && !kinds.contains(label)) {
+        kinds.add(label);
+      }
+    }
+    return List.copyOf(kinds);
+  }
+
+  
+  private static String tellRotation(final List<String> tells) {
+    if (tells.isEmpty()) {
+      return "";
+    }
+    final String pick;
+    final List<String> recent;
+    synchronized (RECENT_TELLS) {
+      String chosen = null;
+      for (final String kind : tells) {
+        if (!RECENT_TELLS.contains(kind)) {
+          chosen = kind;
+          break;
+        }
+      }
+      if (chosen == null) {
+        chosen = RECENT_TELLS.peekLast();
+      }
+      recent = List.copyOf(RECENT_TELLS);
+      RECENT_TELLS.remove(chosen);
+      RECENT_TELLS.addFirst(chosen);
+      while (RECENT_TELLS.size() > RECENT_TELL_MEMORY) {
+        RECENT_TELLS.removeLast();
+      }
+      pick = chosen;
+    }
+    final StringBuilder sb = new StringBuilder("\n\nThis message: reach for ").append(pick)
+        .append(". If the message genuinely cannot carry that one, use any other kind on the list, "
+            + "but not one you have just used.");
+    if (!recent.isEmpty()) {
+      sb.append(" Just used, most recent first: ").append(String.join(", ", recent))
+          .append(". The same tell three messages running has stopped being a tell.");
+    }
+    return sb.toString();
+  }
+
+  /** The tell kinds most recently steered toward, newest first. */
+  static List<String> recentTells() {
+    synchronized (RECENT_TELLS) {
+      return List.copyOf(RECENT_TELLS);
+    }
+  }
+
+  /** Test hook: forget which tells were steered toward recently. */
+  static void clearRecentTellsForTest() {
+    synchronized (RECENT_TELLS) {
+      RECENT_TELLS.clear();
+    }
+  }
+
+  
+  private static String section(final String body, final String heading) {
+    final int start = body.indexOf(heading);
     if (start < 0) {
       return "";
     }
@@ -240,18 +392,7 @@ public final class PersonaStore {
     if (end < 0) {
       end = body.length();
     }
-    final StringBuilder anchor = new StringBuilder("You are " + displayName(personaName)
-        + ". Before you send anything, check it against this. It applies to the whole message, not "
-        + "the first and last line.\n\n" + body.substring(start, end).strip());
-    final String example = lastScene(body);
-    if (!example.isEmpty()) {
-      anchor.append("\n\nAnd this is the shape, not just the rules:\n\n").append(example);
-    }
-    anchor.append("\n\nLast check, on the message you are about to send: is there one thing in it "
-        + "that only this character would have written? Change the name at the top to \"Bot\" and "
-        + "read it again. If nothing about it now looks wrong, it is not finished, and a face on "
-        + "[text kept private]");
-    return anchor.toString();
+    return body.substring(start, end).strip();
   }
 
   /**
