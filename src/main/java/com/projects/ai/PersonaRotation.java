@@ -166,7 +166,10 @@ public final class PersonaRotation {
     return activePersonaAt(ZonedDateTime.now(ZONE));
   }
 
-  
+  /**
+   * {@link #activePersona()} as of an arbitrary moment, so the day boundary is testable.
+   *
+   */
   static synchronized String activePersonaAt(final ZonedDateTime now) {
     load();
     final String pin = pinnedPersona();
