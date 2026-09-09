@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -114,6 +115,7 @@ public final class PersonaRotation {
   /**
    * The character the roster is pinned to, or null when the daily rotation is running normally.
    *
+   *
    */
   public static synchronized String pinnedPersona() {
     load();
@@ -144,11 +146,19 @@ public final class PersonaRotation {
     logger.info("[PERSONA] pinned to {} - rotation and kill votes are off", slug);
   }
 
-  
+  /**
+   * Releases the pin and hands the roster back to the daily rotation.
+   *
+   */
   public static synchronized void unpin() {
+    load();
+    final String released = pinned;
     pinned = null;
+    rollDifferentFrom(released);
     save();
-    logger.info("[text kept private]");
+    PersonaStore.unbindAll();
+    logger.info(
+        "[PERSONA] pin released ({}) - now wearing {}, daily rotation resumes", released, persona);
   }
 
   
@@ -246,6 +256,22 @@ public final class PersonaRotation {
       }
     }
     return null;
+  }
+
+  /**
+   * Rolls a living character for today, avoiding {@code avoid} while any other one is alive. Used
+   * by {@link #unpin} so releasing a pin actually moves the character off the pinned one.
+   */
+  private static void rollDifferentFrom(final String avoid) {
+    final String today = personaDay(ZonedDateTime.now(ZONE));
+    final List<String> names = new ArrayList<>(PersonaStore.available());
+    names.remove(avoid);
+    if (names.isEmpty()) {
+      roll(today);
+      return;
+    }
+    persona = names.get(ThreadLocalRandom.current().nextInt(names.size()));
+    day = today;
   }
 
   /** Rolls a living character for {@code forDay} and writes it through. */

@@ -359,6 +359,44 @@ class PersonaRotationTest {
 
   
   @Test
+  void unpinRollsOffThePinnedCharacterAndDropsSessionBinds() {
+    final String pin = PersonaStore.installed().get(0);
+    PersonaRotation.pin(pin);
+    assertEquals(pin, PersonaStore.pick("sess-unpin"), "the pinned chat should be wearing the pin");
+
+    PersonaRotation.unpin();
+
+    assertNull(PersonaRotation.pinnedPersona());
+    assertNotEquals(pin, PersonaRotation.activePersona(), "unpin left the pinned character active");
+    assertNull(PersonaStore.boundPersona("sess-unpin"), "unpin did not drop session binds");
+    assertNotEquals(pin, PersonaStore.pick("sess-unpin"), "a bound chat kept the pinned character");
+  }
+
+  
+  @Test
+  void unpinnedRosterRotatesAndAcceptsSetPersonaAgain() {
+    PersonaRotation.pin(PersonaStore.installed().get(0));
+    PersonaRotation.unpin();
+
+    assertTrue(PersonaStore.killVotesEnabled(), "kill votes stayed off after the pin was released");
+
+    final String requested = PersonaStore.installed().stream()
+        .filter(n -> !n.equals(PersonaRotation.activePersona())).findFirst().orElseThrow();
+    final PersonaRotation.Change change = PersonaRotation.setByUser(requested);
+    assertEquals(PersonaRotation.Status.CHANGED, change.status(), "set_persona is still refused");
+    assertEquals(requested, PersonaRotation.activePersona());
+
+    PersonaStore.bind("sess-rotate", requested);
+    PersonaRotation.rotate();
+    assertNotNull(PersonaRotation.activePersona(), "the roll produced no character");
+    // Not "a different name" - the roll may legitimately land on the same one. What has to hold is
+    // that the old bind is gone, so the session resolves through the roll instead of around it.
+    assertNull(PersonaStore.boundPersona("sess-rotate"), "rotate left a session bound");
+    assertEquals(PersonaRotation.activePersona(), PersonaStore.pick("sess-rotate"));
+  }
+
+  
+  @Test
   void footerCanBeSwitchedOffAndBackOnWithoutBreakingOldMessages() {
     final String name = PersonaStore.installed().get(0);
     PersonaStore.bind("sess-f", name);
