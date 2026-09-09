@@ -908,6 +908,85 @@ public final class DiscordCommandExecutor {
 
   // ========== ROLE MANAGEMENT ==========
 
+
+  /**
+   * Resolves the optional 'permissions' field of create_role/edit_role.
+   *
+   * <p>Accepts an array of permission names, or the literal string "all"/"full" meaning every
+   * permission the bot itself currently holds (it cannot grant what it does not have).
+   *
+   * @return the resolved permissions, or null if the field was absent
+   * @throws IllegalArgumentException if a permission name is not recognised
+   */
+  private static EnumSet<Permission> parseRolePermissions(final JsonElement el, final Member self) {
+    if (el == null || el.isJsonNull()) return null;
+
+    if (el.isJsonPrimitive()) {
+      final String raw = el.getAsString().trim();
+      if ("all".equalsIgnoreCase(raw) || "full".equalsIgnoreCase(raw)) {
+        if (self == null) {
+          throw new IllegalArgumentException(
+              "Cannot resolve \"" + raw + "\" permissions: bot member unavailable");
+        }
+        final EnumSet<Permission> mine = EnumSet.noneOf(Permission.class);
+        mine.addAll(self.getPermissions());
+        return mine;
+      }
+      return toPermissions(List.of(raw));
+    }
+
+    final List<String> names = new ArrayList<>();
+    for (final JsonElement item : el.getAsJsonArray()) names.add(item.getAsString());
+    return toPermissions(names);
+  }
+
+  /** Maps permission names to JDA permissions, rejecting unknown ones instead of dropping them. */
+  private static EnumSet<Permission> toPermissions(final List<String> names) {
+    final EnumSet<Permission> perms = EnumSet.noneOf(Permission.class);
+    for (final String name : names) {
+      final Permission p = resolvePermission(name);
+      if (p == null) {
+        throw new IllegalArgumentException("Unknown permission name: " + name);
+      }
+      perms.add(p);
+    }
+    return perms;
+  }
+
+  /**
+   * Clamps a requested role position to strictly below the bot's own highest role, since Discord
+   * rejects any attempt to create or move a role at or above your own top role. Position 1 is the
+   * lowest assignable slot (@everyone owns position 0).
+   */
+  private static int clampRolePosition(final int desired, final int botTopPosition) {
+    final int max = botTopPosition - 1;
+    if (max < 1) return 1;
+    return Math.max(1, Math.min(desired, max));
+  }
+
+  /** Applies the optional 'position' field, clamped below the bot's top role. */
+  private static String applyRolePosition(final Guild guild, final Role role, final int desired) {
+    final Member self = guild.getSelfMember();
+    final List<Role> selfRoles = self == null ? List.of() : self.getRoles();
+    final int botTop = selfRoles.isEmpty() ? 0 : selfRoles.get(0).getPosition();
+    final int target = clampRolePosition(desired, botTop);
+    try {
+      final var order = guild.modifyRolePositions();
+      final List<Role> current = order.getCurrentOrder();
+      final int idx = current.indexOf(role);
+      if (idx < 0) return "[Role not found while repositioning]";
+      // The order list excludes @everyone, so ascending index i holds position i + 1.
+      int targetIdx = order.isAscendingOrder() ? target - 1 : current.size() - target;
+      targetIdx = Math.max(0, Math.min(targetIdx, current.size() - 1));
+      order.selectPosition(idx).moveTo(targetIdx).complete();
+      logger.info("Moved role '{}' to position {} (bot top role at {})",
+          role.getName(), target, botTop);
+    } catch (final Exception e) {
+      return "[Failed to set role position: " + e.getMessage() + "]";
+    }
+    return null;
+  }
+
   private static String executeCreateRole(final Guild guild, final JsonObject cmd,
       final Member requester) {
     String err = requireGuild(guild);
@@ -916,6 +995,14 @@ public final class DiscordCommandExecutor {
     if (err != null) return err;
 
     final String name = cmd.get("name").getAsString();
+    final EnumSet<Permission> perms;
+    try {
+      perms = parseRolePermissions(cmd.get("permissions"), guild.getSelfMember());
+    } catch (final IllegalArgumentException e) {
+      return "[" + e.getMessage() + "]";
+    }
+
+    final Role role;
     try {
       var action = guild.createRole().setName(name);
       if (cmd.has("color")) {
@@ -927,10 +1014,17 @@ public final class DiscordCommandExecutor {
       if (cmd.has("mentionable")) {
         action = action.setMentionable(cmd.get("mentionable").getAsBoolean());
       }
-      final Role role = action.complete();
+      if (perms != null) {
+        action = action.setPermissions(perms);
+      }
+      role = action.complete();
       logger.info("Created role '{}' (id: {})", name, role.getId());
     } catch (final Exception e) {
       return "[Failed to create role: " + e.getMessage() + "]";
+    }
+
+    if (cmd.has("position")) {
+      return applyRolePosition(guild, role, cmd.get("position").getAsInt());
     }
     return null;
   }
@@ -962,16 +1056,29 @@ public final class DiscordCommandExecutor {
 
     final Role role = guild.getRoleById(cmd.get("role_id").getAsString());
     if (role == null) return "[Role not found]";
+
+    final EnumSet<Permission> perms;
+    try {
+      perms = parseRolePermissions(cmd.get("permissions"), guild.getSelfMember());
+    } catch (final IllegalArgumentException e) {
+      return "[" + e.getMessage() + "]";
+    }
+
     try {
       var manager = role.getManager();
       if (cmd.has("name")) manager = manager.setName(cmd.get("name").getAsString());
       if (cmd.has("color")) manager = manager.setColor(Color.decode(cmd.get("color").getAsString()));
       if (cmd.has("hoist")) manager = manager.setHoisted(cmd.get("hoist").getAsBoolean());
       if (cmd.has("mentionable")) manager = manager.setMentionable(cmd.get("mentionable").getAsBoolean());
+      if (perms != null) manager = manager.setPermissions(perms);
       manager.complete();
       logger.info("Edited role '{}'", role.getName());
     } catch (final Exception e) {
       return "[Failed to edit role: " + e.getMessage() + "]";
+    }
+
+    if (cmd.has("position")) {
+      return applyRolePosition(guild, role, cmd.get("position").getAsInt());
     }
     return null;
   }
