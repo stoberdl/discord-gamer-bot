@@ -5,10 +5,20 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Bot-to-bot conversation support: config + safety caps for a reply chain between R and another
+ * AI Discord bot.
+ *
+ *
+ *
+ *
+ * <p>A chain is keyed by channel (a chain lives in one channel) and goes idle after
+ * {@link #CHAIN_IDLE_RESET_MS} with no reply, after which the next peer message starts fresh.
+ */
 public final class BotChainStore {
   private static final Logger logger = LoggerFactory.getLogger(BotChainStore.class);
 
@@ -18,9 +28,17 @@ public final class BotChainStore {
   /** A chain with no reply for this long is considered over; the next peer message starts a new one. */
   static final long CHAIN_IDLE_RESET_MS = 30 * 60 * 1000L;
 
+  
+  public static final String PEERBOT_BOT_ID = "1000000000000000005";
+
   private static final int DEFAULT_MAX_TURNS = 10;
   private static final long DEFAULT_COOLDOWN_MS = 5_000L;
   private static final String DEFAULT_KILL_PHRASE = "stop chatting";
+  /**
+   * Always honoured on top of the configured phrase - the request named this one specifically, and
+   * a kill switch nobody can remember is not a kill switch.
+   */
+  private static final String ALWAYS_KILL_PHRASE = "end chain";
 
   private static volatile Set<String> peerBotIds = parseIds("PEER_BOT_IDS");
   private static volatile int maxTurns = parseInt("PEER_BOT_MAX_TURNS", DEFAULT_MAX_TURNS);
@@ -33,6 +51,8 @@ public final class BotChainStore {
     int turns;
     long lastReplyAt;
     boolean stopped;
+    /** The previous peer message, to catch a chain that has started repeating itself. */
+    String lastPeerText;
   }
 
   /**
@@ -46,15 +66,60 @@ public final class BotChainStore {
 
   private BotChainStore() {}
 
+  /**
+   * True if this author is an allowlisted peer bot AND the message actually invoked us (the "R"
+   * trigger, an @-mention, or a reply to something R said - see the caller). Any other bot, and
+   * any peer-bot message that was not addressed to us, stays ignored.
+   */
+  public static boolean isChainTrigger(final String authorId, final boolean invokesUs) {
+    return invokesUs && authorId != null && peerBotIds.contains(authorId);
+  }
+
   
-  public static boolean isChainTrigger(final String authorId, final boolean repliesToOurMessage) {
-    return repliesToOurMessage && authorId != null && peerBotIds.contains(authorId);
+  public static Set<String> defaultPeerBotIds() {
+    return Set.of(PEERBOT_BOT_ID);
+  }
+
+  /** True if this author is on the peer-bot allowlist, regardless of what they said. */
+  public static boolean isPeerBot(final String authorId) {
+    return authorId != null && peerBotIds.contains(authorId);
+  }
+
+  /**
+   * Tools a bot-invoked turn is allowed: read-only lookups only.
+   *
+   */
+  public static final String CHAIN_TOOLS = "[text kept private]";
+
+  private static final Pattern CMD_PATTERN = Pattern.compile("%%CMD(\\{.*?\\})%%", Pattern.DOTALL);
+
+  /**
+   * Strips every {@code %%CMD{...}%%} block out of a reply to a peer bot, leaving just the prose.
+   *
+   */
+  public static String stripCommands(final String response) {
+    return response == null ? "" : CMD_PATTERN.matcher(response).replaceAll("").trim();
   }
 
   
   public static boolean isKillPhrase(final String text) {
-    return text != null && !killPhrase.isEmpty()
-        && text.toLowerCase().contains(killPhrase.toLowerCase());
+    if (text == null) {
+      return false;
+    }
+    final String lower = text.toLowerCase();
+    return lower.contains(ALWAYS_KILL_PHRASE)
+        || (!killPhrase.isEmpty() && lower.contains(killPhrase.toLowerCase()));
+  }
+
+  /**
+   * A human said something in this channel: the chain is over and the cap is forgiven, so the next
+   * peer message starts a fresh one.
+   *
+   */
+  public static void humanActivity(final String chainId) {
+    if (chainId != null) {
+      CHAINS.remove(chainId);
+    }
   }
 
   /**
@@ -80,6 +145,15 @@ public final class BotChainStore {
         logger.info("[BOT-CHAIN] turn cap {} reached in {} - chain stopped", maxTurns, chainId);
         return new Turn(false, 0, "turn cap");
       }
+      // Two agents with nothing new to say start echoing each other. That is the loop the cap
+      // exists for, and it is recognisable well before turn 10, so end it as soon as it shows.
+      final String normalised = peerText == null ? "" : peerText.trim().toLowerCase();
+      if (!normalised.isEmpty() && normalised.equals(chain.lastPeerText)) {
+        chain.stopped = true;
+        logger.info("[BOT-CHAIN] repeated message in {} - chain stopped", chainId);
+        return new Turn(false, 0, "duplicate message");
+      }
+      chain.lastPeerText = normalised;
       chain.turns++;
       final long delay = Math.max(0, cooldownMs - (now - chain.lastReplyAt));
       chain.lastReplyAt = now + delay;
@@ -127,7 +201,7 @@ public final class BotChainStore {
   private static Set<String> parseIds(final String envVarName) {
     final String value = System.getenv(envVarName);
     if (value == null || value.trim().isEmpty()) {
-      return Collections.emptySet();
+      return defaultPeerBotIds();
     }
     final Set<String> ids = new HashSet<>();
     for (final String id : value.split(",")) {

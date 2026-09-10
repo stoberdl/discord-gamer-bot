@@ -1,0 +1,72 @@
+package com.projects.listeners;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The "r"-family invocation prefixes.
+ *
+ */
+class RTriggerPrefixTest {
+
+  @Test
+  @DisplayName("'r <text>' leaves the model to normal picking")
+  void plainRUsesDefaultPicking() {
+    final MessageListener.RTrigger trigger = MessageListener.parseRTrigger("r how are you?");
+
+    assertNotNull(trigger);
+    assertNull(trigger.model(), "plain 'r' must not force a model");
+    assertEquals("how are you?", trigger.text());
+  }
+
+  @Test
+  @DisplayName("rh / ro / rs force haiku / opus / sonnet")
+  void prefixesForceTheirModel() {
+    assertEquals("haiku", MessageListener.parseRTrigger("rh quick question").model());
+    assertEquals("opus-medium", MessageListener.parseRTrigger("ro think hard").model());
+    assertEquals("sonnet", MessageListener.parseRTrigger("rs normal one").model());
+
+    // Only the prefix is consumed - the rest is the prompt.
+    assertEquals("quick question", MessageListener.parseRTrigger("rh quick question").text());
+    assertEquals("think hard", MessageListener.parseRTrigger("ro think hard").text());
+  }
+
+  @Test
+  @DisplayName("The prefixes are case-insensitive, like the existing 'R ' trigger")
+  void prefixesAreCaseInsensitive() {
+    assertEquals("haiku", MessageListener.parseRTrigger("RH yo").model());
+    assertEquals("opus-medium", MessageListener.parseRTrigger("Ro yo").model());
+    assertNull(MessageListener.parseRTrigger("R hello").model());
+  }
+
+  @Test
+  @DisplayName("Ready-check and rebuild spellings are not chat triggers")
+  void nonChatSpellingsIgnored() {
+    // "re" (stop all claudes) and "ree" (rebuild) are their own commands, never chat.
+    assertNull(MessageListener.parseRTrigger("re"));
+    assertNull(MessageListener.parseRTrigger("ree"));
+    assertNull(MessageListener.parseRTrigger("ree rebuild now"));
+
+    // Bare "r" and a prefix with nothing after it are not chat either.
+    assertNull(MessageListener.parseRTrigger("r"));
+    assertNull(MessageListener.parseRTrigger("rh"));
+    assertNull(MessageListener.parseRTrigger("rh   "));
+    assertNull(MessageListener.parseRTrigger(null));
+
+    // Ordinary words that merely start with r must not be swallowed.
+    assertNull(MessageListener.parseRTrigger("really good game"));
+    assertNull(MessageListener.parseRTrigger("rip bozo"));
+  }
+
+  @Test
+  @DisplayName("'r in 10' still parses as a trigger - the caller excludes ready checks")
+  void readyCheckFormsLeftToTheCaller() {
+    // parseRTrigger cannot tell "r in 10" from chat on its own; onMessageReceived guards it with
+    // R_PATTERN. This test pins that contract so the guard is not dropped as redundant.
+    assertNotNull(MessageListener.parseRTrigger("r in 10"));
+  }
+}

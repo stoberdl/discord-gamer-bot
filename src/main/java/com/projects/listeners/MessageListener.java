@@ -155,15 +155,19 @@ public final class MessageListener extends ListenerAdapter {
     final boolean repliesToUs = referenced != null
         ? referenced.getAuthor().getIdLong() == event.getJDA().getSelfUser().getIdLong()
         : ref != null && com.projects.ai.ChatSessionStore.get(ref.getMessageId()) != null;
-    if (!BotChainStore.isChainTrigger(event.getAuthor().getId(), repliesToUs)) {
+
+    final String peerContent = getEffectiveContent(event.getMessage());
+    final RTrigger peerTrigger = parseRTrigger(peerContent);
+    final boolean mentionsUs = event.getMessage().getMentions().isMentioned(event.getJDA().getSelfUser());
+    final boolean invokesUs = repliesToUs || mentionsUs || peerTrigger != null;
+    if (!BotChainStore.isChainTrigger(event.getAuthor().getId(), invokesUs)) {
       return;
     }
     if (processedMessages.putIfAbsent(event.getMessageId(), Boolean.TRUE) != null) {
       return;
     }
     final String chainId = event.getChannel().getId();
-    final BotChainStore.Turn turn =
-        BotChainStore.requestTurn(chainId, getEffectiveContent(event.getMessage()));
+    final BotChainStore.Turn turn = BotChainStore.requestTurn(chainId, peerContent);
     if (!turn.allowed()) {
       logger.info("[BOT-CHAIN] ignoring {} in #{}: {}",
           event.getAuthor().getName(), event.getChannel().getName(), turn.reason());
@@ -172,6 +176,11 @@ public final class MessageListener extends ListenerAdapter {
     logger.info("[BOT-CHAIN] turn {}/{} with {} in #{} (delay {}ms)",
         BotChainStore.turns(chainId), BotChainStore.getMaxTurns(), event.getAuthor().getName(),
         event.getChannel().getName(), turn.delayMs());
+    if (event.isFromGuild()) {
+      ConversationLogger.logMessage(event.getAuthor().getName() + " [bot]",
+          event.getAuthor().getId(), event.getMessageId(), peerContent);
+    }
+    final String peerText = peerTrigger != null ? peerTrigger.text() : null;
     Thread.startVirtualThread(() -> {
       if (turn.delayMs() > 0) {
         try {
@@ -181,7 +190,7 @@ public final class MessageListener extends ListenerAdapter {
           return;
         }
       }
-      handleBotMention(event, null, BotChainStore.CHAIN_MODEL);
+      handleBotMention(event, peerText, BotChainStore.CHAIN_MODEL);
     });
   }
 
@@ -218,6 +227,8 @@ public final class MessageListener extends ListenerAdapter {
     // Log all incoming guild messages for daily conversation records (include message ID for link lookups)
     ConversationLogger.logMessage(
         event.getAuthor().getName(), event.getAuthor().getId(), event.getMessageId(), messageContent);
+
+    BotChainStore.humanActivity(event.getChannel().getId());
 
     // Op-sec check - runs on every guild message, addressed to the bot or not, before any other
     // handling. Catches oversharing (address, school/neighborhood, a schedule that reveals a
@@ -266,6 +277,13 @@ public final class MessageListener extends ListenerAdapter {
 
     if (messageContent.equalsIgnoreCase("cluck") || messageContent.equalsIgnoreCase("!cluck")) {
       handleCluck(event);
+      return;
+    }
+
+    // "re" - stop every claude the bot is running. Matched EXACTLY so it stays clear of "ree"
+    // (rebuild) below, which starts with the same two letters.
+    if (messageContent.equalsIgnoreCase("re")) {
+      handleStopClaudes(event);
       return;
     }
 
@@ -340,9 +358,12 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    if ((messageContent.startsWith("r ") || messageContent.startsWith("R "))
-        && !R_PATTERN.matcher(messageContent).matches()) {
-      handleBotMention(event, messageContent.substring(2).trim());
+    // "r <text>" quick chat trigger — a lightweight @ ("r how are you?", "r find me samoyed
+    // images"), plus the model-forcing variants rh/ro/rs. Ready-check forms (bare "r", "r in X",
+    // "r at X") keep their original meaning, hence the R_PATTERN guard.
+    final RTrigger rTrigger = parseRTrigger(messageContent);
+    if (rTrigger != null && !R_PATTERN.matcher(messageContent).matches()) {
+      handleBotMention(event, rTrigger.text(), rTrigger.model());
       return;
     }
 
@@ -394,13 +415,33 @@ public final class MessageListener extends ListenerAdapter {
   }
 
 
+  
+  private void handleStopClaudes(final MessageReceivedEvent event) {
+    if (!canRebuild(event)) {
+      event.getChannel().sendMessage("nope").queue();
+      return;
+    }
+    final int codingSessions = com.projects.coding.ClaudeStreamSession.closeAll();
+    final int processes = ClaudeCliRunner.stopAllRunning();
+    logger.info("[text kept private]",
+        event.getAuthor().getName(), codingSessions, processes);
+    event.getChannel().sendMessage(processes == 0 && codingSessions == 0
+        ? "nothing running 🤷"
+        : "stopped " + processes + " claude process(es), " + codingSessions
+            + " coding session(s) 🛑").queue();
+  }
+
+  /** True if this user may restart or stop the bot's claudes (opus guild, or a full-tools user). */
+  private boolean canRebuild(final MessageReceivedEvent event) {
+    return (event.isFromGuild() && AiConfig.isOpusGuild(event.getGuild().getId()))
+        || AiConfig.isFullToolsUser(event.getAuthor().getId());
+  }
+
   private void handleRebuild(final MessageReceivedEvent event, final String messageContent) {
     final String userId = event.getAuthor().getId();
 
     // Only users in opus guild or with full tools can rebuild
-    final boolean canRebuild = (event.isFromGuild() && AiConfig.isOpusGuild(event.getGuild().getId()))
-        || AiConfig.isFullToolsUser(userId);
-    if (!canRebuild) {
+    if (!canRebuild(event)) {
       event.getChannel().sendMessage("nope").queue();
       return;
     }
@@ -761,7 +802,10 @@ public final class MessageListener extends ListenerAdapter {
           .orElse(null);
     }
 
-    if (handleAvatarOverrideCommand(event, mentionText, imageAttachment)) {
+    // "set pfp" / "reset pfp" are not permission-gated, so they are explicitly kept away from a
+    // peer bot: a bot-invoked turn is conversation only and does not get to change R's avatar.
+    if (!event.getAuthor().isBot()
+        && handleAvatarOverrideCommand(event, mentionText, imageAttachment)) {
       return;
     }
 
@@ -775,6 +819,31 @@ public final class MessageListener extends ListenerAdapter {
 
     final String response = NORMAL_RESPONSES.get(random.nextInt(NORMAL_RESPONSES.size()));
     event.getChannel().sendMessage(response).queue();
+  }
+
+  /** An "r"-family chat trigger: the model it forces (null = normal picking) and the text after it. */
+  record RTrigger(String model, String text) {}
+
+  
+  static RTrigger parseRTrigger(final String content) {
+    if (content == null) {
+      return null;
+    }
+    final int space = content.indexOf(' ');
+    if (space < 1) {
+      return null;
+    }
+    final String text = content.substring(space + 1).trim();
+    if (text.isEmpty()) {
+      return null;
+    }
+    return switch (content.substring(0, space).toLowerCase()) {
+      case "r" -> new RTrigger(null, text);
+      case "rh" -> new RTrigger("haiku", text);
+      case "ro" -> new RTrigger("opus-medium", text);
+      case "rs" -> new RTrigger("sonnet", text);
+      default -> null;
+    };
   }
 
   /** Model to run a chat turn on, plus the message with any model prefix stripped. */
@@ -813,9 +882,12 @@ public final class MessageListener extends ListenerAdapter {
       final String modelOverride) {
     final String userId = event.getAuthor().getId();
 
+    final boolean botInvoked = event.getAuthor().isBot();
+
     boolean flairOverride = false;
     String workingText = mentionText;
-    if (workingText.toLowerCase().startsWith("flair ") && AiConfig.isFullToolsUser(userId)) {
+    if (!botInvoked && workingText.toLowerCase().startsWith("flair ")
+        && AiConfig.isFullToolsUser(userId)) {
       flairOverride = true;
       workingText = workingText.substring(5).trim();
     }
@@ -994,8 +1066,8 @@ public final class MessageListener extends ListenerAdapter {
               .append(" - ").append(allAttachments.get(0).getUrl()).append("]");
         }
 
-        // Chat uses read-only tools — code changes go through start_coding_session CMD
-        final String allowedTools = AiConfig.getChatToolsFlag(userId);
+        final String allowedTools =
+            botInvoked ? BotChainStore.CHAIN_TOOLS : AiConfig.getChatToolsFlag(userId);
 
         // Reply-chain continuity: if this message replies to one of R's own messages, resume the
         // claude session that produced it so the whole chain stays one agent context.
@@ -1099,8 +1171,11 @@ public final class MessageListener extends ListenerAdapter {
           }
         }
 
+        // On a bot-invoked turn the commands are removed BEFORE the executor ever sees them, so
+        // there is nothing left to perform - the reply goes out as plain conversation.
         final var result = DiscordCommandExecutor.parseAndExecute(
-            response, event.getJDA(), event.getChannel().getId(),
+            botInvoked ? BotChainStore.stripCommands(response) : response,
+            event.getJDA(), event.getChannel().getId(),
             event.getMember(), event.getMessageId());
 
         if (result.hasImages()) {

@@ -222,6 +222,21 @@ public final class ClaudeStreamSession implements AutoCloseable {
     return LIVE.size();
   }
 
+  /**
+   * Closes every live stream session and reports how many there were. Backs the "re" stop-all
+   * command: going through {@link #close()} (rather than only killing the OS process) is what
+   * drops them out of {@link #LIVE} and lets each turn's listener see the stream end.
+   */
+  public static int closeAll() {
+    int closed = 0;
+    for (final ClaudeStreamSession s : List.copyOf(LIVE.values())) {
+      LIVE.remove(s.threadId);
+      s.close();
+      closed++;
+    }
+    return closed;
+  }
+
   private static void reapIdle() {
     final long now = System.currentTimeMillis();
     for (final ClaudeStreamSession s : List.copyOf(LIVE.values())) {

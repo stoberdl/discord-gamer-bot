@@ -33,6 +33,39 @@ public final class ClaudeCliRunner {
     return USER_LOCKS.computeIfAbsent(userId, k -> new Semaphore(1));
   }
 
+  /**
+   * Kills every claude CLI process this bot has running and reports how many died.
+   *
+   *
+   * <p>There is no registry to consult: chat turns hold their {@link Process} in a local variable
+   * and coding sessions keep theirs in {@code ClaudeStreamSession}. What every one of them DOES
+   * have in common is being a child of this JVM, so the process tree is the one place that sees
+   * all of them. Scoping to our own descendants also means a claude the user is running in their
+   * own terminal is never touched.
+   */
+  public static int stopAllRunning() {
+    int stopped = 0;
+    for (final ProcessHandle handle : ProcessHandle.current().descendants().toList()) {
+      if (isClaudeProcess(handle) && handle.destroyForcibly()) {
+        logger.info("[STOP] killed claude process pid={}", handle.pid());
+        stopped++;
+      }
+    }
+    return stopped;
+  }
+
+  /** True if this process is a claude CLI invocation (matched on the executable, then the args). */
+  private static boolean isClaudeProcess(final ProcessHandle handle) {
+    final ProcessHandle.Info info = handle.info();
+    final String command = info.command().orElse("");
+    if (command.equals("claude") || command.endsWith("/claude")) {
+      return true;
+    }
+    // Launched through a wrapper (node, a shell): the executable is not "claude" but the
+    // command line still names it.
+    return info.commandLine().map(line -> line.contains("claude")).orElse(false);
+  }
+
   
   private static String effectiveModel(final String requestedModel) {
     if (requestedModel == null || !requestedModel.toLowerCase().contains("opus")) {
