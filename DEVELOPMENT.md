@@ -38,6 +38,12 @@ SUPABASE_URL=your_supabase_project_url
 SUPABASE_KEY=your_supabase_anon_key
 ```
 
+```bash
+PEER_BOT_MAX_TURNS=10                # max replies R will make in one chain before a hard stop
+PEER_BOT_COOLDOWN_MS=5000            # minimum gap between R's replies in a chain
+PEER_BOT_KILL_PHRASE=stop chatting   # said by anyone (human or peer bot) it ends the chain immediately
+```
+
 ## Standard Workflow
 1. First think through the problem, read the codebase for relevant files, and write a plan to todo.md.
 2. The plan should have a list of todo items that you can check off as you complete them

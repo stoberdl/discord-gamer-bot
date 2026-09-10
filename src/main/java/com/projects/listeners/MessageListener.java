@@ -1,6 +1,7 @@
 package com.projects.listeners;
 
 import com.projects.ReadyCheckManager;
+import com.projects.ai.BotChainStore;
 import com.projects.ai.CcquotaTracker;
 import com.projects.ai.ClaudeCliRunner;
 import com.projects.ai.ClaudeSessionLimitManager;
@@ -137,8 +138,56 @@ public final class MessageListener extends ListenerAdapter {
     return true;
   }
 
+  /**
+   * Bot-to-bot chain: an allowlisted peer bot replying to a message R authored gets a real answer
+   * instead of being dropped, and R replies back so the chain continues off the next MESSAGE_CREATE.
+   * Everything else from a bot (including R's own messages) stays ignored.
+   *
+   */
+  private void handlePeerBotMessage(final MessageReceivedEvent event) {
+    if (event.getAuthor().getIdLong() == event.getJDA().getSelfUser().getIdLong()) {
+      return;
+    }
+    // Does it reply to a message WE authored? Prefer the referenced message; if JDA didn't
+    // resolve it, a session id recorded for that message id also proves it was ours.
+    final Message referenced = event.getMessage().getReferencedMessage();
+    final var ref = event.getMessage().getMessageReference();
+    final boolean repliesToUs = referenced != null
+        ? referenced.getAuthor().getIdLong() == event.getJDA().getSelfUser().getIdLong()
+        : ref != null && com.projects.ai.ChatSessionStore.get(ref.getMessageId()) != null;
+    if (!BotChainStore.isChainTrigger(event.getAuthor().getId(), repliesToUs)) {
+      return;
+    }
+    if (processedMessages.putIfAbsent(event.getMessageId(), Boolean.TRUE) != null) {
+      return;
+    }
+    final String chainId = event.getChannel().getId();
+    final BotChainStore.Turn turn =
+        BotChainStore.requestTurn(chainId, getEffectiveContent(event.getMessage()));
+    if (!turn.allowed()) {
+      logger.info("[BOT-CHAIN] ignoring {} in #{}: {}",
+          event.getAuthor().getName(), event.getChannel().getName(), turn.reason());
+      return;
+    }
+    logger.info("[BOT-CHAIN] turn {}/{} with {} in #{} (delay {}ms)",
+        BotChainStore.turns(chainId), BotChainStore.getMaxTurns(), event.getAuthor().getName(),
+        event.getChannel().getName(), turn.delayMs());
+    Thread.startVirtualThread(() -> {
+      if (turn.delayMs() > 0) {
+        try {
+          Thread.sleep(turn.delayMs());
+        } catch (final InterruptedException e) {
+          Thread.currentThread().interrupt();
+          return;
+        }
+      }
+      handleBotMention(event, null, BotChainStore.CHAIN_MODEL);
+    });
+  }
+
   public void onMessageReceived(final MessageReceivedEvent event) {
     if (event.getAuthor().isBot()) {
+      handlePeerBotMessage(event);
       return;
     }
 
@@ -175,6 +224,14 @@ public final class MessageListener extends ListenerAdapter {
     // home is empty) and deletes it before it sits in chat.
     if (OpSecFilter.isRisky(messageContent)) {
       handleOpSecRisk(event);
+      return;
+    }
+
+    // Kill switch for a bot-to-bot chain: anyone can type the kill phrase to end the exchange in
+    // this channel immediately (the peer bot saying it stops the chain too - see BotChainStore).
+    if (BotChainStore.isKillPhrase(messageContent)) {
+      BotChainStore.stop(event.getChannel().getId());
+      event.getChannel().sendMessage("aight, done talking to that bot 🤐").queue();
       return;
     }
 
@@ -620,11 +677,19 @@ public final class MessageListener extends ListenerAdapter {
   }
 
   private void handleBotMention(final MessageReceivedEvent event) {
-    handleBotMention(event, null);
+    handleBotMention(event, null, null);
   }
 
-  
   private void handleBotMention(final MessageReceivedEvent event, final String textOverride) {
+    handleBotMention(event, textOverride, null);
+  }
+
+  /**
+   * @param textOverride pre-extracted message text (e.g. from the "r <text>" trigger); null = derive from mention
+   * @param modelOverride forces a model for this turn (bot-to-bot chains run on haiku); null = normal selection
+   */
+  private void handleBotMention(final MessageReceivedEvent event, final String textOverride,
+      final String modelOverride) {
     // getContentRaw, NOT getEffectiveContent: on a forward, getEffectiveContent falls back to the
     // snapshot text, and that same text is already injected below as the [FORWARDED MESSAGE] block.
     // Reading it here too would duplicate it in the prompt and feed someone else's words to the
@@ -704,12 +769,36 @@ public final class MessageListener extends ListenerAdapter {
     // The chat agent itself decides if a coding session is needed and emits
     // a start_coding_session CMD — no regex or haiku classifier.
     if (!fullMessage.isEmpty() || imageAttachment != null) {
-      handleAiChat(event, fullMessage, mentionText, imageAttachment, referencedMessage);
+      handleAiChat(event, fullMessage, mentionText, imageAttachment, referencedMessage, modelOverride);
       return;
     }
 
     final String response = NORMAL_RESPONSES.get(random.nextInt(NORMAL_RESPONSES.size()));
     event.getChannel().sendMessage(response).queue();
+  }
+
+  /** Model to run a chat turn on, plus the message with any model prefix stripped. */
+  record ModelChoice(String model, String text) {}
+
+  
+  static ModelChoice chooseModel(final String workingText, final String defaultModel,
+      final String modelOverride) {
+    if (modelOverride != null) {
+      return new ModelChoice(modelOverride, workingText);
+    }
+    if (workingText.startsWith("o ") || workingText.equals("o")) {
+      return new ModelChoice("opus-medium", workingText.substring(1).trim());
+    }
+    if (workingText.startsWith("f ") || workingText.equals("f")) {
+      return new ModelChoice("fable", workingText.substring(1).trim());
+    }
+    if (workingText.startsWith("u ") || workingText.equals("u")) {
+      return new ModelChoice("sonnet-ultrathink", workingText.substring(1).trim());
+    }
+    if (workingText.startsWith("t ") || workingText.equals("t")) {
+      return new ModelChoice("sonnet-think", workingText.substring(1).trim());
+    }
+    return new ModelChoice(defaultModel, workingText);
   }
 
   /**
@@ -720,7 +809,8 @@ public final class MessageListener extends ListenerAdapter {
    */
   private void handleAiChat(final MessageReceivedEvent event, final String mentionText,
       final String ownText,
-      final Message.Attachment imageAttachment, final Message referencedMessage) {
+      final Message.Attachment imageAttachment, final Message referencedMessage,
+      final String modelOverride) {
     final String userId = event.getAuthor().getId();
 
     boolean flairOverride = false;
@@ -733,21 +823,9 @@ public final class MessageListener extends ListenerAdapter {
     final boolean opusGuild = event.isFromGuild() && AiConfig.isOpusGuild(event.getGuild().getId());
     final String defaultModel = opusGuild ? "opus-medium" : "sonnet";
 
-    String model = defaultModel;
-    String message = workingText;
-    if (workingText.startsWith("o ") || workingText.equals("o")) {
-      model = "opus-medium";
-      message = workingText.substring(1).trim();
-    } else if (workingText.startsWith("f ") || workingText.equals("f")) {
-      model = "fable";
-      message = workingText.substring(1).trim();
-    } else if (workingText.startsWith("u ") || workingText.equals("u")) {
-      model = "sonnet-ultrathink";
-      message = workingText.substring(1).trim();
-    } else if (workingText.startsWith("t ") || workingText.equals("t")) {
-      model = "sonnet-think";
-      message = workingText.substring(1).trim();
-    }
+    final ModelChoice choice = chooseModel(workingText, defaultModel, modelOverride);
+    String model = choice.model();
+    String message = choice.text();
 
     // Require either text or an image
     if (message.isEmpty() && imageAttachment == null) {
