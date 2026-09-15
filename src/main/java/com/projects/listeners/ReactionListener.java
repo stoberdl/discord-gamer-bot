@@ -11,14 +11,19 @@ import com.projects.ai.PersonaStore;
 import com.projects.ai.QueueEmoji;
 import com.projects.botconfig.AiConfig;
 import com.projects.league.LeagueMatchTracker;
+import net.dv8tion.jda.api.Permission;
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.channel.middleman.GuildChannel;
 import net.dv8tion.jda.api.events.message.react.MessageReactionAddEvent;
 import net.dv8tion.jda.api.events.message.react.MessageReactionRemoveEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Reaction controls on messages R can see:
+ */
 public final class ReactionListener extends ListenerAdapter {
   private static final Logger logger = LoggerFactory.getLogger(ReactionListener.class);
   private static final String DELETE_EMOJI = "❌";
@@ -48,17 +53,17 @@ public final class ReactionListener extends ListenerAdapter {
     }
 
     event.retrieveMessage().queue(message -> {
-      if (message.getAuthor().getIdLong() != event.getJDA().getSelfUser().getIdLong()) {
+      final boolean ownMessage =
+          message.getAuthor().getIdLong() == event.getJDA().getSelfUser().getIdLong();
+      if (isDelete) {
+        handleDelete(event, message, ownMessage);
+        return;
+      }
+      if (!ownMessage) {
         return;      }
       if (isBuild) {
         final String userName = event.getUser() != null ? event.getUser().getName() : "?";
         LeagueMatchTracker.handleBuildReaction(message.getId(), event.getChannel(), userName);
-        return;
-      }
-      if (isDelete) {
-        logger.info("[REACT] {} deleted R message {} in #{}",
-            event.getUser().getName(), message.getId(), event.getChannel().getName());
-        message.delete().queue();
         return;
       }
       if (isKill) {
@@ -87,6 +92,45 @@ public final class ReactionListener extends ListenerAdapter {
       logger.info("[REACT] :{}: removed on {} - queued reply cancelled",
           QueueEmoji.NAME, event.getMessageId());
     }
+  }
+
+  /**
+   * ❌ cleanup. R's own messages stay deletable by anyone, as they always were; any other author's
+   * message needs the reactor to actually be a moderator here.
+   *
+   */
+  private void handleDelete(final MessageReactionAddEvent event, final Message message,
+      final boolean ownMessage) {
+    final String userName = event.getUser() != null ? event.getUser().getName() : event.getUserId();
+    final String channelName = event.getChannel().getName();
+    if (!ownMessage) {
+      if (!canManageMessages(event.getMember(), event.getGuildChannel())) {
+        logger.debug("[REACT] {} lacks Manage Messages in #{} - ❌ delete ignored",
+            userName, channelName);
+        return;
+      }
+      // R can only delete someone else's message with Manage Messages of its own; without it the
+      // delete would just fail, so say why instead of throwing a stack trace at the log.
+      if (!canManageMessages(event.getGuild().getSelfMember(), event.getGuildChannel())) {
+        logger.warn("[REACT] {} asked to delete message {} in #{} but R is missing Manage Messages",
+            userName, message.getId(), channelName);
+        return;
+      }
+    }
+    logger.info("[REACT] {} deleted message {} by {} in #{}",
+        userName, message.getId(), ownMessage ? "R" : message.getAuthor().getName(), channelName);
+    message.delete().queue(null,
+        err -> logger.warn("[REACT] could not delete message {}: {}",
+            message.getId(), err.getMessage()));
+  }
+
+  /**
+   * Whether {@code member} may manage messages in {@code channel}. JDA folds ADMINISTRATOR and
+   * guild-owner into this check already, and it is channel-scoped so per-channel overrides count.
+   */
+  static boolean canManageMessages(final Member member, final GuildChannel channel) {
+    return member != null && channel != null
+        && member.hasPermission(channel, Permission.MESSAGE_MANAGE);
   }
 
   /**
