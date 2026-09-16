@@ -73,6 +73,7 @@ public final class Bot {
               .addEventListeners(new GamePresenceListener())
               .addEventListeners(new ApexCommandListener())
               .addEventListeners(new RivalsCommandListener())
+            .addEventListeners(new com.projects.listeners.ValheimCommandListener())
               .build();
 
       jda.awaitReady();
@@ -105,6 +106,7 @@ public final class Bot {
       // for a game that was already running when we connected).
       GamePresenceListener.seedFromPresence(jda);
       ThreadCleanupScheduler.start(jda);
+      com.projects.valheim.ValheimServerMonitor.start(jda);
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
       Thread.currentThread().interrupt();
@@ -250,6 +252,9 @@ public final class Bot {
                     new SubcommandData("channel", "Set the channel for Rivals tracking output")
                         .addOption(
                             OptionType.CHANNEL, "channel", "Target channel (defaults to here)", false)),
+            Commands.slash("valheim", "Ping the Valheim server and show its status + player count")
+                .addOption(OptionType.STRING, "address",
+                    "host or host:port to query (defaults to the crew's server)", false),
             Commands.slash("listemoji", "List the bot's application emojis, newest first"),
             Commands.slash("member9", "Ask Member9 anything - works like @mentioning him")
                 .addOption(OptionType.STRING, "message", "What you want to ask or say", true)
