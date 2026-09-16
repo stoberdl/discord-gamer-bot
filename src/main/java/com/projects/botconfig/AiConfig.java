@@ -15,7 +15,15 @@ public final class AiConfig {
   private static final Set<String> TOOLS_FULL_USERS = parseIds("AI_TOOLS_FULL");
   private static final long RATE_LIMIT_MS = 15_000;
 
+  
+  private static final boolean CODING_SESSIONS_ENABLED = parseFlag("AI_CODING_SESSIONS");
+
   private AiConfig() {}
+
+  
+  public static boolean areCodingSessionsEnabled() {
+    return CODING_SESSIONS_ENABLED;
+  }
 
   public static boolean canUseSonnet() {
     return true;
@@ -69,6 +77,20 @@ public final class AiConfig {
       return "WebSearch,WebFetch,Read,Glob,Grep,mcp__duckduckgo";
     }
     return "WebSearch,WebFetch,Read,Glob,Grep,mcp__duckduckgo";
+  }
+
+  /** Reads a boolean env flag; absent/blank/unrecognized means false. */
+  static boolean parseFlag(final String envVarName) {
+    return isTruthy(System.getenv(envVarName));
+  }
+
+  /** Pure truthiness test for an env flag value: true/1/yes/on (any case) only. */
+  public static boolean isTruthy(final String value) {
+    if (value == null) {
+      return false;
+    }
+    final String v = value.trim().toLowerCase();
+    return v.equals("true") || v.equals("1") || v.equals("yes") || v.equals("on");
   }
 
   private static String parseGuild(final String envVarName) {

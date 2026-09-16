@@ -1119,6 +1119,10 @@ public final class MessageListener extends ListenerAdapter {
         }
 
         final String guildId = event.isFromGuild() ? event.getGuild().getId() : null;
+        // Git backstop for direct in-chat coding: fingerprint the source tree before the turn
+        // so edits the agent makes (and forgets to announce with a rebuild CMD) still rebuild.
+        // Null for anyone without Edit/Write - they cannot have changed anything.
+        final String preEditFingerprint = com.projects.ai.ChatRebuildTrigger.snapshot(userId);
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
             "mention", event.getChannel().getId(), userId);
         final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
@@ -1196,11 +1200,19 @@ public final class MessageListener extends ListenerAdapter {
         if (result.hasEmbeds()) {
           event.getChannel().sendMessageEmbeds(result.embeds()).queue();
         }
+        // Did this turn actually change code? Either the agent said so (rebuild CMD) or the
+        // source tree moved while it ran. Both mean: rebuild, the same step the coding session
+        // used to run at the end.
+        final boolean rebuildNow = com.projects.ai.ChatRebuildTrigger.shouldRebuild(
+            result.rebuildRequested(), preEditFingerprint,
+            com.projects.ai.ChatRebuildTrigger.snapshot(userId));
+
         if (result.hasText()) {
           String textToSend = result.text();
-          if (!result.codingSessionStarted() && CODE_CLAIM_PATTERN.matcher(textToSend).find()) {
-            logger.warn("[text kept private]");
-            textToSend += "[text kept private]"
+          if (!rebuildNow && !result.codingSessionStarted()
+              && CODE_CLAIM_PATTERN.matcher(textToSend).find()) {
+            logger.warn("[TRIPWIRE] reply claims a code change but no files changed");
+            textToSend += "\n-# ⚠️ this claims a code change but nothing changed on disk — "
                 + "nothing was actually changed";
           }
           textToSend = com.projects.ai.PersonaStore.appendPersonaFooter(textToSend, newSessionId);
@@ -1208,6 +1220,13 @@ public final class MessageListener extends ListenerAdapter {
           final String logModel = finalFlairOverride ? finalModel + "/flair" : finalModel;
           ConversationLogger.logResponse(textToSend, logModel);
           sendChunked(event, textToSend, newSessionId);
+        }
+
+        // Queued last, so the agent's reply goes out before the JVM exits. No thread is
+        // spawned: the edit, the reply and the rebuild notice all stay in this channel.
+        if (rebuildNow) {
+          com.projects.ai.ChatRebuildTrigger.fireAfterReply(
+              event.getChannel(), userId, requesterName + ": " + mentionText);
         }
       } finally {
         typingStop.set(true);

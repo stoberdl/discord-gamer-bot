@@ -77,6 +77,7 @@ public final class DiscordCommandExecutor {
     final Matcher matcher = CMD_PATTERN.matcher(rawResponse);
     final StringBuilder cleanedText = new StringBuilder();
     boolean codingSessionStarted = false;
+    boolean rebuildRequested = false;
     int lastEnd = 0;
 
     // Resolve guild once
@@ -238,11 +239,25 @@ public final class DiscordCommandExecutor {
           case "start_coding_session" -> {
             final String request = cmd.has("request") ? cmd.get("request").getAsString() : "code change requested";
             final String reqUserId = requestingUser != null ? requestingUser.getId() : null;
-            if (reqUserId != null && com.projects.botconfig.AiConfig.isFullToolsUser(reqUserId)) {
+            if (!com.projects.botconfig.AiConfig.areCodingSessionsEnabled()) {
+              resultText = "[text kept private]";
+            } else if (reqUserId != null && com.projects.botconfig.AiConfig.isFullToolsUser(reqUserId)) {
               com.projects.coding.CodingFlow.startFromChannel(jda, channelId, triggerMessageId, reqUserId, request);
               codingSessionStarted = true;
             } else {
               resultText = "[text kept private]";
+            }
+          }
+
+          // === REBUILD (after a direct in-chat code edit) ===
+          // The chat agent emits this once it has finished editing files; MessageListener runs
+          // the same rebuild step the coding session used to (build + restart + auto-commit).
+          case "rebuild" -> {
+            final String reqUserId = requestingUser != null ? requestingUser.getId() : null;
+            if (reqUserId != null && com.projects.botconfig.AiConfig.isFullToolsUser(reqUserId)) {
+              rebuildRequested = true;
+            } else {
+              resultText = "[rebuilds are restricted to full-tools users]";
             }
           }
 
@@ -290,7 +305,8 @@ public final class DiscordCommandExecutor {
     cleanedText.append(rawResponse, lastEnd, rawResponse.length());
     final String substituted = FlairWordList.applySubstitution(cleanedText.toString().trim());
     final String finalText = suppressUrlEmbeds(substituted);
-    return new Result(finalText, embeds, imagePaths, gifUrls, codingSessionStarted);
+    return new Result(finalText, embeds, imagePaths, gifUrls, codingSessionStarted,
+        rebuildRequested);
   }
 
 
@@ -2596,7 +2612,7 @@ public final class DiscordCommandExecutor {
   }
 
   public record Result(String text, List<MessageEmbed> embeds, List<String> imagePaths,
-      List<String> gifUrls, boolean codingSessionStarted) {
+      List<String> gifUrls, boolean codingSessionStarted, boolean rebuildRequested) {
     public boolean hasEmbeds() { return embeds != null && !embeds.isEmpty(); }
     public boolean hasText() { return text != null && !text.isEmpty(); }
     public boolean hasImages() { return imagePaths != null && !imagePaths.isEmpty(); }

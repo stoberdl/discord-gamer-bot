@@ -1,0 +1,107 @@
+package com.projects.ai;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.projects.botconfig.AiConfig;
+import java.lang.reflect.Field;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+
+class DirectCodingModeTest {
+
+  private static String systemPrompt;
+
+  @BeforeAll
+  static void loadPrompt() throws Exception {
+    final Field f = ClaudeCliRunner.class.getDeclaredField("SYSTEM_PROMPT");
+    f.setAccessible(true);
+    systemPrompt = (String) f.get(null);
+  }
+
+  // ── the feature flag ──────────────────────────────────────────────────────
+
+  @Test
+  @DisplayName("[text kept private]")
+  void codingSessionsDisabledByDefault() {
+    final String env = System.getenv("AI_CODING_SESSIONS");
+    assertEquals(AiConfig.isTruthy(env), AiConfig.areCodingSessionsEnabled(),
+        "[text kept private]");
+    if (env == null || env.isBlank()) {
+      assertFalse(AiConfig.areCodingSessionsEnabled(),
+          "[text kept private]");
+    }
+  }
+
+  @Test
+  @DisplayName("the flag re-enables on true/1/yes/on only")
+  void flagParsing() {
+    assertTrue(AiConfig.isTruthy("true"));
+    assertTrue(AiConfig.isTruthy("TRUE"));
+    assertTrue(AiConfig.isTruthy(" 1 "));
+    assertTrue(AiConfig.isTruthy("yes"));
+    assertTrue(AiConfig.isTruthy("on"));
+    assertFalse(AiConfig.isTruthy(null));
+    assertFalse(AiConfig.isTruthy(""));
+    assertFalse(AiConfig.isTruthy("false"));
+    assertFalse(AiConfig.isTruthy("0"));
+  }
+
+  @Test
+  @DisplayName("[text kept private]")
+  void codingFlowStillExists() throws Exception {
+    Class.forName("com.projects.coding.CodingFlow");
+    Class.forName("com.projects.coding.CodingSession");
+  }
+
+  // ── the chat system prompt ────────────────────────────────────────────────
+
+  @Test
+  @DisplayName("the prompt no longer orders a coding session for code changes")
+  void promptDoesNotDemandCodingSession() {
+    assertFalse(systemPrompt.contains("you MUST immediately emit a start_coding_session"),
+        "the old priority instruction must be gone");
+    assertFalse(systemPrompt.contains("you MUST use this command"),
+        "code changes are no longer routed through a command");
+  }
+
+  @Test
+  @DisplayName("the prompt grants direct file edits beyond personas/")
+  void promptGrantsDirectEdits() {
+    assertTrue(systemPrompt.contains("using your own "
+        + "Edit/Write/Bash tools"), "the agent is told to make the edits itself");
+    assertTrue(systemPrompt.contains("you may edit anything in it"),
+        "edit scope must reach past the personas/ directory");
+  }
+
+  @Test
+  @DisplayName("the prompt describes the rebuild-after-edit behavior")
+  void promptDescribesRebuild() {
+    assertTrue(systemPrompt.contains("AUTO-REBUILD:"), "rebuild behavior must be documented");
+    assertTrue(systemPrompt.contains("\"action\":\"rebuild\""),
+        "the agent needs the exact CMD to emit");
+    assertTrue(systemPrompt.contains("rebuilds anyway"),
+        "the git backstop must be described so the agent knows edits always ship");
+  }
+
+  @Test
+  @DisplayName("git safety rules survived the rewrite")
+  void gitSafetyRulesIntact() {
+    assertTrue(systemPrompt.contains("GIT SAFETY RULES:"));
+    assertTrue(systemPrompt.contains("You are on the dev/bot branch. NEVER switch to main"));
+    assertTrue(systemPrompt.contains(
+        "NEVER run: git push to main, git push --force, git reset --hard"));
+    assertTrue(systemPrompt.contains("push to dev/bot only: git push origin dev/bot"));
+  }
+
+  @Test
+  @DisplayName("sensitive-file rules survived the rewrite")
+  void sensitiveFileRulesIntact() {
+    assertTrue(systemPrompt.contains("FILE ACCESS RULES:"));
+    assertTrue(systemPrompt.contains("NEVER read, display, or reference the contents of: .env"));
+    assertTrue(systemPrompt.contains("If asked to read a sensitive file, refuse and move on."));
+  }
+}
