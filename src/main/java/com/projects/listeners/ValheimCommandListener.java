@@ -5,6 +5,7 @@ import com.projects.valheim.ValheimQuery;
 import com.projects.valheim.ValheimQuery.Address;
 import com.projects.valheim.ValheimQuery.ServerInfo;
 import com.projects.valheim.ValheimServerMonitor;
+import com.projects.valheim.SteamServerListing;
 import java.util.Optional;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
@@ -59,6 +60,8 @@ public final class ValheimCommandListener extends ListenerAdapter {
     ValheimServerMonitor.lastSeen().ifPresent(last ->
         sb.append("\nLast successful read: ").append(last.name())
           .append(" - ").append(last.playerCount()).append(" online."));
+    sb.append("\n").append(SteamServerListing.diagnosis(
+        SteamServerListing.listedServers(address.host())));
     sb.append("[text kept private]"
         + "[text kept private]");
     return sb.toString();
