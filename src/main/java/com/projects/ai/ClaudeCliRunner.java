@@ -20,7 +20,20 @@ public final class ClaudeCliRunner {
   /** Working directory for the claude CLI process (repo root; see {@link com.projects.botconfig.AppPaths}). */
   private static final String PROJECT_DIR = com.projects.botconfig.AppPaths.PROJECT_DIR;
   
-  private static final Semaphore GLOBAL_CLI_LOCK = new Semaphore(1);
+  private static final Semaphore GLOBAL_CLI_LOCK = new Semaphore(globalConcurrency());
+
+  /** Permits for {@link #GLOBAL_CLI_LOCK}: {@code CLAUDE_CLI_CONCURRENCY} or 4. */
+  static int globalConcurrency() {
+    final String raw = System.getenv("CLAUDE_CLI_CONCURRENCY");
+    if (raw == null || raw.isBlank()) {
+      return 4;
+    }
+    try {
+      return Math.max(1, Integer.parseInt(raw.trim()));
+    } catch (final NumberFormatException e) {
+      return 4;
+    }
+  }
   /** Per-user semaphores - each user gets their own concurrency slot. */
   private static final ConcurrentHashMap<String, Semaphore> USER_LOCKS = new ConcurrentHashMap<>();
   /** Shared semaphore for background/scheduled tasks. */
@@ -447,9 +460,9 @@ public final class ClaudeCliRunner {
     }
     try {
       try {
-        if (!GLOBAL_CLI_LOCK.tryAcquire(30, TimeUnit.SECONDS)) {
+        if (!GLOBAL_CLI_LOCK.tryAcquire(300, TimeUnit.SECONDS)) {
           logger.warn("Global CLI lock busy, another claude process is running");
-          return new ChatTurn(resumeSessionId, "[text kept private]");
+          return new ChatTurn(resumeSessionId, "Di queue full and mi cyaan get a slot, try again bredda.");
         }
       } catch (final InterruptedException e) {
         Thread.currentThread().interrupt();
@@ -594,9 +607,9 @@ public final class ClaudeCliRunner {
   private static String execute(final String message, final String model, final String allowedTools,
       final String conversationContext, final String systemPromptOverride) {
     try {
-      if (!GLOBAL_CLI_LOCK.tryAcquire(30, TimeUnit.SECONDS)) {
+      if (!GLOBAL_CLI_LOCK.tryAcquire(300, TimeUnit.SECONDS)) {
         logger.warn("Global CLI lock busy, another claude process is running");
-        return "[text kept private]";
+        return "Di queue full and mi cyaan get a slot, try again bredda.";
       }
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
