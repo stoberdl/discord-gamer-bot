@@ -43,7 +43,34 @@ public final class ClaudeCliRunner {
   private static final int USAGE_DOWNGRADE_THRESHOLD = 70;
 
   private static Semaphore lockFor(final String userId) {
-    return USER_LOCKS.computeIfAbsent(userId, k -> new Semaphore(1));
+    return USER_LOCKS.computeIfAbsent(userId, k -> new Semaphore(1, true));
+  }
+
+  
+  static int userQueueWaitSeconds() {
+    final String raw = System.getenv("CLAUDE_USER_QUEUE_WAIT_SECONDS");
+    if (raw == null || raw.isBlank()) {
+      return 900;
+    }
+    try {
+      return Math.max(1, Integer.parseInt(raw.trim()));
+    } catch (final NumberFormatException e) {
+      return 900;
+    }
+  }
+
+  /** Shown only when a queued request waited out {@link #userQueueWaitSeconds()} without a slot. */
+  static final String USER_QUEUE_TIMEOUT_MESSAGE =
+      "Yuh message sit inna di queue too long and di slot never open, fire it again bredda. 🥁";
+
+  /** Blocks until this user's previous turn finishes; false only if the wait timed out. */
+  private static boolean acquireUserSlot(final Semaphore lock) {
+    try {
+      return lock.tryAcquire(userQueueWaitSeconds(), TimeUnit.SECONDS);
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
   }
 
   /**
@@ -360,8 +387,8 @@ public final class ClaudeCliRunner {
   public static String run(final String message, final String model, final String allowedTools,
       final String conversationContext, final String userId) {
     final Semaphore lock = lockFor(userId);
-    if (!lock.tryAcquire()) {
-      return "[text kept private]";
+    if (!acquireUserSlot(lock)) {
+      return USER_QUEUE_TIMEOUT_MESSAGE;
     }
     try {
       return execute(message, model, allowedTools, conversationContext);
@@ -411,8 +438,8 @@ public final class ClaudeCliRunner {
       final String allowedTools, final String conversationContext, final String userId,
       final String systemPromptOverride) {
     final Semaphore lock = lockFor(userId);
-    if (!lock.tryAcquire()) {
-      return "[text kept private]";
+    if (!acquireUserSlot(lock)) {
+      return USER_QUEUE_TIMEOUT_MESSAGE;
     }
     try {
       return execute(message, model, allowedTools, conversationContext, systemPromptOverride);
@@ -426,8 +453,8 @@ public final class ClaudeCliRunner {
   public static String runWithTracking(final String message, final String model,
       final String allowedTools, final String conversationContext, final String userId) {
     final Semaphore lock = lockFor(userId);
-    if (!lock.tryAcquire()) {
-      return "[text kept private]";
+    if (!acquireUserSlot(lock)) {
+      return USER_QUEUE_TIMEOUT_MESSAGE;
     }
     try {
       return execute(message, model, allowedTools, conversationContext);
@@ -455,8 +482,8 @@ public final class ClaudeCliRunner {
       final String resumeSessionId, final String systemPromptOverride,
       final String channelId, final String guildId) {
     final Semaphore lock = lockFor(userId);
-    if (!lock.tryAcquire()) {
-      return new ChatTurn(resumeSessionId, "[text kept private]");
+    if (!acquireUserSlot(lock)) {
+      return new ChatTurn(resumeSessionId, USER_QUEUE_TIMEOUT_MESSAGE);
     }
     try {
       try {

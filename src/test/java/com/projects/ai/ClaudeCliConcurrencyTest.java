@@ -21,4 +21,21 @@ class ClaudeCliConcurrencyTest {
       assertEquals(4, ClaudeCliRunner.globalConcurrency());
     }
   }
+
+  
+  @Test
+  void userQueueWaitIsLongEnoughToActuallyQueueATurn() {
+    final String raw = System.getenv("CLAUDE_USER_QUEUE_WAIT_SECONDS");
+    if (raw == null || raw.isBlank()) {
+      assertEquals(900, ClaudeCliRunner.userQueueWaitSeconds());
+    }
+    assertTrue(ClaudeCliRunner.userQueueWaitSeconds() > 60,
+        "queued requests must wait minutes, not fail instantly");
+  }
+
+  @Test
+  void busyMessageNoLongerTellsUsersToWait() {
+    assertTrue(!ClaudeCliRunner.USER_QUEUE_TIMEOUT_MESSAGE.contains("already have a request"),
+        "second message from a user should queue, not be rejected as already running");
+  }
 }
