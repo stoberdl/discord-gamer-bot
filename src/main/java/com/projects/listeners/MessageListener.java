@@ -846,6 +846,20 @@ public final class MessageListener extends ListenerAdapter {
     };
   }
 
+  /**
+   * True when a plain, unaddressed message would have woken R on its own ("r what's the meta",
+   * "rh ...", "ro ..."). Ready-check spellings ("r", "r in 10", "r at 9") are excluded, exactly as
+   * {@link #onMessageReceived} excludes them. Used by the startup catch-up scan to spot triggers it
+   * missed while the bot was offline or rebuilding.
+   */
+  public static boolean isChatTrigger(final String content) {
+    if (content == null) {
+      return false;
+    }
+    final String trimmed = content.trim();
+    return parseRTrigger(trimmed) != null && !R_PATTERN.matcher(trimmed).matches();
+  }
+
   /** Model to run a chat turn on, plus the message with any model prefix stripped. */
   record ModelChoice(String model, String text) {}
 
@@ -1486,9 +1500,17 @@ public final class MessageListener extends ListenerAdapter {
       final Message originalMessage) {
     final String raw = originalMessage.getContentRaw().trim();
     final String selfId = jda.getSelfUser().getId();
-    final String mentionText = raw.replaceAll("<@!?" + selfId + ">", "").trim();
+    String mentionText = raw.replaceAll("<@!?" + selfId + ">", "").trim();
+
+    // A queued message can also be an "r ..." trigger rather than an @. Strip the wake word so the
+    // model gets the question and not the prefix.
+    final RTrigger queuedTrigger = isChatTrigger(mentionText) ? parseRTrigger(mentionText) : null;
+    if (queuedTrigger != null) {
+      mentionText = queuedTrigger.text();
+    }
 
     if (mentionText.isEmpty()) return;
+    final String promptText = mentionText;
 
     final String userId = originalMessage.getAuthor().getId();
     final String userName = originalMessage.getAuthor().getName();
@@ -1546,7 +1568,7 @@ public final class MessageListener extends ListenerAdapter {
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
             "queued-mention", channel.getId(), userId);
         final String response = ClaudeCliRunner.runWithTracking(
-            mentionText, model, allowedTools, conversationContext, userId);
+            promptText, model, allowedTools, conversationContext, userId);
 
         // Usage exhausted / CLI error -> defer for retry instead of posting the fallback gif
         if (response == null || com.projects.ai.FallbackGif.isFallback(response)) {
