@@ -62,14 +62,14 @@ class PersonaAvatarTest {
   @Test
   void aDifferentPersonaSwapsOnceTheGapHasPassed() {
     PersonaAvatar.resetForTest("riddim", Instant.now().minus(3, ChronoUnit.HOURS));
-    assertTrue(PersonaAvatar.wouldSwapForTest("jeeves"));
+    assertTrue(PersonaAvatar.wouldSwapForTest("doakes"));
   }
 
   /** Two chats rolling different characters minutes apart must not queue a burst of writes. */
   @Test
   void aRecentChangeBlocksTheNextSwap() {
     PersonaAvatar.resetForTest("riddim", Instant.now().minus(90, ChronoUnit.SECONDS));
-    assertFalse(PersonaAvatar.wouldSwapForTest("jeeves"),
+    assertFalse(PersonaAvatar.wouldSwapForTest("doakes"),
         "swapped again inside the minimum gap");
   }
 

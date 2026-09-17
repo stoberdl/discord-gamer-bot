@@ -154,22 +154,22 @@ class PersonaStoreTest {
   
   @Test
   void appendPersonaFooterAddsSubtextLineForBoundSession() {
-    final String name = "registrar";
+    final String name = "gourmand";
     Assumptions.assumeTrue(PersonaStore.installed().contains(name), name + " is not installed");
     PersonaStore.bind("sess-1", name);
     final String out = PersonaStore.appendPersonaFooter("here is your answer", "sess-1");
     assertEquals("here is your answer\n" + PersonaStore.footerLine(name), out);
-    assertTrue(out.contains("\n-# persona: The Registrar · " + PersonaStore.KILL_EMOJI + " kill "),
+    assertTrue(out.contains("\n-# persona: The Gourmand · " + PersonaStore.KILL_EMOJI + " kill "),
         out);
   }
 
   /** The footer is the only durable record of who wrote a message once bindings are lost. */
   @Test
   void footerNameRoundTripsBackToItsSlug() {
-    PersonaStore.bind("sess-r", "registrar");
+    PersonaStore.bind("sess-r", "gourmand");
     final String out = PersonaStore.appendPersonaFooter("determination issued", "sess-r");
-    assertEquals("The Registrar", PersonaStore.personaNameInFooter(out));
-    assertEquals("registrar", PersonaStore.slugForDisplayName(PersonaStore.personaNameInFooter(out)));
+    assertEquals("The Gourmand", PersonaStore.personaNameInFooter(out));
+    assertEquals("gourmand", PersonaStore.slugForDisplayName(PersonaStore.personaNameInFooter(out)));
   }
 
   /** Footers written before the kill tally shipped still have to parse, or old messages go mute. */

@@ -65,7 +65,8 @@ class PersonaGraveyardTest {
   @Test
   void votesOnDifferentMessagesAndDaysAccumulate() {
     PersonaGraveyard.castKillVote("jeeves", "user-1");
-    PersonaGraveyard.useStoreForTest(store);    assertEquals(1, PersonaGraveyard.votes("jeeves"));
+    PersonaGraveyard.useStoreForTest(store); // days pass, bot restarts, memory cleared
+    assertEquals(1, PersonaGraveyard.votes("jeeves"));
     assertEquals(PersonaGraveyard.Outcome.KILLED,
         PersonaGraveyard.castKillVote("jeeves", "user-2").outcome());
   }
@@ -108,7 +109,8 @@ class PersonaGraveyardTest {
     PersonaGraveyard.castKillVote("tucker", "user-1");
     assertTrue(Files.exists(store), "graveyard file was never written");
 
-    PersonaGraveyard.useStoreForTest(store);    assertEquals(1, PersonaGraveyard.votes("tucker"));
+    PersonaGraveyard.useStoreForTest(store); // simulates a restart: memory cleared, file kept
+    assertEquals(1, PersonaGraveyard.votes("tucker"));
     assertEquals(PersonaGraveyard.Outcome.KILLED,
         PersonaGraveyard.castKillVote("tucker", "user-2").outcome());
 
@@ -180,13 +182,13 @@ class PersonaGraveyardTest {
   /** A dead character is out of the roll but still loadable, so its old footers keep working. */
   @Test
   void deadCharactersLeaveTheRotationButKeepTheirName() {
-    kill("gremlin");
+    kill("gourmand");
 
-    assertFalse(PersonaStore.available().contains("gremlin"));
-    assertTrue(PersonaStore.installed().contains("gremlin"));
-    assertEquals("The Gremlin", PersonaStore.displayName("gremlin"));
+    assertFalse(PersonaStore.available().contains("gourmand"));
+    assertTrue(PersonaStore.installed().contains("gourmand"));
+    assertEquals("The Gourmand", PersonaStore.displayName("gourmand"));
     for (int i = 0; i < 500; i++) {
-      assertFalse("gremlin".equals(PersonaStore.pick(null)), "a dead persona was rolled");
+      assertFalse("gourmand".equals(PersonaStore.pick(null)), "a dead persona was rolled");
     }
   }
 
