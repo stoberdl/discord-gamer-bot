@@ -18,7 +18,14 @@ import net.dv8tion.jda.api.entities.Icon;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Puts the current character's face on the bot.
+ *
+ *
+ * <p><b>Why this is careful.</b> Changing a bot's global avatar is heavily rate limited by Discord
+ * and the limit is shared with everything else the bot does, so this never fires speculatively:
+ *
+ */
 public final class PersonaAvatar {
   private static final Logger logger = LoggerFactory.getLogger(PersonaAvatar.class);
 
@@ -33,6 +40,10 @@ public final class PersonaAvatar {
   private static final Duration BACKOFF = Duration.ofMinutes(30);
 
   private static final AtomicBoolean IN_FLIGHT = new AtomicBoolean(false);
+  private static final AtomicBoolean RETRY_SCHEDULED = new AtomicBoolean(false);
+
+  /** The face that wanted to go up but couldn't yet. Latest request wins. */
+  private static volatile String pending;
 
   private static volatile String current;
   private static volatile Instant lastChange = Instant.EPOCH;
@@ -48,21 +59,26 @@ public final class PersonaAvatar {
     }
     loadState();
     if (personaName.equals(current)) {
-      return;    }
-    final Instant now = Instant.now();
-    if (now.isBefore(blockedUntil)) {
-      logger.debug("[PFP] {} skipped, backing off until {}", personaName, blockedUntil);
-      return;
-    }
-    if (Duration.between(lastChange, now).compareTo(MIN_GAP) < 0) {
-      logger.debug("[text kept private]",
-          personaName, Duration.between(lastChange, now).toSeconds());
-      return;
+      pending = null;      return;
     }
     final File image = imageFor(personaName);
     if (image == null) {
       return;
     }
+    final Instant now = Instant.now();
+    if (now.isBefore(blockedUntil)) {
+      logger.debug("[PFP] {} queued, backing off until {}", personaName, blockedUntil);
+      queue(personaName, blockedUntil);
+      return;
+    }
+    final Instant openAt = lastChange.plus(MIN_GAP);
+    if (now.isBefore(openAt)) {
+      logger.debug("[PFP] {} queued, last change was {}s ago",
+          personaName, Duration.between(lastChange, now).toSeconds());
+      queue(personaName, openAt);
+      return;
+    }
+    pending = null;
     if (!IN_FLIGHT.compareAndSet(false, true)) {
       return;    }
     Thread.startVirtualThread(() -> {
@@ -70,6 +86,33 @@ public final class PersonaAvatar {
         apply(personaName, image);
       } finally {
         IN_FLIGHT.set(false);
+      }
+    });
+  }
+
+  /**
+   * Holds a skipped swap and wakes up once to retry it. Only one waiter ever exists; every further
+   * request while it sleeps just overwrites {@code pending}, so the face that lands is the one the
+   * bot actually wants by then, not a backlog of stale ones.
+   */
+  private static void queue(final String personaName, final Instant readyAt) {
+    pending = personaName;
+    if (!RETRY_SCHEDULED.compareAndSet(false, true)) {
+      return;
+    }
+    final long waitMs = Math.max(1000L, Duration.between(Instant.now(), readyAt).toMillis() + 1000L);
+    Thread.startVirtualThread(() -> {
+      try {
+        Thread.sleep(waitMs);
+      } catch (final InterruptedException e) {
+        Thread.currentThread().interrupt();
+        RETRY_SCHEDULED.set(false);
+        return;
+      }
+      RETRY_SCHEDULED.set(false);
+      final String next = pending;
+      if (next != null) {
+        applyAsync(next);
       }
     });
   }
@@ -154,12 +197,19 @@ public final class PersonaAvatar {
     current = wearing;
     lastChange = changedAt;
     blockedUntil = Instant.EPOCH;
+    pending = null;
     IN_FLIGHT.set(false);
+    RETRY_SCHEDULED.set(false);
   }
 
   
   static String currentForTest() {
     return current;
+  }
+
+  /** Test hook: the face waiting on the rate limit, or null when nothing is queued. */
+  static String pendingForTest() {
+    return pending;
   }
 
   

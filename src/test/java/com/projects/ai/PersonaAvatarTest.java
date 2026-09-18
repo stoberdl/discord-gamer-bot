@@ -2,6 +2,7 @@ package com.projects.ai;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -73,12 +74,43 @@ class PersonaAvatarTest {
         "swapped again inside the minimum gap");
   }
 
+  /**
+   * A swap blocked by the rate-limit floor is held, not dropped: when the window opens the bot ends
+   * up wearing the character that was actually asked for.
+   */
+  @Test
+  void aBlockedSwapIsQueuedInsteadOfDropped() {
+    PersonaAvatar.resetForTest("riddim", Instant.now().minus(90, ChronoUnit.SECONDS));
+    PersonaAvatar.applyAsync("doakes");
+    assertEquals("doakes", PersonaAvatar.pendingForTest(), "blocked swap was thrown away");
+    assertEquals("riddim", PersonaAvatar.currentForTest(), "avatar changed inside the gap");
+  }
+
+  /** Latest request wins: the queue holds one face, not a backlog of stale ones. */
+  @Test
+  void theQueueKeepsOnlyTheMostRecentRequest() {
+    PersonaAvatar.resetForTest("riddim", Instant.now().minus(90, ChronoUnit.SECONDS));
+    PersonaAvatar.applyAsync("doakes");
+    PersonaAvatar.applyAsync("frieren");
+    assertEquals("frieren", PersonaAvatar.pendingForTest());
+  }
+
+  /** Landing back on the face already up cancels anything queued behind it. */
+  @Test
+  void aRequestForTheCurrentFaceClearsTheQueue() {
+    PersonaAvatar.resetForTest("riddim", Instant.now().minus(90, ChronoUnit.SECONDS));
+    PersonaAvatar.applyAsync("doakes");
+    PersonaAvatar.applyAsync("riddim");
+    assertNull(PersonaAvatar.pendingForTest());
+  }
+
   @Test
   void aPersonaWithNoImageIsSkippedRatherThanFailing() {
     PersonaAvatar.resetForTest("riddim", Instant.now().minus(3, ChronoUnit.HOURS));
     assertFalse(PersonaAvatar.wouldSwapForTest("no-such-persona"));
     PersonaAvatar.applyAsync("no-such-persona");
     assertEquals("riddim", PersonaAvatar.currentForTest());
+    assertNull(PersonaAvatar.pendingForTest(), "a persona with no image must not be queued");
   }
 
   @Test
