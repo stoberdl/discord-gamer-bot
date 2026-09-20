@@ -1701,18 +1701,37 @@ public final class DiscordCommandExecutor {
    * global limit that survives restarts instead of one per conversation.
    */
   static String executeSetPersona(final JsonObject cmd) {
+    final boolean hasPin = cmd.has("pin") && !cmd.get("pin").isJsonNull();
+    final boolean pinning = hasPin && cmd.get("pin").getAsBoolean();
+    if (hasPin && !pinning) {
+      final String wasPinned = PersonaRotation.pinnedPersona();
+      if (wasPinned == null) {
+        return "[persona was not pinned - the daily rotation is already running. Active: "
+            + PersonaStore.displayName(PersonaRotation.activePersona()) + "]";
+      }
+      PersonaRotation.unpin();
+      final String now = PersonaRotation.activePersona();
+      PersonaAvatar.applyAsync(now);
+      return "[persona pin on " + PersonaStore.displayName(wasPinned) + " released - now wearing "
+          + PersonaStore.displayName(now) + " (" + now + "), 5am rotation and swaps are back on]";
+    }
     if (!cmd.has("name") || cmd.get("name").isJsonNull()) {
       return "[set_persona requires 'name' field]";
     }
     final String requested = cmd.get("name").getAsString().trim();
-    final PersonaRotation.Change change = PersonaRotation.setByUser(requested);
+    final PersonaRotation.Change change =
+        pinning ? PersonaRotation.pinByUser(requested) : PersonaRotation.setByUser(requested);
     return switch (change.status()) {
       case CHANGED -> {
         // Put the new character's face on the bot now; the reply this action came with is already
         // being sent, so waiting for the next turn's avatar swap would look like nothing happened.
         PersonaAvatar.applyAsync(change.persona());
-        yield "[persona set to " + PersonaStore.displayName(change.persona()) + " ("
-            + change.persona() + ") - active until the next 5am rotation]";
+        yield pinning
+            ? "[persona pinned to " + PersonaStore.displayName(change.persona()) + " ("
+                + change.persona() + ") - the 5am rotation and all swaps are off until someone "
+                + "asks to unpin]"
+            : "[persona set to " + PersonaStore.displayName(change.persona()) + " ("
+                + change.persona() + ") - active until the next 5am rotation]";
       }
       case COOLDOWN -> "[persona change on cooldown - " + PersonaRotation.describe(change.remaining())
           + " left. Tell the user how long is left; do NOT retry.]";

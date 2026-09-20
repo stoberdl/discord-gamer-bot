@@ -147,6 +147,20 @@ public final class PersonaRotation {
   }
 
   /**
+   * Pins the roster to a character somebody named in chat, so the 5 AM roll stops moving it.
+   *
+   */
+  public static synchronized Change pinByUser(final String requestedName) {
+    load();
+    final String slug = resolve(requestedName);
+    if (slug == null) {
+      return new Change(Status.UNKNOWN, persona, Duration.ZERO);
+    }
+    pin(slug);
+    return new Change(Status.CHANGED, slug, Duration.ZERO);
+  }
+
+  /**
    * Releases the pin and hands the roster back to the daily rotation.
    *
    */

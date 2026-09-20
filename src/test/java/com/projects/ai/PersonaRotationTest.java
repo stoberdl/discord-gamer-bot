@@ -335,6 +335,30 @@ class PersonaRotationTest {
 
   
   @Test
+  void pinByUserResolvesNamesAndStopsTheDailyRoll() {
+    final String target = PersonaStore.installed().get(0);
+    PersonaRotation.setByUser(PersonaStore.installed().get(1));
+
+    final PersonaRotation.Change change =
+        PersonaRotation.pinByUser(PersonaStore.displayName(target));
+
+    assertEquals(PersonaRotation.Status.CHANGED, change.status());
+    assertEquals(target, change.persona());
+    assertEquals(target, PersonaRotation.pinnedPersona(), "the chat request did not pin");
+    PersonaRotation.rotate();
+    assertEquals(target, PersonaRotation.activePersona(), "the 5am roll moved a chat-pinned roster");
+  }
+
+  /** A pin request for a character that does not exist changes nothing. */
+  @Test
+  void pinByUserRejectsAnUnknownName() {
+    final PersonaRotation.Change change = PersonaRotation.pinByUser("nobody-by-that-name");
+    assertEquals(PersonaRotation.Status.UNKNOWN, change.status());
+    assertNull(PersonaRotation.pinnedPersona());
+  }
+
+  
+  @Test
   void pinningTurnsKillVotesOffAndDropsTheTallyFromTheFooter() {
     assertTrue(PersonaStore.killVotesEnabled(), "votes should be on with no pin");
     final String pin = PersonaStore.installed().get(0);
