@@ -535,6 +535,8 @@ public class CommandListener extends ListenerAdapter {
       try {
         final String allowedTools = com.projects.botconfig.AiConfig.getChatToolsFlag(userId);
 
+        // Build context: master-log reference always, plus server context when in a guild
+        // (gives Claude channel/role/member IDs).
         String conversationContext = MessageListener.loadMasterLog();
         if (fromGuild && member != null) {
           final String serverContext =
@@ -548,7 +550,7 @@ public class CommandListener extends ListenerAdapter {
         final com.projects.ai.ClaudeCliRunner.ChatTurn turn =
             com.projects.ai.ClaudeCliRunner.runChatTurn(
                 message, model, allowedTools, conversationContext, userId,
-                null, null, channelId, guildId);
+                slashResumeSession(channelId), null, channelId, guildId);
         final String response = turn.text();
         final String newSessionId = turn.sessionId();
 
@@ -564,7 +566,7 @@ public class CommandListener extends ListenerAdapter {
           if (!textToSend.isEmpty()) {
             textToSend = com.projects.ai.PersonaStore.appendPersonaFooter(textToSend, newSessionId);
             com.projects.ai.ConversationLogger.logResponse("[slash] " + textToSend, model);
-            sendChunkedFollowup(event, textToSend);
+            sendChunkedFollowup(event, textToSend, newSessionId);
             sentSomething = true;
           }
         }
@@ -601,9 +603,19 @@ public class CommandListener extends ListenerAdapter {
   }
 
   
-  private void sendChunkedFollowup(final SlashCommandInteractionEvent event, final String text) {
+  static String slashResumeSession(final String channelId) {
+    return com.projects.ai.ChatSessionStore.getRecentChannelSession(channelId);
+  }
+
+  /**
+   * Sends text back through the interaction hook, splitting on the 2000-char Discord limit. Each
+   * sent message is mapped to {@code sessionId} so a reply to it resumes the same chat.
+   */
+  private void sendChunkedFollowup(final SlashCommandInteractionEvent event, final String text,
+      final String sessionId) {
     if (text.length() <= MAX_DISCORD_LENGTH) {
-      event.getHook().sendMessage(text).setSuppressEmbeds(true).queue();
+      event.getHook().sendMessage(text).setSuppressEmbeds(true)
+          .queue(msg -> com.projects.ai.ChatSessionStore.put(msg.getId(), sessionId));
       return;
     }
     int offset = 0;
@@ -614,7 +626,8 @@ public class CommandListener extends ListenerAdapter {
         final int nl = text.lastIndexOf('\n', end);
         if (nl > offset) end = nl;
       }
-      event.getHook().sendMessage(text.substring(offset, end)).setSuppressEmbeds(true).queue();
+      event.getHook().sendMessage(text.substring(offset, end)).setSuppressEmbeds(true)
+          .queue(msg -> com.projects.ai.ChatSessionStore.put(msg.getId(), sessionId));
       offset = end;
       sent++;
     }
