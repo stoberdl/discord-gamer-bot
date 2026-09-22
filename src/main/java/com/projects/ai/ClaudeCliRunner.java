@@ -39,6 +39,13 @@ public final class ClaudeCliRunner {
   /** Shared semaphore for background/scheduled tasks. */
   private static final Semaphore SYSTEM_LOCK = new Semaphore(1);
 
+  /**
+   * The opus model id every opus request resolves to. One constant so a model bump is a one-line
+   * change instead of six literals drifting apart.
+   *
+   */
+  public static final String OPUS_MODEL = "claude-opus-5-5";
+
   /** At/above this session usage %, opus model requests are downgraded to sonnet. */
   private static final int USAGE_DOWNGRADE_THRESHOLD = 70;
 
@@ -221,7 +228,7 @@ public final class ClaudeCliRunner {
 
   /** Coding model, after the usage-based opus downgrade. */
   public static String codingModel() {
-    return effectiveModel("claude-opus-5");
+    return effectiveModel(OPUS_MODEL);
   }
 
   /** Records cost/tokens from a streaming turn's result envelope against a user. */
@@ -256,7 +263,7 @@ public final class ClaudeCliRunner {
       cmd.add("json");
       cmd.add("--dangerously-skip-permissions");
       cmd.add("--model");
-      cmd.add(effectiveModel("claude-opus-5"));
+      cmd.add(effectiveModel(OPUS_MODEL));
       if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
         cmd.add("--resume");
         cmd.add(resumeSessionId);
@@ -273,12 +280,12 @@ public final class ClaudeCliRunner {
 
       if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
         logger.info("[CODING] Resuming existing claude session {} (model={})",
-            resumeSessionId, effectiveModel("claude-opus-5"));
+            resumeSessionId, effectiveModel(OPUS_MODEL));
       } else {
         logger.info("[CODING] Starting NEW claude session (model={})",
-            effectiveModel("claude-opus-5"));
+            effectiveModel(OPUS_MODEL));
       }
-      ClaudeCallLog.emit("coding", effectiveModel("claude-opus-5"), resumeSessionId);
+      ClaudeCallLog.emit("coding", effectiveModel(OPUS_MODEL), resumeSessionId);
       logCommandSizes("[coding]", cmd);
       final String raw = runProcessCapture(cmd, TIMEOUT_SECONDS);
       if (raw == null || raw.isEmpty()) {
@@ -1507,7 +1514,7 @@ public final class ClaudeCliRunner {
     }
     // Resolve short aliases to explicit model names
     final String actualModel = switch (baseModel) {
-      case "opus" -> "claude-opus-5";
+      case "opus" -> OPUS_MODEL;
       default -> baseModel;
     };
 
