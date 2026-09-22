@@ -41,4 +41,9 @@ class RebuildSummaryReporterTest {
     assertFalse(RebuildSummaryReporter.wantsDm(null));
     assertNull(RebuildSummaryReporter.parseRequestField("not json", "channelId"));
   }
+
+  @Test
+  void successfulRebuildsStaySilent() {
+    assertFalse(RebuildSummaryReporter.ANNOUNCE_SUCCESS);
+  }
 }

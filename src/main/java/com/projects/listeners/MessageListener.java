@@ -449,8 +449,8 @@ public final class MessageListener extends ListenerAdapter {
     // Any `ree ...` just restarts and rebuilds. Inline-instruction coding was removed
     // in favor of the start_coding_session flow.
     RebuildSummaryReporter.recordRebuildRequest(event.getChannel().getId(), userId, "");
-    event.getChannel().sendMessage("Rebuilding and restarting...").queue(
-        msg -> System.exit(42));
+    event.getMessage().addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("🔧"))
+        .queue(ok -> System.exit(42), err -> System.exit(42));
   }
 
   private void handleRenameChannels(final MessageReceivedEvent event, final String messageContent) {

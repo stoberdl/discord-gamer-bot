@@ -99,13 +99,19 @@ public final class ChatRebuildTrigger {
     return cmdRequested || changed(before, after);
   }
 
-  
+  /** Grace period so the agent's queued reply reaches Discord before the process exits. */
+  static final long REPLY_GRACE_SECONDS = 5;
+
+  /**
+   * Restarts silently a few seconds after the agent's reply was queued, so the user still sees
+   * the reply before the bot goes down.
+   */
   public static void fireAfterReply(final MessageChannel channel, final String userId,
       final String summary) {
     final String channelId = channel.getId();
-    channel.sendMessage("🔧 code changed - rebuilding and restarting...").queue(
-        m -> fire(channelId, userId, summary),
-        err -> fire(channelId, userId, summary));
+    java.util.concurrent.CompletableFuture.runAsync(() -> fire(channelId, userId, summary),
+        java.util.concurrent.CompletableFuture.delayedExecutor(
+            REPLY_GRACE_SECONDS, java.util.concurrent.TimeUnit.SECONDS));
   }
 
   /** Records the rebuild request for the post-restart summary, then exits 42. */

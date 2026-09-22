@@ -76,6 +76,9 @@ public final class RebuildSummaryReporter {
   private static final int CLAUDE_TIMEOUT_SEC = 150;
   private static final int MAX_DISCORD_CHARS = 1800;
 
+  /** Successful rebuilds post nothing (see runReport); flip to bring the Haiku summary back. */
+  static final boolean ANNOUNCE_SUCCESS = false;
+
   /**
    * Asks for a bulleted changelog rather than prose, and explicitly scales the
    * length to the size of the change - a one-line tweak should read as one short
@@ -170,6 +173,13 @@ public final class RebuildSummaryReporter {
     }
 
     final String head = git("rev-parse", "HEAD");
+    if (!ANNOUNCE_SUCCESS) {
+      if (head != null) {
+        writeLastCommit(head);
+      }
+      cleanup();
+      return;
+    }
     if (head == null) {
       channel.sendMessage("✅ Rebuilt and back online.").queue();
       cleanup();

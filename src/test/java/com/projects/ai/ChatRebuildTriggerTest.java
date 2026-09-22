@@ -122,4 +122,10 @@ class ChatRebuildTriggerTest {
     org.junit.jupiter.api.Assertions.assertNull(ChatRebuildTrigger.snapshot(notAnEditor));
     org.junit.jupiter.api.Assertions.assertNull(ChatRebuildTrigger.snapshot(null));
   }
+
+  @Test
+  void chatRebuildWaitsForReplyWithoutPostingNotice() {
+    assertTrue(ChatRebuildTrigger.REPLY_GRACE_SECONDS > 0,
+        "exit must wait long enough for the queued reply to land");
+  }
 }
