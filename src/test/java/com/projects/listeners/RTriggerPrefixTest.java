@@ -69,4 +69,12 @@ class RTriggerPrefixTest {
     // R_PATTERN. This test pins that contract so the guard is not dropped as redundant.
     assertNotNull(MessageListener.parseRTrigger("r in 10"));
   }
+
+  @Test
+  @DisplayName("[text kept private]")
+  void bareRDoesNotStartReadyCheck() {
+    org.junit.jupiter.api.Assertions.assertFalse(MessageListener.startsNewReadyCheck(null));
+    org.junit.jupiter.api.Assertions.assertTrue(MessageListener.startsNewReadyCheck("in"));
+    org.junit.jupiter.api.Assertions.assertTrue(MessageListener.startsNewReadyCheck("at"));
+  }
 }

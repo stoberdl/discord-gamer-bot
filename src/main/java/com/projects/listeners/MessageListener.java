@@ -1852,6 +1852,10 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
+    if (!startsNewReadyCheck(timeType)) {
+      return;
+    }
+
     final List<ReadyCheckManager.SavedReadyCheck> savedChecks =
             ReadyCheckManager.getSavedReadyChecks(guildId);
 
@@ -1862,6 +1866,11 @@ public final class MessageListener extends ListenerAdapter {
 
     final ReadyCheckManager.SavedReadyCheck lastSavedCheck = savedChecks.get(savedChecks.size() - 1);
     startReadyCheckFromSaved(event, lastSavedCheck, initiator, timeType, timeValue);
+  }
+
+  
+  static boolean startsNewReadyCheck(final String timeType) {
+    return timeType != null;
   }
 
   private void createDefaultReadyCheck(
