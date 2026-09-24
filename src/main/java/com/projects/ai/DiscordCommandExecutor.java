@@ -216,6 +216,9 @@ public final class DiscordCommandExecutor {
           case "flair_remove_word" -> resultText = executeFlairRemoveWord(cmd);
           case "flair_list_words" -> resultText = executeFlairListWords();
 
+          // === TOKEN STATS FOOTER ===
+          case "token_footer" -> resultText = executeTokenFooter(cmd);
+
           case "set_bot_avatar" -> resultText = executeSetBotAvatar(jda, cmd);
           case "get_avatar" -> {
             final String avatarUrl = resolveAvatarUrl(jda, cmd);
@@ -1781,6 +1784,15 @@ public final class DiscordCommandExecutor {
     final java.util.List<String> ws = FlairWordList.getWords();
     if (ws.isEmpty()) return "[flair word list is empty]";
     return "[flair words (" + ws.size() + "): " + String.join(", ", ws) + "]";
+  }
+
+  private static String executeTokenFooter(final JsonObject cmd) {
+    if (!cmd.has("enabled") || cmd.get("enabled").isJsonNull()) {
+      return "[token footer is " + (TokenStatsFooter.enabled() ? "on" : "off") + "]";
+    }
+    final boolean on = cmd.get("enabled").getAsBoolean();
+    TokenStatsFooter.setEnabled(on);
+    return "[token footer " + (on ? "enabled" : "disabled") + "]";
   }
 
   // ========== REMINDERS ==========

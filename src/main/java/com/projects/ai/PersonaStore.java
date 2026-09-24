@@ -197,11 +197,13 @@ public final class PersonaStore {
     }
     final String resolved = PersonaEmojis.resolve(text);
     PersonaEmojis.noteUsed(resolved);
+    final String stats = TokenStatsFooter.lineFor(sessionId);
+    final String withStats = stats == null ? resolved : resolved + "\n" + stats;
     final String persona = sessionId == null ? null : SESSION_PERSONA.get(sessionId);
     if (persona == null || !PersonaRotation.footerEnabled()) {
-      return resolved;
+      return withStats;
     }
-    return resolved + "\n" + footerLine(persona);
+    return withStats + "\n" + footerLine(persona);
   }
 
   /**

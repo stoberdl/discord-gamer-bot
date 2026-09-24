@@ -623,6 +623,7 @@ public final class ClaudeCliRunner {
           ? env.get("result").getAsString() : "";
       // Pin the character so every later turn in this chain resumes as the same one.
       PersonaStore.bind(sessionId, persona);
+      TokenStatsFooter.record(sessionId, env);
       return new ChatTurn(sessionId, result.isEmpty() ? "No response." : result);
 
     } catch (final Exception e) {
@@ -1055,6 +1056,10 @@ public final class ClaudeCliRunner {
       + "- flair_remove_word: {word} - Remove a word from the list (case-insensitive)\n"
       + "- flair_list_words: {} - View all words currently in the list\n"
       + "Use these when users ask to add, remove, or view words in the flair list.\n\n"
+      + "TOKEN STATS FOOTER:\n"
+      + "- token_footer: {enabled} - Turn the '-# tokens:' subtext line (message tokens, "
+      + "conversation total, context size) on every chat reply on (true) or off (false). "
+      + "Use when someone asks to show/hide token stats or flip that flag.\n\n"
       + "LEAGUE OF LEGENDS DATA (Riot API):\n"
       + "Full match data and ranked profiles for tracked summoners are saved to disk at:\n"
       + "  " + PROJECT_DIR + "/logs/league/{SummonerName}_{TagLine}/profile.json  (ranked stats, LP, wins/losses, level)\n"
