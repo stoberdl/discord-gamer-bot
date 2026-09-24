@@ -308,4 +308,19 @@ class LetterboxdTrackerTest {
     assertFalse(neu.contains("—"), neu);
     assertFalse(re.contains("—"), re);
   }
+
+  @Test
+  void refusesToOverwriteTheRatingsFileWithABlockedScrape() {
+    // Sep 9 and Sep 16: a Cloudflare page parsed as zero films and replaced 449.
+    assertFalse(LetterboxdTracker.isPlausibleRefresh(0, 449));
+    assertFalse(LetterboxdTracker.isPlausibleRefresh(0, -1));
+    // A partial walk (page 1 only) is also rejected.
+    assertFalse(LetterboxdTracker.isPlausibleRefresh(72, 449));
+  }
+
+  @Test
+  void acceptsNormalRefreshesIncludingTheFirstOne() {
+    assertTrue(LetterboxdTracker.isPlausibleRefresh(450, 449));
+    assertTrue(LetterboxdTracker.isPlausibleRefresh(449, 449));
+    assertTrue(LetterboxdTracker.isPlausibleRefresh(440, 449));    assertTrue(LetterboxdTracker.isPlausibleRefresh(440, -1));  }
 }

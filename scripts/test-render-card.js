@@ -12,18 +12,44 @@ const {
   buildLaunchOpts, resolveExecPath, renderOnce, closeBrowser, HARD_TIMEOUT_MS,
 } = require('./render-card.js');
 
-test('[text kept private]', () => {
+test('protocolTimeout fails a wedged CDP call inside one attempt, so the retry can run', () => {
+  // Was 120s - longer than the whole 100s budget - so a single stuck call ate every
+  // attempt and three Letterboxd cards in a row fell back to plain text.
+  const { ATTEMPT_TIMEOUT_MS } = require('./render-card.js');
   const opts = buildLaunchOpts();
-  assert.strictEqual(opts.protocolTimeout, 120000);
+  assert.ok(opts.protocolTimeout > 0);
+  assert.ok(opts.protocolTimeout < ATTEMPT_TIMEOUT_MS,
+    'protocolTimeout must be shorter than one attempt or the retry is dead');
 });
 
-test('headless + hardening args are preserved alongside the timeout fix', () => {
+test('headless + hardening args are preserved, and single-process is gone', () => {
   const opts = buildLaunchOpts();
   assert.strictEqual(opts.headless, true);
+  // Sandbox/dev-shm flags are required for rendering on this host.
   assert.ok(opts.args.includes('--no-sandbox'), '--no-sandbox missing');
   assert.ok(opts.args.includes('--disable-setuid-sandbox'), '--disable-setuid-sandbox missing');
   assert.ok(opts.args.includes('--disable-dev-shm-usage'), '--disable-dev-shm-usage missing');
-  assert.ok(opts.args.includes('--single-process'), '--single-process missing');
+  assert.ok(!opts.args.includes('--single-process'), '--single-process is unsupported and hangs');
+});
+
+test('every attempt plus the image fetches fits inside the hard timeout', () => {
+  const { ATTEMPT_TIMEOUT_MS, MAX_ATTEMPTS, IMAGE_FETCH_TIMEOUT_MS } = require('./render-card.js');
+  assert.ok(MAX_ATTEMPTS >= 2, 'need at least one retry');
+  assert.ok(IMAGE_FETCH_TIMEOUT_MS + MAX_ATTEMPTS * ATTEMPT_TIMEOUT_MS < HARD_TIMEOUT_MS,
+    'the last attempt must get to run before the watchdog kills the process');
+});
+
+test('attemptWithDeadline rejects a hung attempt instead of waiting on it', async () => {
+  const { attemptWithDeadline } = require('./render-card.js');
+  const puppeteer = require('puppeteer');
+  const realLaunch = puppeteer.launch;
+  puppeteer.launch = () => new Promise(() => {});  try {
+    const t0 = Date.now();
+    await assert.rejects(attemptWithDeadline('<div class="card"></div>', {}, 200), /exceeded 200ms/);
+    assert.ok(Date.now() - t0 < 2000);
+  } finally {
+    puppeteer.launch = realLaunch;
+  }
 });
 
 test('executablePath is only set when a real browser path is resolved', () => {

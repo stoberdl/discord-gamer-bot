@@ -47,10 +47,21 @@ function fetchUrl(url, redirects = 0) {
   });
 }
 
+// Wall-clock cap per image. fetchUrl's socket timeout only fires on 8s of *silence*;
+// it does not bound DNS or a body that trickles in, so a slow CDN could eat the whole
+// render budget before Chromium even launched.
+const IMAGE_FETCH_TIMEOUT_MS = 10000;
+
 async function toBase64(url) {
   if (!url) return null;
+  let timer;
   try {
-    const { buffer, contentType } = await fetchUrl(url);
+    const { buffer, contentType } = await Promise.race([
+      fetchUrl(url),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Timeout')), IMAGE_FETCH_TIMEOUT_MS);
+      }),
+    ]);
     if (buffer.length < 500) return null;
     if (!contentType.startsWith('image/')) {
       console.error('Not an image:', url, contentType);
@@ -60,6 +71,8 @@ async function toBase64(url) {
   } catch (e) {
     console.error('Image fetch failed:', url, e.message);
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -209,9 +222,15 @@ function buildCertificate(d, avatarData) {
 async function buildHtml() {
   const isLetterboxd = template === 'letterboxd';
   const isCertificate = template === 'certificate';
-  const posterData = isLetterboxd ? await toBase64(data.poster_url || imageUrl) : null;
-  const avatarData = (isLetterboxd || isCertificate) ? await toBase64(data.avatar_url) : null;
-  const base64Bg = await toBase64(imageUrl);
+  // In parallel, so the worst case is one IMAGE_FETCH_TIMEOUT_MS rather than three.
+  // The letterboxd backdrop is the poster itself, so it is fetched once.
+  const posterUrl = isLetterboxd ? (data.poster_url || imageUrl) : '';
+  const [posterData, avatarData, fetchedBg] = await Promise.all([
+    toBase64(posterUrl),
+    (isLetterboxd || isCertificate) ? toBase64(data.avatar_url) : null,
+    imageUrl && imageUrl !== posterUrl ? toBase64(imageUrl) : null,
+  ]);
+  const base64Bg = imageUrl && imageUrl === posterUrl ? posterData : fetchedBg;
   const bgImage = base64Bg
     ? `background-image: url('${base64Bg}'); background-size: cover; background-position: center;`
     : FALLBACK_BG;
@@ -763,7 +782,12 @@ function resolveExecPath() {
 function buildLaunchOpts(execPath) {
   const launchOpts = {
     headless: true,
-    protocolTimeout: 120000,
+    // Must stay BELOW ATTEMPT_TIMEOUT_MS. It used to be 120s - longer than the whole
+    // 100s render budget - so one wedged CDP call held attempt #1 until the watchdog
+    // killed the process, and the retry never ran. That is how the ballerina, gone-girl
+    // and city-of-god cards (Aug 18-29) each sat 100s and fell back to plain text.
+    // A healthy call answers in milliseconds; a stuck one should fail fast and retry.
+    protocolTimeout: 20000,
     args: [
       '--no-sandbox',
       '--disable-setuid-sandbox',
@@ -772,8 +796,8 @@ function buildLaunchOpts(execPath) {
       '--disable-software-rasterizer',
       '--disable-extensions',
       '--no-first-run',
-      '--no-zygote',
-      '--single-process',
+      // No --single-process / --no-zygote: Chromium documents single-process as
+      // unsupported, and it is the classic source of intermittent headless hangs.
       '--disable-background-networking',
       '--disable-default-apps',
       '--disable-sync',
@@ -789,6 +813,11 @@ function buildLaunchOpts(execPath) {
 }
 
 const HARD_TIMEOUT_MS = 100000;
+// A healthy render (launch, setContent, screenshot, close) takes ~4s on this host.
+// Past this the attempt's Chromium is SIGKILLed and a fresh one tries. Without a
+// per-attempt clock a single wedged call consumed the entire budget.
+const ATTEMPT_TIMEOUT_MS = 25000;
+const MAX_ATTEMPTS = 3;
 // browser.close() is itself a CDP round-trip, so it hangs on exactly the
 // browsers most in need of teardown. Past this we stop asking and SIGKILL.
 const CLOSE_TIMEOUT_MS = 5000;
@@ -822,9 +851,10 @@ async function renderOnce(html, launchOpts) {
     // Viewport must be at least as wide as the card or the screenshot clips it.
     const cardWidth = template === 'letterboxd' ? 640 : template === 'certificate' ? 760 : 600;
     await page.setViewport({ width: cardWidth, height: 800, deviceScaleFactor: 2 });
-    await page.setContent(html, { waitUntil: 'networkidle2', timeout: 30000 }).catch(() =>
-      page.setContent(html, { waitUntil: 'domcontentloaded' })
-    );
+    // Every image is already an inline data: URI and fonts are system-installed, so
+    // there is no network to go idle on - 'load' is the right signal. networkidle2
+    // could sit its full 30s and then re-run setContent with no timeout at all.
+    await page.setContent(html, { waitUntil: 'load', timeout: 15000 });
 
     const card = await page.$('.card');
     const tmpFile = path.join(os.tmpdir(), `card-${crypto.randomUUID()}.png`);
@@ -836,15 +866,41 @@ async function renderOnce(html, launchOpts) {
   }
 }
 
+// Runs one attempt against its own deadline. On expiry the attempt's Chromium is
+// SIGKILLed, which also unblocks whatever puppeteer call it was stuck in.
+async function attemptWithDeadline(html, launchOpts, ms) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      if (activeBrowser) {
+        try { activeBrowser.process().kill('SIGKILL'); } catch (e) {  }
+      }
+      reject(new Error(`attempt exceeded ${ms}ms`));
+    }, ms);
+  });
+  const attempt = renderOnce(html, launchOpts);
+  attempt.catch(() => {});  try {
+    return await Promise.race([attempt, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function main() {
   const html = await buildHtml();
   const launchOpts = buildLaunchOpts(resolveExecPath());
-  try {
-    return await renderOnce(html, launchOpts);
-  } catch (e) {
-    console.error('Card render attempt failed, retrying once:', e.message);
-    return await renderOnce(html, launchOpts);
+  let lastError;
+  for (let i = 1; i <= MAX_ATTEMPTS; i++) {
+    try {
+      return await attemptWithDeadline(html, launchOpts, ATTEMPT_TIMEOUT_MS);
+    } catch (e) {
+      // Transient CDP timeouts / wedged launches clear on a fresh browser.
+      lastError = e;
+      console.error(`Card render attempt ${i}/${MAX_ATTEMPTS} failed: ${e.message}`);
+      activeBrowser = null;
+    }
   }
+  throw lastError;
 }
 
 if (require.main === module) {
@@ -860,11 +916,16 @@ if (require.main === module) {
   watchdog.unref();
 
   main()
-    .then(tmpFile => { clearTimeout(watchdog); process.stdout.write(tmpFile); })
+    // Exit explicitly: a timed-out attempt's launch can still be holding a child
+    // process handle, which would otherwise keep node alive until the Java backstop.
+    .then(tmpFile => {
+      clearTimeout(watchdog);
+      process.stdout.write(tmpFile, () => process.exit(0));
+    })
     .catch(err => { clearTimeout(watchdog); console.error(err); process.exit(1); });
 }
 
 module.exports = {
-  buildLaunchOpts, resolveExecPath, renderOnce, closeBrowser,
-  HARD_TIMEOUT_MS, CLOSE_TIMEOUT_MS,
+  buildLaunchOpts, resolveExecPath, renderOnce, closeBrowser, attemptWithDeadline,
+  HARD_TIMEOUT_MS, CLOSE_TIMEOUT_MS, ATTEMPT_TIMEOUT_MS, MAX_ATTEMPTS, IMAGE_FETCH_TIMEOUT_MS,
 };

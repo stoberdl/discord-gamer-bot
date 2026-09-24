@@ -254,12 +254,67 @@ async function newPage(browser) {
   return page;
 }
 
+/** True while Cloudflare's "Just a moment..." interstitial is on screen. */
+async function isChallenge(page) {
+  return page
+    .evaluate(() => /just a moment|attention required/i.test(document.title)
+      || Boolean(document.querySelector('#challenge-form, #cf-challenge-running, .cf-turnstile')))
+    .catch(() => false);
+}
+
+/**
+ * Loads a page, riding out Cloudflare along the way.
+ *
+ * Cloudflare's managed challenge answers the FIRST request with HTTP 403 and a
+ * "Just a moment..." page, then its script solves itself and navigates to the
+ * real page a few seconds later. The old load() threw on that first 403 - so
+ * every burst of challenges (Aug 25, Sep 6-9: ~20 polls) failed outright even
+ * though the browser would have passed if we had waited. The same interstitial
+ * can also arrive as a 200, which is how two refreshes parsed zero films and
+ * wrote "0 logged / 0 rated" over the ratings file R answers from.
+ *
+ * So: never judge by status alone. Wait out a challenge, and only if the page is
+ * still blocked after that retry once with a fresh navigation after a pause.
+ */
+const CHALLENGE_WAIT_MS = 30000;
+const LOAD_ATTEMPTS = 3;
+
 async function load(page, url) {
-  const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
-  if (!resp || resp.status() !== 200) {
-    throw new Error(`HTTP ${resp ? resp.status() : 'null'} on ${url}`);
+  let lastError;
+  for (let attempt = 1; attempt <= LOAD_ATTEMPTS; attempt++) {
+    try {
+      const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      const status = resp ? resp.status() : 0;
+      if (status === 200 && !(await isChallenge(page))) {
+        return page.content();
+      }
+      if (status === 404) {
+        throw Object.assign(new Error(`HTTP 404 on ${url}`), { fatal: true });
+      }
+      // 403/503 or a challenge page: give the in-page solver time to clear it.
+      const cleared = await page
+        .waitForFunction(
+          () => !/just a moment|attention required/i.test(document.title)
+            && !document.querySelector('#challenge-form, #cf-challenge-running, .cf-turnstile')
+            && document.querySelector('body.profile, body.film, section[data-activity-id], li.griditem, .js-pagination-end, script[type="application/ld+json"]'),
+          null, { timeout: CHALLENGE_WAIT_MS, polling: 500 })
+        .then(() => true)
+        .catch(() => false);
+      if (cleared) {
+        process.stderr.write(`cloudflare challenge cleared on ${url} (was HTTP ${status})\n`);
+        await page.waitForLoadState('domcontentloaded').catch(() => {});
+        return page.content();
+      }
+      lastError = new Error(`HTTP ${status} on ${url} (challenge did not clear)`);
+    } catch (e) {
+      if (e.fatal) throw e;
+      lastError = e;    }
+    if (attempt < LOAD_ATTEMPTS) {
+      process.stderr.write(`load attempt ${attempt} failed: ${lastError.message}; retrying\n`);
+      await page.waitForTimeout(5000 * attempt);
+    }
   }
-  return page.content();
+  throw lastError;
 }
 
 /** Walks /films/by/date/ from newest-added, following the "Older" link in-session. */
@@ -271,17 +326,22 @@ async function scrapeFilms(page, user, maxPages, includeUnrated) {
   let url = `https://letterboxd.com/${user}/films/by/date/`;
 
   while (url && pages < maxPages) {
-    const html = await load(page, url);
+    await load(page, url);
     await page.waitForSelector('li.griditem', { timeout: 20000 }).catch(() => {});
     pages += 1;
 
-    for (const f of parseFilmGrid(await page.content(), includeUnrated)) {
+    const pageFilms = parseFilmGrid(await page.content(), includeUnrated);
+    for (const f of pageFilms) {
       if (!seen.has(f.slug)) {
         seen.add(f.slug);
         films.push(f);
       }
     }
-    if (films.length === 0 && pages === 1 && !html) break;
+    // A page with zero films is a block page or a layout change, never a real result
+    // for this account. Fail loudly - a silent empty list is what wiped the ratings file.
+    if (pageFilms.length === 0) {
+      throw new Error(`no films parsed on ${url} (blocked or layout changed)`);
+    }
 
     // A cold goto straight to /page/N/ gets Cloudflared; follow the rendered link.
     const next = await page
@@ -289,7 +349,7 @@ async function scrapeFilms(page, user, maxPages, includeUnrated) {
       .catch(() => null);
     if (next && pages < maxPages) {
       url = 'https://letterboxd.com' + next;
-      await page.waitForTimeout(1200);    } else {
+      await page.waitForTimeout(2500);    } else {
       truncated = Boolean(next);
       url = null;
     }

@@ -102,6 +102,17 @@ public final class LetterboxdTracker {
   private static final Path RATINGS_FILE =
       Paths.get(AppPaths.PROJECT_DIR, "data/letterboxd_ratings.json");
   private static final int RATINGS_MAX_AGE_DAYS = 7;
+  /**
+   * After a failed stale-refresh, wait this long before trying again. Without it a
+   * stale file retried the full 7-page walk on every poll, and during the Sep 6-9
+   * Cloudflare burst that meant ~20 back-to-back walks keeping the block alive.
+   */
+  private static final Duration REFRESH_FAILURE_BACKOFF = Duration.ofHours(12);
+  /**
+   * A scrape that shrinks the logged list by more than this is treated as a bad
+   * scrape, not as the user deleting films. Films are only ever added in practice.
+   */
+  private static final double MAX_LOGGED_SHRINK = 0.10;
 
   private static final DateTimeFormatter RATED_AT =
       DateTimeFormatter.ofPattern("MMM d 'at' h:mm a", Locale.ENGLISH);
@@ -129,6 +140,7 @@ public final class LetterboxdTracker {
 
   private static JDA jda;
   private static volatile String cachedAvatarUrl;
+  private static volatile Instant lastRefreshFailure;
 
   private LetterboxdTracker() {}
 
@@ -390,18 +402,36 @@ public final class LetterboxdTracker {
     if (!force && !ratingsFileIsStale()) {
       return;
     }
+    if (!force && lastRefreshFailure != null
+        && lastRefreshFailure.plus(REFRESH_FAILURE_BACKOFF).isAfter(Instant.now())) {
+      return;    }
     final Optional<String> raw = runScraper(List.of(
         "--user", getUsername(), "--mode", "films", "--all", "--include-unrated"));
-    if (raw.isEmpty()) {
+    if (raw.isEmpty() || raw.get().isBlank()) {
+      lastRefreshFailure = Instant.now();
       return;
     }
     try {
-      final JsonObject root = JsonParser.parseString(raw.get().trim()).getAsJsonObject();
+      final JsonElement parsed = JsonParser.parseString(raw.get().trim());
+      if (!parsed.isJsonObject() || !parsed.getAsJsonObject().has("films")) {
+        logger.warn("Letterboxd: ratings scrape returned no film list, keeping data file");
+        lastRefreshFailure = Instant.now();
+        return;
+      }
+      final JsonObject root = parsed.getAsJsonObject();
       if (root.has("truncated") && root.get("truncated").getAsBoolean()) {
         logger.warn("Letterboxd: ratings scrape truncated, not overwriting data file");
+        lastRefreshFailure = Instant.now();
         return;
       }
       final JsonArray films = root.getAsJsonArray("films");
+      final int previousLogged = existingLoggedCount();
+      if (!isPlausibleRefresh(films.size(), previousLogged)) {
+        logger.warn("Letterboxd: ratings scrape found {} films vs {} on file - looks like a "
+            + "blocked/partial scrape, keeping data file", films.size(), previousLogged);
+        lastRefreshFailure = Instant.now();
+        return;
+      }
 
       // Highest rated first so "top films" questions are answered by reading the head
       // of the list rather than sorting 440 entries.
@@ -439,10 +469,38 @@ public final class LetterboxdTracker {
       Files.createDirectories(RATINGS_FILE.getParent());
       Files.writeString(
           RATINGS_FILE, GSON_KEEPING_NULLS.toJson(doc), StandardCharsets.UTF_8);
+      lastRefreshFailure = null;
       logger.info("Letterboxd: ratings file refreshed, {} logged / {} rated",
           out.size(), rated);
     } catch (final IOException | RuntimeException e) {
+      lastRefreshFailure = Instant.now();
       logger.error("Letterboxd: could not write ratings file", e);
+    }
+  }
+
+  /**
+   * Whether a fresh scrape is safe to write over the file R answers from. Twice in
+   * September a Cloudflare page parsed as zero films and replaced 449 logged films
+   * with an empty list, so every "what did he rate X" question came back blank.
+   */
+  static boolean isPlausibleRefresh(final int scraped, final int previous) {
+    if (scraped <= 0) {
+      return false;
+    }
+    return previous <= 0 || scraped >= previous * (1 - MAX_LOGGED_SHRINK);
+  }
+
+  /** {@code logged_films} from the current ratings file, or -1 if there is none. */
+  private static int existingLoggedCount() {
+    try {
+      if (!Files.exists(RATINGS_FILE)) {
+        return -1;
+      }
+      final JsonObject o =
+          JsonParser.parseString(Files.readString(RATINGS_FILE)).getAsJsonObject();
+      return o.has("logged_films") ? o.get("logged_films").getAsInt() : -1;
+    } catch (final IOException | RuntimeException e) {
+      return -1;
     }
   }
 
@@ -545,8 +603,8 @@ public final class LetterboxdTracker {
 
   /** Renders the card and returns the PNG path, or empty if rendering failed. */
   private static Optional<File> renderCard(final RatingEvent e, final Double previous) {
-    if (e.poster() == null && e.runtime() == null) {
-      return Optional.empty();    }
+    // No early-out when the film page lookup failed: the template draws a placeholder
+    // poster and still carries title, stars, avatar and time, which beats plain text.
     try {
       final ProcessBuilder pb = new ProcessBuilder("node", CARD_SCRIPT.toString(),
           GSON.toJson(buildCardPayload(e, previous, trackedAvatarUrl())));
@@ -595,7 +653,11 @@ public final class LetterboxdTracker {
 
   // ── Discord posting ─────────────────────────────────────────────────────
 
-  
+  /**
+   * Posts the card with the film link beneath it. If the renderer itself fails (it
+   * already retries on fresh browsers internally) the rating still goes out as plain
+   * text rather than being silently dropped.
+   */
   private static void post(final RatingEvent e, final Double previous) {
     final String fallback = previous == null
         ? formatRating(e) : formatRerate(e, previous);
