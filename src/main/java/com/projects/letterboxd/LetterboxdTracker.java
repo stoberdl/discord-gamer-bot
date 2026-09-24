@@ -357,7 +357,7 @@ public final class LetterboxdTracker {
           logger.warn("Letterboxd: stdout read failed: {}", e.getMessage());
         }
       });
-      Thread.startVirtualThread(() -> {
+      final Thread errReader = Thread.startVirtualThread(() -> {
         try (var r = p.errorReader(StandardCharsets.UTF_8)) {
           r.lines().forEach(l -> err.append(l).append('\n'));
         } catch (final IOException e) {
@@ -370,6 +370,15 @@ public final class LetterboxdTracker {
         return Optional.empty();
       }
       outReader.join(3000);
+      errReader.join(3000);
+
+      // On success stderr carries the scraper's own recovery notes - a Cloudflare
+      // challenge it waited out, a load it retried. Surface them so #logs shows the
+      // 403 handling working rather than only ever showing it fail.
+      if (p.exitValue() == 0 && !err.toString().isBlank()) {
+        err.toString().lines().filter(l -> !l.isBlank())
+            .forEach(l -> logger.info("Letterboxd scraper: {}", l.trim()));
+      }
 
       if (p.exitValue() != 0) {
         logger.warn("Letterboxd: scraper exited {} - {}",
@@ -472,10 +481,50 @@ public final class LetterboxdTracker {
       lastRefreshFailure = null;
       logger.info("Letterboxd: ratings file refreshed, {} logged / {} rated",
           out.size(), rated);
+      auditAgainstState(sorted, loadState().seen());
     } catch (final IOException | RuntimeException e) {
       lastRefreshFailure = Instant.now();
       logger.error("Letterboxd: could not write ratings file", e);
     }
+  }
+
+  /**
+   * Cross-checks the full profile against what the tracker has announced. The poll
+   * only reads the first page of the activity feed, which holds about a month, so a
+   * burst of ratings between polls or a long outage could slip past it. This walk
+   * already happens, so the check is free - and it turns "the profile shows a rating
+   * the bot never posted" into a WARN in #logs instead of something noticed by eye.
+   */
+  private static void auditAgainstState(
+      final List<JsonObject> films, final Map<String, Double> seen) {
+    final List<String> gaps = findUnannounced(films, seen);
+    if (gaps.isEmpty()) {
+      logger.info("Letterboxd: audit OK - all {} rated films on the profile were announced",
+          (int) films.stream().filter(f -> ratingOf(f) >= 0).count());
+    } else {
+      logger.warn("Letterboxd: audit found {} rating(s) on the profile the bot never "
+          + "posted: {}", gaps.size(), String.join(", ", gaps));
+    }
+  }
+
+  /** Rated films whose rating is missing from, or differs from, the announced map. */
+  static List<String> findUnannounced(
+      final List<JsonObject> films, final Map<String, Double> seen) {
+    final List<String> gaps = new ArrayList<>();
+    for (final JsonObject f : films) {
+      final double r = ratingOf(f);
+      if (r < 0 || !f.has("slug")) {
+        continue;
+      }
+      final String slug = f.get("slug").getAsString();
+      final Double known = seen.get(slug);
+      if (known == null) {
+        gaps.add(slug + " " + formatScore(r) + "/5");
+      } else if (known != r) {
+        gaps.add(slug + " " + formatScore(r) + "/5 (bot has " + formatScore(known) + ")");
+      }
+    }
+    return gaps;
   }
 
   /**
@@ -661,13 +710,19 @@ public final class LetterboxdTracker {
   private static void post(final RatingEvent e, final Double previous) {
     final String fallback = previous == null
         ? formatRating(e) : formatRerate(e, previous);
+    final String what = describe(e, previous);
+    final long renderStart = System.nanoTime();
     final Optional<File> card = renderCard(e, previous);
+    final long renderMs = (System.nanoTime() - renderStart) / 1_000_000;
     final TextChannel channel = getOutputChannel();
 
     if (card.isEmpty()) {
+      logger.warn("Letterboxd: card FAILED for {} after {} ms - posting plain text instead",
+          what, renderMs);
       if (channel != null) {
         channel.sendMessage(fallback).setSuppressEmbeds(true).queue(
-            null, err -> logger.warn("Failed to post Letterboxd rating: {}",
+            ok -> logger.info("Letterboxd: posted plain-text rating for {}", what),
+            err -> logger.warn("Failed to post Letterboxd rating: {}",
                 err.getMessage()));
       }
       forwardToWebhook(fallback);
@@ -681,7 +736,11 @@ public final class LetterboxdTracker {
           .setSuppressEmbeds(true)
           .setFiles(FileUpload.fromData(png, "rating.png"))
           .queue(
-              ok -> deleteQuietly(png),
+              ok -> {
+                logger.info("Letterboxd: posted card for {} (rendered in {} ms)",
+                    what, renderMs);
+                deleteQuietly(png);
+              },
               err -> {
                 logger.warn("Failed to post Letterboxd card: {}", err.getMessage());
                 deleteQuietly(png);
@@ -690,6 +749,19 @@ public final class LetterboxdTracker {
       deleteQuietly(png);
     }
     forwardToWebhook(fallback);
+  }
+
+  /** "City of God (2002) 3.5/5" or "... 4/5, was 3/5" for log lines. */
+  static String describe(final RatingEvent e, final Double previous) {
+    final StringBuilder sb = new StringBuilder(String.valueOf(e.title()));
+    if (e.year() != null && !e.year().isBlank()) {
+      sb.append(" (").append(e.year()).append(')');
+    }
+    sb.append(' ').append(formatScore(e.rating())).append("/5");
+    if (previous != null) {
+      sb.append(", was ").append(formatScore(previous)).append("/5");
+    }
+    return sb.toString();
   }
 
   private static void deleteQuietly(final File f) {

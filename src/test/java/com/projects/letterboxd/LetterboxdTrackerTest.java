@@ -323,4 +323,42 @@ class LetterboxdTrackerTest {
     assertTrue(LetterboxdTracker.isPlausibleRefresh(450, 449));
     assertTrue(LetterboxdTracker.isPlausibleRefresh(449, 449));
     assertTrue(LetterboxdTracker.isPlausibleRefresh(440, 449));    assertTrue(LetterboxdTracker.isPlausibleRefresh(440, -1));  }
+
+  @Test
+  void auditFlagsRatingsTheBotNeverPostedAndMissedRerates() {
+    final List<JsonObject> films = List.of(
+        film("city-of-god", 3.5), film("gone-girl", 4.5), film("new-film", 3.0),
+        film("unrated-film", null));
+    final Map<String, Double> seen = new LinkedHashMap<>();
+    seen.put("city-of-god", 3.5);
+    seen.put("gone-girl", 4.0);
+    assertEquals(List.of("gone-girl 4.5/5 (bot has 4)", "new-film 3/5"),
+        LetterboxdTracker.findUnannounced(films, seen));
+  }
+
+  @Test
+  void auditIsCleanWhenEverythingWasAnnounced() {
+    final Map<String, Double> seen = new LinkedHashMap<>();
+    seen.put("city-of-god", 3.5);
+    assertTrue(LetterboxdTracker.findUnannounced(
+        List.of(film("city-of-god", 3.5), film("unrated", null)), seen).isEmpty());
+  }
+
+  @Test
+  void describesARatingForTheLogs() {
+    assertEquals("Some Film 4/5", LetterboxdTracker.describe(bareEvent(4.0), null));
+    assertTrue(LetterboxdTracker.describe(bareEvent(4.0), 3.0).endsWith("4/5, was 3/5"));
+  }
+
+  private static JsonObject film(final String slug, final Double rating) {
+    final JsonObject o = new JsonObject();
+    o.addProperty("slug", slug);
+    o.addProperty("title", slug);
+    if (rating == null) {
+      o.add("rating", com.google.gson.JsonNull.INSTANCE);
+    } else {
+      o.addProperty("rating", rating);
+    }
+    return o;
+  }
 }
