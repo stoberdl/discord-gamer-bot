@@ -1567,8 +1567,11 @@ public final class MessageListener extends ListenerAdapter {
         final String model = opusGuild ? "opus" : "sonnet";
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
             "queued-mention", channel.getId(), userId);
-        final String response = ClaudeCliRunner.runWithTracking(
-            promptText, model, allowedTools, conversationContext, userId);
+        final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
+            promptText, model, allowedTools, conversationContext, userId, null, null,
+            channel.getId(), channel.getGuild().getId());
+        final String response = turn.text();
+        final String sessionId = turn.sessionId();
 
         // Usage exhausted / CLI error -> defer for retry instead of posting the fallback gif
         if (response == null || com.projects.ai.FallbackGif.isFallback(response)) {
@@ -1584,7 +1587,7 @@ public final class MessageListener extends ListenerAdapter {
 
         if (result.hasText()) {
           final String textToSend =
-              com.projects.ai.PersonaStore.appendPersonaFooter(result.text(), null);
+              com.projects.ai.PersonaStore.appendPersonaFooter(result.text(), sessionId);
           // Log with model metadata in header (no footer in body)
           ConversationLogger.logResponse(textToSend, model);
           // Send as reply to the original missed message

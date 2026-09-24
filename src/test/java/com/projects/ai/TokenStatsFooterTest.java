@@ -103,4 +103,18 @@ class TokenStatsFooterTest {
     assertTrue(out.startsWith("answer\n-# tokens: msg 21.5k"), out);
     assertFalse(out.contains("-# tokens:") && out.indexOf("-# tokens:") < out.indexOf("answer"));
   }
+
+  /** Queued replies (sent while the bot was restarting) must take the chat-turn path too. */
+  @Test
+  void queuedMentionPathCarriesSessionForFooter() throws Exception {
+    final String src = Files.readString(Paths.get(
+        "src/main/java/com/projects/listeners/MessageListener.java"));
+    final int start = src.indexOf("void processQueuedMention(");
+    assertTrue(start > 0);
+    final int next = src.indexOf("\n  private ", start + 1);
+    final String body = src.substring(start, next > 0 ? next : src.length());
+    assertTrue(body.contains("ClaudeCliRunner.runChatTurn("), "queued path lost its session");
+    assertFalse(body.contains("runWithTracking("), "queued path went back to text-only execute");
+    assertTrue(body.contains("appendPersonaFooter(result.text(), sessionId)"));
+  }
 }
