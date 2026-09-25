@@ -101,13 +101,36 @@ public final class BotChainStore {
     return response == null ? "" : CMD_PATTERN.matcher(response).replaceAll("").trim();
   }
 
+  /**
+   * The terminal word both bots send, alone, once they agree. The receiving bot logs it and does
+   * not reply, so a finished exchange ends instead of trading acknowledgements until the turn cap.
+   *
+   */
+  public static final String TERMINAL_WORD = "ADJOURNED";
+
   
+  public static final String ADJOURN_NOTE = "[text kept private]"
+      + "[text kept private]" + TERMINAL_WORD + " and nothing"
+      + "[text kept private]";
+
+  
+  public static boolean isAdjourned(final String text) {
+    return text != null
+        && text.replaceAll("[^A-Za-z]", "").equalsIgnoreCase(TERMINAL_WORD)
+        && text.trim().length() <= TERMINAL_WORD.length() + 2;
+  }
+
+  /**
+   * True if the text carries a kill phrase - the configured one, "end chain", or the terminal
+   * word on its own (case-insensitive).
+   */
   public static boolean isKillPhrase(final String text) {
     if (text == null) {
       return false;
     }
     final String lower = text.toLowerCase();
-    return lower.contains(ALWAYS_KILL_PHRASE)
+    return isAdjourned(text)
+        || lower.contains(ALWAYS_KILL_PHRASE)
         || (!killPhrase.isEmpty() && lower.contains(killPhrase.toLowerCase()));
   }
 

@@ -154,4 +154,14 @@ class BotChainStoreTest {
     assertTrue(secondDelay > 0 && secondDelay <= 5_000L,
         "second turn should wait out the cooldown, was " + secondDelay);
   }
+
+  @org.junit.jupiter.api.Test
+  void adjournedAloneEndsTheChainWithoutAReply() {
+    assertTrue(BotChainStore.isAdjourned("ADJOURNED"));
+    assertTrue(BotChainStore.isAdjourned(" adjourned. "));
+    assertFalse(BotChainStore.isAdjourned("we should say ADJOURNED once agreed"));
+    assertTrue(BotChainStore.isKillPhrase("ADJOURNED"));
+    assertFalse(BotChainStore.requestTurn("adjourn-test", "ADJOURNED").allowed());
+    assertFalse(BotChainStore.requestTurn("adjourn-test", "anything else").allowed());
+  }
 }

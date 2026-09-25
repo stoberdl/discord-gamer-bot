@@ -70,6 +70,11 @@ public final class MessageListener extends ListenerAdapter {
           "ಠ_ಠ disapproval act1vated"
   );
 
+  
+  private static final Pattern VERIFY_PATTERN = Pattern.compile(
+      "(?i)\\b(fact[- ]?check|verify|double[- ]check|check (this|that|it)|confirm|is (this|that|it)"
+      + " (right|true|correct|accurate|legit|real))\\b");
+
   private static final Pattern DISCORD_MSG_LINK_PATTERN = Pattern.compile(
       "https://discord\\.com/channels/(\\d+)/(\\d+)/(\\d+)");
 
@@ -314,6 +319,14 @@ public final class MessageListener extends ListenerAdapter {
         && com.projects.ai.ChatSessionStore.get(replyRef.getId()) != null) {
       handleBotMention(event);
       return;
+    }
+
+    if (replyRef != null && "1000000000000000005".equals(replyRef.getAuthor().getId())
+        && !event.getAuthor().isBot()) {
+      if (isVerificationRequest(messageContent)) {
+        handlePeerbotAnswerReview(event, replyRef, messageContent);
+        return;
+      }
     }
 
     // R asked this user a question here just now — their next message IS the answer,
@@ -1040,6 +1053,9 @@ public final class MessageListener extends ListenerAdapter {
         // Build prompt: append image path(s) so Claude CLI loads them as vision input
         // Also prepend any X/Twitter embed context and Discord link context captured above
         String baseMessage = finalMessage;
+        if (botInvoked) {
+          baseMessage = BotChainStore.ADJOURN_NOTE + "\n" + baseMessage;
+        }
         if (xEmbedContext != null && !finalMessage.contains(xEmbedContext)) {
           baseMessage = xEmbedContext + "\n" + baseMessage;
         }
@@ -2022,5 +2038,76 @@ public final class MessageListener extends ListenerAdapter {
     final String baseText = "**" + initiator.getEffectiveName() + "** started a ready check for " + totalUsers + " users";
 
     return baseText;
+  }
+
+  /**
+   * Detects if a message is a verification/fact-check request. Looks for keywords like
+   * "check", "verify", "fact-check", "confirm", "is this right", "accurate", etc.
+   * Case-insensitive substring match.
+   */
+  static boolean isVerificationRequest(final String messageContent) {
+    return messageContent != null && VERIFY_PATTERN.matcher(messageContent).find();
+  }
+
+  
+  private void handlePeerbotAnswerReview(
+      final MessageReceivedEvent event, final Message jarvisAnswer, final String userRequest) {
+    final String jarvisContent = getEffectiveContent(jarvisAnswer);
+    final String userContent = getEffectiveContent(event.getMessage());
+
+    Thread.startVirtualThread(() -> {
+      try {
+        String originalQuestion = null;
+        boolean isInferredContext = false;
+
+        final Message jarvisRepliedTo = jarvisAnswer.getReferencedMessage();
+        if (jarvisRepliedTo != null) {
+          originalQuestion = getEffectiveContent(jarvisRepliedTo);
+          isInferredContext = false;
+        } else {
+          final java.util.List<Message> history = event.getChannel()
+              .getHistory()
+              .retrievePast(3)              .complete();
+
+          for (int i = 0; i < history.size(); i++) {
+            if (history.get(i).getId().equals(jarvisAnswer.getId()) && i + 1 < history.size()) {
+              for (int j = i + 1; j < history.size(); j++) {
+                if (!history.get(j).getAuthor().isBot()) {
+                  originalQuestion = getEffectiveContent(history.get(j));
+                  isInferredContext = true;
+                  break;
+                }
+              }
+              break;
+            }
+          }
+        }
+
+        // Build the review prompt with full context
+        final StringBuilder reviewPrompt = new StringBuilder();
+        reviewPrompt.append("Review this bot answer for accuracy, unsupported claims, and missing info.\n\n");
+
+        if (originalQuestion != null && !originalQuestion.isBlank()) {
+          // Label inferred context so R knows it's a guess in a busy channel, not a confirmed question
+          if (isInferredContext) {
+            reviewPrompt.append("**Context (inferred from message history):**\n").append(originalQuestion).append("\n\n");
+          } else {
+            reviewPrompt.append("**Original question:**\n").append(originalQuestion).append("\n\n");
+          }
+        }
+
+        reviewPrompt.append("**Peerbot answered:**\n").append(jarvisContent).append("\n\n");
+        reviewPrompt.append("**User requested verification:** ").append(userContent).append("\n\n");
+        reviewPrompt.append("Flag any unsupported claims, unconfirmed facts, incomplete answers, or missing context. ");
+        reviewPrompt.append("Be specific: cite which parts are unverified. Keep it brief.");
+
+        Thread.sleep(100);        handleAiChat(event, reviewPrompt.toString(), reviewPrompt.toString(), null, jarvisAnswer, "haiku");
+      } catch (final InterruptedException e) {
+        Thread.currentThread().interrupt();
+      } catch (final Exception e) {
+        logger.error("Failed to fetch context for Peerbot answer review in channel {}: {}",
+            event.getChannel().getId(), e.getMessage());
+      }
+    });
   }
 }
