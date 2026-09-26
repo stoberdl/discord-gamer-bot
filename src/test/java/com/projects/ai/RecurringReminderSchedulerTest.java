@@ -252,7 +252,7 @@ class RecurringReminderSchedulerTest {
 
     for (final JsonObject r : new JsonObject[] {halfPast, hourly}) {
       final String id = r.get("id").getAsString();
-      assertTrue(!r.has("enabled") || r.get("enabled").getAsBoolean(), id + " must stay enabled");
+      assertTrue(r.has("enabled") && !r.get("enabled").getAsBoolean(), id + " must stay disabled");
       assertEquals("random_word", r.get("source").getAsString(), id + " source");
       assertEquals("100000000000000023", r.get("userId").getAsString(), id + " DM target");
       assertEquals("America/New_York", r.get("zone").getAsString(), id + " zone");
