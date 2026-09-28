@@ -478,6 +478,19 @@ class PersonaStoreTest {
         "rotation is an order, so a spell that does not fit gets forced in anyway");
   }
 
+  
+  @Test
+  void tellRotationReachesEveryKindOnTheMenu() throws IOException {
+    final List<String> kinds =
+        PersonaStore.tellKinds(Files.readString(DIR.resolve("doakes.md")));
+    assertTrue(kinds.size() > 4, "doakes menu too short to test reach: " + kinds);
+    final java.util.Set<String> seen = new HashSet<>();
+    for (int i = 0; i < 300; i++) {
+      seen.add(steeredTell(PersonaStore.typingAnchor("doakes")));
+    }
+    assertEquals(new HashSet<>(kinds), seen, "rotation never reached some tells");
+  }
+
   /** Bounded like the emoji memory: it steers off the last few, it does not accumulate forever. */
   @Test
   void tellRotationMemoryIsBounded() {

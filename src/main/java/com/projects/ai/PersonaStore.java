@@ -334,7 +334,20 @@ public final class PersonaStore {
     return List.copyOf(kinds);
   }
 
-  
+  /**
+   * Steers this message toward a tell the last few messages did not use, the same way
+   * {@link PersonaEmojis#promptBlock} steers away from the faces just used.
+   *
+   * <p>The emoji hint can report what was actually used because an emoji is a token you can find in
+   * the finished text. A tell is a sentence and there is nothing reliable to match on, so this
+   * rotates by <em>assignment</em> instead: it hands out a random kind that was not assigned
+   * recently and remembers it. The effect is the one that matters, which is that the same tell does not turn up
+   * three replies running and quietly become a signature.
+   *
+   * <p>Deliberately a lean rather than an order. A spell that does not connect to what is being
+   * discussed is worse than no spell, so the message is allowed to reach for another kind, just not
+   * for one of the recent ones.
+   */
   private static String tellRotation(final List<String> tells) {
     if (tells.isEmpty()) {
       return "";
@@ -342,13 +355,15 @@ public final class PersonaStore {
     final String pick;
     final List<String> recent;
     synchronized (RECENT_TELLS) {
-      String chosen = null;
+      final List<String> fresh = new ArrayList<>();
       for (final String kind : tells) {
         if (!RECENT_TELLS.contains(kind)) {
-          chosen = kind;
-          break;
+          fresh.add(kind);
         }
       }
+      String chosen = fresh.isEmpty()
+          ? null
+          : fresh.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(fresh.size()));
       if (chosen == null) {
         chosen = RECENT_TELLS.peekLast();
       }
