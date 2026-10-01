@@ -28,6 +28,14 @@ public final class BotChainStore {
   /** A chain with no reply for this long is considered over; the next peer message starts a new one. */
   static final long CHAIN_IDLE_RESET_MS = 30 * 60 * 1000L;
 
+  /**
+   * A peer bot OPENING a new conversation (it addressed R fresh - "R ...", an @-mention - rather
+   * than replying to one of R's messages) restarts a stopped chain once the last turn is at least
+   * this old, so an earlier ADJOURNED / turn cap does not mute it for half an hour.
+   *
+   */
+  static final long OPENER_RESTART_MS = 2 * 60 * 1000L;
+
   
   public static final String PEERBOT_BOT_ID = "1000000000000000005";
 
@@ -151,6 +159,14 @@ public final class BotChainStore {
    * wait first so replies stay paced.
    */
   public static Turn requestTurn(final String chainId, final String peerText) {
+    return requestTurn(chainId, peerText, false);
+  }
+
+  /**
+   * As {@link #requestTurn(String, String)}; {@code opener} marks a message that addresses R fresh
+   * instead of replying to it, which may restart a stopped chain (see {@link #OPENER_RESTART_MS}).
+   */
+  public static Turn requestTurn(final String chainId, final String peerText, final boolean opener) {
     if (isKillPhrase(peerText)) {
       stop(chainId);
       logger.info("[BOT-CHAIN] kill phrase in {} - chain stopped", chainId);
@@ -158,7 +174,10 @@ public final class BotChainStore {
     }
     final long now = System.currentTimeMillis();
     final Chain chain = CHAINS.compute(chainId, (k, existing) ->
-        existing != null && now - existing.lastReplyAt < CHAIN_IDLE_RESET_MS ? existing : new Chain());
+        existing == null
+            || now - existing.lastReplyAt >= CHAIN_IDLE_RESET_MS
+            || (opener && existing.stopped && now - existing.lastReplyAt >= OPENER_RESTART_MS)
+            ? new Chain() : existing);
     synchronized (chain) {
       if (chain.stopped) {
         return new Turn(false, 0, "chain stopped");
@@ -212,6 +231,16 @@ public final class BotChainStore {
   }
 
   /** Test hook - env vars can't be set from a unit test, so let tests install a config directly. */
+  /** Test hook - pretend the last turn in this chain happened {@code agoMs} ago. */
+  static void ageChain(final String chainId, final long agoMs) {
+    final Chain chain = CHAINS.get(chainId);
+    if (chain != null) {
+      synchronized (chain) {
+        chain.lastReplyAt = System.currentTimeMillis() - agoMs;
+      }
+    }
+  }
+
   static void configure(final Set<String> peers, final int turnCap, final long cooldown,
       final String kill) {
     peerBotIds = Set.copyOf(peers);

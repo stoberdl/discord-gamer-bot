@@ -77,4 +77,15 @@ class RTriggerPrefixTest {
     org.junit.jupiter.api.Assertions.assertTrue(MessageListener.startsNewReadyCheck("in"));
     org.junit.jupiter.api.Assertions.assertTrue(MessageListener.startsNewReadyCheck("at"));
   }
+
+  @Test
+  @DisplayName("a peer bot's 'R, ...' / 'R? ...' opener still parses as the R trigger")
+  void peerTriggerPunctuationNormalised() {
+    org.junit.jupiter.api.Assertions.assertEquals("what's up",
+        MessageListener.parseRTrigger(MessageListener.normalisePeerTrigger("R, what's up")).text());
+    org.junit.jupiter.api.Assertions.assertEquals("thoughts?",
+        MessageListener.parseRTrigger(MessageListener.normalisePeerTrigger("R? thoughts?")).text());
+    org.junit.jupiter.api.Assertions.assertNull(
+        MessageListener.parseRTrigger(MessageListener.normalisePeerTrigger("Really, no")));
+  }
 }

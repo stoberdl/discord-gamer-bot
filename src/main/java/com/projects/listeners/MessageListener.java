@@ -162,7 +162,7 @@ public final class MessageListener extends ListenerAdapter {
         : ref != null && com.projects.ai.ChatSessionStore.get(ref.getMessageId()) != null;
 
     final String peerContent = getEffectiveContent(event.getMessage());
-    final RTrigger peerTrigger = parseRTrigger(peerContent);
+    final RTrigger peerTrigger = parseRTrigger(normalisePeerTrigger(peerContent));
     final boolean mentionsUs = event.getMessage().getMentions().isMentioned(event.getJDA().getSelfUser());
     final boolean invokesUs = repliesToUs || mentionsUs || peerTrigger != null;
     if (!BotChainStore.isChainTrigger(event.getAuthor().getId(), invokesUs)) {
@@ -172,7 +172,7 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
     final String chainId = event.getChannel().getId();
-    final BotChainStore.Turn turn = BotChainStore.requestTurn(chainId, peerContent);
+    final BotChainStore.Turn turn = BotChainStore.requestTurn(chainId, peerContent, !repliesToUs);
     if (!turn.allowed()) {
       logger.info("[BOT-CHAIN] ignoring {} in #{}: {}",
           event.getAuthor().getName(), event.getChannel().getName(), turn.reason());
@@ -838,6 +838,11 @@ public final class MessageListener extends ListenerAdapter {
   record RTrigger(String model, String text) {}
 
   
+  /** "R, hi" / "R: hi" / "R? hi" -> "R hi", so a peer bot's opener parses as the R trigger. */
+  static String normalisePeerTrigger(final String content) {
+    return content == null ? null : content.replaceFirst("^\\s*([Rr])[,:?!.]\\s+", "$1 ");
+  }
+
   static RTrigger parseRTrigger(final String content) {
     if (content == null) {
       return null;

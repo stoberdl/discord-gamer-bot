@@ -164,4 +164,18 @@ class BotChainStoreTest {
     assertFalse(BotChainStore.requestTurn("adjourn-test", "ADJOURNED").allowed());
     assertFalse(BotChainStore.requestTurn("adjourn-test", "anything else").allowed());
   }
+
+  @Test
+  @DisplayName("A fresh opener restarts a stopped chain after a short pause, replies do not")
+  void freshOpenerRestartsStoppedChain() {
+    assertTrue(BotChainStore.requestTurn("open-test", "R what's the meta").allowed());
+    assertFalse(BotChainStore.requestTurn("open-test", "ADJOURNED").allowed());
+    // Straight away, even an opener is still blocked - that is the loop guard.
+    assertFalse(BotChainStore.requestTurn("open-test", "R new topic", true).allowed());
+    BotChainStore.ageChain("open-test", BotChainStore.OPENER_RESTART_MS + 1_000L);
+    // A reply into the dead chain stays ignored, a fresh opener starts a new one.
+    assertFalse(BotChainStore.requestTurn("open-test", "replying anyway", false).allowed());
+    assertTrue(BotChainStore.requestTurn("open-test", "R new topic", true).allowed());
+    assertEquals(1, BotChainStore.turns("open-test"));
+  }
 }
