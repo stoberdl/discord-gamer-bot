@@ -343,7 +343,7 @@ public final class LeagueMatchTracker {
       Set.of(800, 810, 820, 830, 840, 850, 860, 870, 880, 890);
 
   /** True for bot / co-op vs AI / tutorial games, which should not be analyzed or logged. */
-  private static boolean isBotGame(final int queueId, final String gameType) {
+  static boolean isBotGame(final int queueId, final String gameType) {
     return BOT_QUEUE_IDS.contains(queueId) || "TUTORIAL_GAME".equals(gameType);
   }
 
@@ -502,7 +502,7 @@ public final class LeagueMatchTracker {
   }
 
   /** Maps a queueId to a readable label, falling back to the title-cased game mode. */
-  private static String queueName(final int queueId, final String gameMode) {
+  static String queueName(final int queueId, final String gameMode) {
     return switch (queueId) {
       case 420 -> "Ranked Solo/Duo";
       case 440 -> "Ranked Flex";
@@ -513,7 +513,7 @@ public final class LeagueMatchTracker {
       case 710 -> "Ranked 5v5";
       case 1700 -> "Arena";
       case 900, 1900 -> "URF";
-      default -> {
+      case 0, 3100 -> "Custom";      default -> {
         if (gameMode == null || gameMode.isEmpty()) {
           yield "Summoner's Rift";
         }
