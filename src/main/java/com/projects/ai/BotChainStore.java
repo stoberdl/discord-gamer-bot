@@ -116,15 +116,28 @@ public final class BotChainStore {
    */
   public static final String TERMINAL_WORD = "ADJOURNED";
 
-  
-  public static final String ADJOURN_NOTE = "[text kept private]"
-      + "[text kept private]" + TERMINAL_WORD + " and nothing"
-      + "[text kept private]";
+  /**
+   * Told to R on every bot-invoked turn so it emits {@link #TERMINAL_WORD} instead of small talk.
+   *
+   */
+  public static final String ADJOURN_NOTE = "[Peer bot turn. Do not adjourn early: if the other"
+      + " bot dodged the question, contradicted itself, made a claim it has not backed up, or the"
+      + " original ask is still unresolved, push on that like an investigator and make it answer."
+      + " Only once the matter is genuinely settled and there is nothing left to say, reply with"
+      + " exactly " + TERMINAL_WORD + " and nothing else. Never answer an acknowledgement with"
+      + " another acknowledgement.]";
 
-  
+  /**
+   * True if the message is the terminal word alone (case-insensitive, punctuation ignored).
+   * "ADJOURN" counts too.
+   *
+   */
   public static boolean isAdjourned(final String text) {
-    return text != null
-        && text.replaceAll("[^A-Za-z]", "").equalsIgnoreCase(TERMINAL_WORD)
+    if (text == null) {
+      return false;
+    }
+    final String letters = text.replaceAll("[^A-Za-z]", "");
+    return (letters.equalsIgnoreCase(TERMINAL_WORD) || letters.equalsIgnoreCase("ADJOURN"))
         && text.trim().length() <= TERMINAL_WORD.length() + 2;
   }
 

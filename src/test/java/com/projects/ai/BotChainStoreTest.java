@@ -166,6 +166,23 @@ class BotChainStoreTest {
   }
 
   @Test
+  @DisplayName("ADJOURN without the -ED also ends the chain with no reply")
+  void adjournShortFormEndsTheChain() {
+    assertTrue(BotChainStore.isAdjourned("ADJOURN"));
+    assertTrue(BotChainStore.isAdjourned("adjourn."));
+    assertFalse(BotChainStore.isAdjourned("adjourn when agreed"));
+    assertTrue(BotChainStore.isKillPhrase("ADJOURN"));
+    assertFalse(BotChainStore.requestTurn("adjourn-short-test", "ADJOURN").allowed());
+  }
+
+  @Test
+  @DisplayName("The peer-turn note tells R to press before adjourning")
+  void adjournNotePushesBeforeAgreeing() {
+    assertTrue(BotChainStore.ADJOURN_NOTE.contains("Do not adjourn early"));
+    assertTrue(BotChainStore.ADJOURN_NOTE.contains(BotChainStore.TERMINAL_WORD));
+  }
+
+  @Test
   @DisplayName("A fresh opener restarts a stopped chain after a short pause, replies do not")
   void freshOpenerRestartsStoppedChain() {
     assertTrue(BotChainStore.requestTurn("open-test", "R what's the meta").allowed());
