@@ -69,5 +69,6 @@ class PersonaMoodTest {
     assertTrue(p.contains("logs/conversations/2026-10-07.md"));
     assertTrue(p.contains("Retired today"));
     assertTrue(p.contains("faithful to the source material"));
+    assertTrue(p.contains("No mood takes away his bark"));
   }
 }

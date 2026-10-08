@@ -121,8 +121,28 @@ public final class PersonaMood {
 
   static String prompt(final String persona, final String mood, final String yesterday) {
     return """
-[text kept private]
-""".formatted(persona, yesterday, mood);
+        Read personas/%1$s.md - that character is who the bot plays. Then Grep \
+        logs/conversations/%2$s.md (and the day before if that is thin) for the bot's replies \
+        (lines after "**R (bot)**") to see how it actually talked.
+
+        Today's mood for this character: %3$s.
+
+        Write a markdown block with exactly these parts, under 250 words total:
+        ## Today
+        Two or three sentences, in plain description, of what is going on with him today and how \
+        it changes delivery: shorter or longer fuse, more or less suspicion, what he picks at. Stay \
+        faithful to the source material's version of the character: how he really acts and speaks \
+        on the show, his real mannerisms, not a parody. The mood is a tint, not a new person. \
+        No mood takes away his bark: a quiet or cold day still snaps when pushed, and never has \
+        him narrating his own composure or explaining his jokes.
+        ## Fresh lines
+        Four or five new first-person lines in today's mood that he has NOT said in the logs.
+        ## Retired today
+        Up to six phrases, openers or bits you saw repeated in his recent replies. Quote them. \
+        He does not use these today.
+
+        No em dashes. Output only the block.
+        """.formatted(persona, yesterday, mood);
   }
 
   /** The stored overlay: a Mood line Java can read back tomorrow, then Claude's block. */

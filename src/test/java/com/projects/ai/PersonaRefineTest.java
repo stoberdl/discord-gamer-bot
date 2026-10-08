@@ -62,6 +62,7 @@ class PersonaRefineTest {
     assertTrue(p.contains("personas/doakes.md"));
     assertTrue(p.contains("logs/conversations/*.md"));
     assertTrue(p.contains("personas/README.md"));
+    assertTrue(p.contains("give him back his real fuse"));
     assertFalse(p.contains("—"));
     assertTrue(PersonaRefine.avatarPrompt("doakes", tmp).contains(tmp.toAbsolutePath().toString()));
   }
