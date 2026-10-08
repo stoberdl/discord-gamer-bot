@@ -1,0 +1,158 @@
+package com.projects.ai;
+
+import com.projects.botconfig.AppPaths;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import javax.imageio.ImageIO;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+
+public final class PersonaRefine {
+
+  private static final Logger logger = LoggerFactory.getLogger(PersonaRefine.class);
+  private static final ZoneId EST = ZoneId.of("America/New_York");
+  static final Path PERSONAS = Paths.get(AppPaths.PROJECT_DIR, "personas");
+  static final Path JOURNAL_DIR = Paths.get(AppPaths.PROJECT_DIR, "data", "persona_refinements");
+  private static final Path AVATARS = PERSONAS.resolve("avatars");
+  private static final List<String> REQUIRED =
+      List.of("## Voice", "## Typing", "## Sample lines", "## Scenes", "Under information load");
+  private static final Pattern IMAGE_LINE = Pattern.compile("(?m)^IMAGE: *(\\S+)\\s*$");
+
+  private static final String SYSTEM_PROMPT =
+      "You maintain a Discord bot's roleplay persona file. Use your tools to read the files you "
+      + "are pointed to and do the work, then reply with ONLY what is asked for. Never use an em "
+      + "dash anywhere.";
+
+  private PersonaRefine() {}
+
+  
+  static void run(final String persona) {
+    try {
+      refineFile(persona);
+    } catch (final Exception e) {
+      logger.warn("Persona refine failed for {}: {}", persona, e.getMessage());
+    }
+    try {
+      refreshAvatar(persona);
+    } catch (final Exception e) {
+      logger.warn("Persona avatar refresh failed for {}: {}", persona, e.getMessage());
+    }
+  }
+
+  private static void refineFile(final String persona) throws IOException {
+    final Path file = PERSONAS.resolve(persona + ".md");
+    if (!Files.exists(file)) {
+      return;
+    }
+    final String before = Files.readString(file, StandardCharsets.UTF_8);
+    Files.createDirectories(JOURNAL_DIR);
+    final Path backup = JOURNAL_DIR.resolve(persona + ".md.bak");
+    Files.copy(file, backup, StandardCopyOption.REPLACE_EXISTING);
+    ClaudeCallLog.markProgrammatic("persona-refine");
+    final String out = ClaudeCliRunner.runWaiting(refinePrompt(persona), "opus",
+        "Read,Grep,Glob,Edit", null, 900, SYSTEM_PROMPT);
+    final String after = Files.readString(file, StandardCharsets.UTF_8);
+    final String problem = validate(before, after);
+    if (problem != null) {
+      Files.copy(backup, file, StandardCopyOption.REPLACE_EXISTING);
+      logger.warn("Persona refine for {} rolled back: {}", persona, problem);
+      return;
+    }
+    if (out != null && !out.isBlank() && !after.equals(before)) {
+      Files.createDirectories(JOURNAL_DIR);
+      Files.writeString(JOURNAL_DIR.resolve(persona + ".md"),
+          "## " + LocalDate.now(EST) + "\n\n" + out.strip().replace("—", " - ") + "\n\n",
+          StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+      logger.info("Persona {} refined ({} -> {} chars)", persona, before.length(), after.length());
+    }
+  }
+
+  
+  static String validate(final String before, final String after) {
+    if (after == null || !after.startsWith("# ")) {
+      return "lost the # Name first line";
+    }
+    for (final String section : REQUIRED) {
+      if (!after.contains(section)) {
+        return "lost " + section;
+      }
+    }
+    if (after.indexOf('—') >= 0) {
+      return "em dash";
+    }
+    if (after.length() < before.length() * 0.7 || after.length() > before.length() * 1.3) {
+      return "size swung from " + before.length() + " to " + after.length();
+    }
+    return null;
+  }
+
+  static String refinePrompt(final String persona) {
+    return """
+[text kept private]
+""".formatted(persona);
+  }
+
+  private static void refreshAvatar(final String persona) throws IOException {
+    final Path tmpDir = Files.createTempDirectory("persona-avatar-");
+    ClaudeCallLog.markProgrammatic("persona-avatar");
+    final String out = ClaudeCliRunner.runWaiting(avatarPrompt(persona, tmpDir), "sonnet",
+        "Read,Grep,Glob,WebSearch,WebFetch,Bash", null, 600, SYSTEM_PROMPT);
+    final Path image = imagePath(out, tmpDir);
+    if (image == null) {
+      logger.warn("Persona avatar for {}: no verified image came back", persona);
+      return;
+    }
+    final BufferedImage img = ImageIO.read(image.toFile());
+    if (img == null || Math.min(img.getWidth(), img.getHeight()) < 128) {
+      logger.warn("Persona avatar for {}: {} is not a usable image", persona, image);
+      return;
+    }
+    Files.createDirectories(AVATARS);
+    for (final String ext : new String[] {".png", ".jpg", ".jpeg", ".gif"}) {
+      Files.deleteIfExists(AVATARS.resolve(persona + ext));
+    }
+    ImageIO.write(img, "png", AVATARS.resolve(persona + ".png").toFile());
+    PersonaAvatar.forceReapply(persona);
+    logger.info("Persona avatar for {} replaced from {}", persona, image.getFileName());
+  }
+
+  /** The IMAGE: path from Claude's reply, only if it really is inside the temp dir we gave it. */
+  static Path imagePath(final String out, final Path tmpDir) {
+    if (out == null) {
+      return null;
+    }
+    final Matcher m = IMAGE_LINE.matcher(out);
+    if (!m.find()) {
+      return null;
+    }
+    final Path p = Paths.get(m.group(1)).toAbsolutePath().normalize();
+    return p.startsWith(tmpDir.toAbsolutePath().normalize()) && Files.isRegularFile(p) ? p : null;
+  }
+
+  static String avatarPrompt(final String persona, final Path tmpDir) {
+    return """
+        Read personas/%1$s.md to see which character this is, and data/persona_moods/%1$s.md if \
+        it exists for today's mood. Find a NEW profile picture of that exact character (the real \
+        character from the show/source, a still, screenshot, or art) that fits today's mood. Use \
+        WebSearch/WebFetch to find a direct image URL, download it with Bash curl into %2$s, then \
+        Read the downloaded file to look at it and confirm it really is that character, the face \
+        is clearly visible, and it would read well as a small square avatar. If not, try another. \
+        Do not reuse personas/avatars/%1$s.png.
+
+        Reply with exactly one line: IMAGE: <absolute path of the verified file>
+        or NONE if you could not find a good one.
+        """.formatted(persona, tmpDir.toAbsolutePath());
+  }
+}

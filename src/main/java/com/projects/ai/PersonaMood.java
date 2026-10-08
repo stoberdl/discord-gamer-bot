@@ -74,6 +74,10 @@ public final class PersonaMood {
   }
 
   static void refreshAll() {
+    final String active = PersonaRotation.activePersona();
+    if (active != null) {
+      PersonaRefine.run(active);
+    }
     for (final String persona : PersonaStore.available()) {
       try {
         refresh(persona, new Random());

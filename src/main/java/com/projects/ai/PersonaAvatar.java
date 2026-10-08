@@ -191,6 +191,17 @@ public final class PersonaAvatar {
     }
   }
 
+  
+  public static void forceReapply(final String personaName) {
+    loadState();
+    synchronized (PersonaAvatar.class) {
+      if (personaName.equals(current)) {
+        current = null;
+      }
+    }
+    applyAsync(personaName);
+  }
+
   /** Test hook: reset the in-memory view without touching Discord. */
   static synchronized void resetForTest(final String wearing, final Instant changedAt) {
     stateLoaded = true;
