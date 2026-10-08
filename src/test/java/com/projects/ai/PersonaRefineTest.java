@@ -21,6 +21,17 @@ class PersonaRefineTest {
       + "## Typing\nfull stops.\n## Sample lines\n> Get out.\n## Scenes\n> scene\n";
 
   @Test
+  void avatarsAreCroppedSquareKeepingTheFaceHigh() {
+    final java.awt.image.BufferedImage tall =
+        new java.awt.image.BufferedImage(270, 340, java.awt.image.BufferedImage.TYPE_INT_RGB);
+    tall.setRGB(135, 170, 0xFF0000);
+    final java.awt.image.BufferedImage sq = PersonaRefine.squareCrop(tall);
+    assertEquals(270, sq.getWidth());
+    assertEquals(270, sq.getHeight());
+    assertEquals(0xFF0000, sq.getRGB(135, 170 - 70 / 6) & 0xFFFFFF);
+  }
+
+  @Test
   void acceptsAValidRefinement() {
     assertNull(PersonaRefine.validate(GOOD, GOOD.replace("Get out.", "Out of my scene.")));
   }

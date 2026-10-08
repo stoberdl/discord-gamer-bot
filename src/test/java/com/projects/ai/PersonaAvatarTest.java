@@ -54,10 +54,21 @@ class PersonaAvatarTest {
   /** The continuing-conversation case: same character every turn must never hit the API. */
   @Test
   void wearingTheSamePersonaIsANoOp() {
-    PersonaAvatar.resetForTest("riddim", Instant.now().minus(3, ChronoUnit.HOURS));
+    PersonaAvatar.resetForTest("riddim", Instant.now());
     assertFalse(PersonaAvatar.wouldSwapForTest("riddim"));
     PersonaAvatar.applyAsync("riddim");
     assertEquals("riddim", PersonaAvatar.currentForTest());
+  }
+
+  
+  @Test
+  void aRewrittenFaceFileCountsAsAChange(@TempDir final Path tmp) throws Exception {
+    final java.io.File f = tmp.resolve("x.png").toFile();
+    java.nio.file.Files.writeString(f.toPath(), "x");
+    final Instant written = Instant.ofEpochMilli(f.lastModified());
+    assertTrue(PersonaAvatar.imageChangedSince(f, written.minus(1, ChronoUnit.HOURS)));
+    assertFalse(PersonaAvatar.imageChangedSince(f, written.plus(1, ChronoUnit.SECONDS)));
+    assertFalse(PersonaAvatar.imageChangedSince(null, Instant.EPOCH));
   }
 
   @Test

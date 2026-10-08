@@ -58,10 +58,10 @@ public final class PersonaAvatar {
       return;
     }
     loadState();
-    if (personaName.equals(current)) {
+    final File image = imageFor(personaName);
+    if (personaName.equals(current) && !imageChangedSince(image, lastChange)) {
       pending = null;      return;
     }
-    final File image = imageFor(personaName);
     if (image == null) {
       return;
     }
@@ -118,6 +118,11 @@ public final class PersonaAvatar {
   }
 
   /** The image on disk for a character, or null when it has none (which is not an error). */
+  /** True when the face file on disk was written after {@code since}, i.e. it is not what's up. */
+  static boolean imageChangedSince(final File image, final Instant since) {
+    return image != null && image.lastModified() > since.toEpochMilli();
+  }
+
   private static File imageFor(final String personaName) {
     for (final String ext : new String[] {".png", ".jpg", ".jpeg", ".gif"}) {
       final File f = DIR.resolve(personaName + ext).toFile();
@@ -225,7 +230,10 @@ public final class PersonaAvatar {
 
   
   static boolean wouldSwapForTest(final String personaName) {
-    if (personaName == null || personaName.isEmpty() || personaName.equals(current)) {
+    if (personaName == null || personaName.isEmpty()) {
+      return false;
+    }
+    if (personaName.equals(current) && !imageChangedSince(imageFor(personaName), lastChange)) {
       return false;
     }
     final Instant now = Instant.now();

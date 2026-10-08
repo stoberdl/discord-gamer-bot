@@ -123,9 +123,20 @@ public final class PersonaRefine {
     for (final String ext : new String[] {".png", ".jpg", ".jpeg", ".gif"}) {
       Files.deleteIfExists(AVATARS.resolve(persona + ext));
     }
-    ImageIO.write(img, "png", AVATARS.resolve(persona + ".png").toFile());
+    ImageIO.write(squareCrop(img), "png", AVATARS.resolve(persona + ".png").toFile());
     PersonaAvatar.forceReapply(persona);
     logger.info("Persona avatar for {} replaced from {}", persona, image.getFileName());
+  }
+
+  /** Largest square, centred sideways but kept high, because portraits put the face near the top. */
+  static BufferedImage squareCrop(final BufferedImage img) {
+    final int side = Math.min(img.getWidth(), img.getHeight());
+    final BufferedImage out = new BufferedImage(side, side, BufferedImage.TYPE_INT_ARGB);
+    final java.awt.Graphics2D g = out.createGraphics();
+    g.drawImage(img.getSubimage((img.getWidth() - side) / 2, (img.getHeight() - side) / 6,
+        side, side), 0, 0, null);
+    g.dispose();
+    return out;
   }
 
   /** The IMAGE: path from Claude's reply, only if it really is inside the temp dir we gave it. */
