@@ -322,14 +322,26 @@ public final class LeagueMatchTracker {
         return false;
       }
 
-      final String body = ImpactScore.decorate(
-          analysis, matchData.get(), timeline.orElse(null), trackedNames);
-
-      logger.debug("League tracker: building title for match {}", matchId);
-      final String title = buildTitle(matchId, matchJson, trackedRiotIds);
-      logger.debug("League tracker: posting analysis for match {} to channel", matchId);
-      postToChannel(title != null ? title + "\n\n" + body : body,
-          trackedRiotIds.size(), matchId, trackedRiotIds);
+      // Persona emoji (":doakes_stare:") only render as real <:name:id> tags.
+      final String resolved = com.projects.ai.PersonaEmojis.resolve(analysis);
+      logger.debug("League tracker: collecting ranks for match {}", matchId);
+      final RankInfo ranks = collectRanks(matchJson, trackedRiotIds);
+      final List<net.dv8tion.jda.api.entities.MessageEmbed> card = MatchCard.build(
+          matchData.get(), timeline.orElse(null), resolved, ranks.byPuuid(), ranks.lobbyAvg());
+      if (!card.isEmpty()) {
+        logger.debug("League tracker: posting card ({} embed(s)) for match {}", card.size(),
+            matchId);
+        postCard(card, matchId, trackedRiotIds);
+      } else {
+        // Untagged output: old text post, dpm.lol-style impact score on the coaching headers
+        logger.warn("League tracker: analysis for {} didn't parse into a card, posting text",
+            matchId);
+        final String body = ImpactScore.decorate(
+            resolved, matchData.get(), timeline.orElse(null), trackedNames);
+        final String title = buildTitle(matchId, matchJson, ranks);
+        postToChannel(title != null ? title + "\n\n" + body : body,
+            trackedRiotIds.size(), matchId, trackedRiotIds);
+      }
       logger.info("League tracker: posted analysis for match {}", matchId);
       return true;
     } catch (final RuntimeException e) {
@@ -392,27 +404,37 @@ public final class LeagueMatchTracker {
 
   private static final Map<String, CachedRank> RANK_CACHE = new ConcurrentHashMap<>();
   private static final long RANK_TTL_MS = 2 * 60 * 60 * 1000L;
-  
-  private static String buildTitle(final String matchId, final JsonObject matchJson,
+  /** Tracked players' rank/LP keyed by PUUID, plus the lobby's average rank (null if unknown). */
+  record RankInfo(Map<String, MatchCard.Tracked> byPuuid, String lobbyAvg) {}
+
+  /**
+   * Looks up every participant's solo rank (cached; tracked players fresh so back-to-back
+   * games show accurate LP deltas) and records the tracked players' rank + LP change. Every
+   * tracked participant is in the map even when a lookup fails.
+   */
+  private static RankInfo collectRanks(final JsonObject matchJson,
       final Set<String> trackedRiotIds) {
+    final Map<String, MatchCard.Tracked> byPuuid = new java.util.LinkedHashMap<>();
+    final Set<String> trackedPuuids = new HashSet<>();
+    for (final String riotId : trackedRiotIds) {
+      final String p = puuidCache.get(riotId);
+      if (p != null) {
+        trackedPuuids.add(p);
+      }
+    }
     try {
       final JsonObject info = matchJson.getAsJsonObject("info");
-
-      final Set<String> trackedPuuids = new HashSet<>();
-      for (final String riotId : trackedRiotIds) {
-        final String p = puuidCache.get(riotId);
-        if (p != null) {
-          trackedPuuids.add(p);
-        }
-      }
-
       // LP delta only makes sense for ranked solo (420); a normal game never moves solo rank.
       final boolean rankedSolo = info.has("queueId") && info.get("queueId").getAsInt() == 420;
-
       final JsonArray participants = info.getAsJsonArray("participants");
+      for (int i = 0; i < participants.size(); i++) {
+        final JsonObject p = participants.get(i).getAsJsonObject();
+        final String puuid = p.has("puuid") ? p.get("puuid").getAsString() : "";
+        if (trackedPuuids.contains(puuid)) {
+          byPuuid.put(puuid, new MatchCard.Tracked("Unranked", ""));
+        }
+      }
       final List<Integer> allRungs = new ArrayList<>();
-      final List<String> trackedParts = new ArrayList<>();
-
       for (int i = 0; i < participants.size(); i++) {
         final JsonObject p = participants.get(i).getAsJsonObject();
         final String puuid = p.has("puuid") ? p.get("puuid").getAsString() : "";
@@ -422,19 +444,46 @@ public final class LeagueMatchTracker {
         final boolean tracked = trackedPuuids.contains(puuid);
         final Optional<LeagueRank.Rank> rank = tracked ? lookupRankFresh(puuid) : lookupRank(puuid);
         rank.ifPresent(r -> allRungs.add(r.rung()));
-
         if (tracked) {
-          final String name = p.has("riotIdGameName")
-              ? p.get("riotIdGameName").getAsString() : "Unknown";
-          final String champ = p.has("championName")
-              ? p.get("championName").getAsString() : "?";
-          final String rankStr = rank.map(LeagueRank.Rank::pretty).orElse("Unranked");
-          final boolean win = p.has("win") && p.get("win").getAsBoolean();
-          final String lp = rankedSolo ? lpDelta(puuid, rank.orElse(null)) : "";
-          trackedParts.add("**" + name + "** " + champ + " · " + rankStr
-              + " · " + (win ? "W" : "L") + lp);
+          byPuuid.put(puuid, new MatchCard.Tracked(
+              rank.map(LeagueRank.Rank::pretty).orElse("Unranked"),
+              rankedSolo ? lpDelta(puuid, rank.orElse(null)) : ""));
         }
       }
+      return new RankInfo(byPuuid, LeagueRank.averageRank(allRungs));
+    } catch (final RuntimeException e) {
+      logger.warn("League tracker: rank lookup failed", e);
+      return new RankInfo(byPuuid, null);
+    }
+  }
+
+  /**
+   * Text-fallback title: match type, time, each tracked player with their champion and solo
+   * rank, and the lobby's average rank - separated by bars. Returns null on failure so the
+   * analysis still posts without a title.
+   */
+  private static String buildTitle(final String matchId, final JsonObject matchJson,
+      final RankInfo ranks) {
+    try {
+      final JsonObject info = matchJson.getAsJsonObject("info");
+      final JsonArray participants = info.getAsJsonArray("participants");
+      final List<String> trackedParts = new ArrayList<>();
+      for (int i = 0; i < participants.size(); i++) {
+        final JsonObject p = participants.get(i).getAsJsonObject();
+        final String puuid = p.has("puuid") ? p.get("puuid").getAsString() : "";
+        final MatchCard.Tracked t = ranks.byPuuid().get(puuid);
+        if (t == null) {
+          continue;
+        }
+        final String name = p.has("riotIdGameName")
+            ? p.get("riotIdGameName").getAsString() : "Unknown";
+        final String champ = p.has("championName")
+            ? p.get("championName").getAsString() : "?";
+        final boolean win = p.has("win") && p.get("win").getAsBoolean();
+        trackedParts.add("**" + name + "** " + champ + " · " + t.rank()
+            + " · " + (win ? "W" : "L") + t.lp());
+      }
+      final String lobby = ranks.lobbyAvg() != null ? ranks.lobbyAvg() : "?";
 
       final int queueId = info.has("queueId") ? info.get("queueId").getAsInt() : 0;
       final String gameMode = info.has("gameMode") ? info.get("gameMode").getAsString() : "";
@@ -446,9 +495,9 @@ public final class LeagueMatchTracker {
       sb.append('\n');
       if (!trackedParts.isEmpty()) {
         sb.append(String.join("  |  ", trackedParts));
-        sb.append("  |  Lobby Avg: ").append(LeagueRank.averageRank(allRungs));
+        sb.append("  |  Lobby Avg: ").append(lobby);
       } else {
-        sb.append("Lobby Avg: ").append(LeagueRank.averageRank(allRungs));
+        sb.append("Lobby Avg: ").append(lobby);
       }
       sb.append("\n-# ");
       if (dur > 0) {
@@ -524,6 +573,44 @@ public final class LeagueMatchTracker {
 
   /** Delay between successive Discord sends to avoid hitting rate limits. */
   private static final long POST_DELAY_MS = 1200;
+
+  /**
+   * Posts the match card, one embed per message; the last one gets the ⚔️ reaction and is
+   * remembered for the on-demand build analysis.
+   */
+  private static void postCard(final List<net.dv8tion.jda.api.entities.MessageEmbed> embeds,
+      final String matchId, final Set<String> trackedRiotIds) {
+    if (jda == null) {
+      return;
+    }
+    final TextChannel channel = jda.getTextChannelById(LeagueConfig.getChannelId());
+    if (channel == null) {
+      logger.warn("League tracker: channel {} not found", LeagueConfig.getChannelId());
+      return;
+    }
+    logger.info("League tracker: posting card for match {} as {} embed message(s)",
+        matchId, embeds.size());
+    for (int i = 0; i < embeds.size(); i++) {
+      if (i > 0) {
+        try {
+          Thread.sleep(POST_DELAY_MS);
+        } catch (final InterruptedException ie) {
+          Thread.currentThread().interrupt();
+          return;
+        }
+      }
+      final boolean last = i == embeds.size() - 1;
+      channel.sendMessageEmbeds(embeds.get(i)).queue(
+          sent -> {
+            if (last && matchId != null) {
+              sent.addReaction(Emoji.fromUnicode(BUILD_EMOJI)).queue(null,
+                  err -> logger.warn("League tracker: could not add ⚔️: {}", err.getMessage()));
+              registerPendingBuild(sent.getId(), matchId, trackedRiotIds);
+            }
+          },
+          err -> logger.warn("League tracker: failed to post card: {}", err.getMessage()));
+    }
+  }
 
   private static void postToChannel(final String analysis, final int trackedCount,
       final String matchId, final Set<String> trackedRiotIds) {

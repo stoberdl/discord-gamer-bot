@@ -136,7 +136,11 @@ public final class PersonaStore {
       logger.warn("Persona '{}' not found in {}", personaName, DIR);
       return shared;
     }
-    final String base = shared.isEmpty() ? character : shared + "\n\n---\n\n" + character;
+    String base = shared.isEmpty() ? character : shared + "\n\n---\n\n" + character;
+    final String mood = PersonaMood.overlay(personaName);
+    if (!mood.isEmpty()) {
+      base = base + "\n\n" + mood;
+    }
     final String emojis = PersonaEmojis.promptBlock(personaName);
     return emojis.isEmpty() ? base : base + "\n\n" + emojis + "\n";
   }

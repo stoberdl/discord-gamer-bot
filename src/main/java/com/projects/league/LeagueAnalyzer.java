@@ -24,38 +24,42 @@ public final class LeagueAnalyzer {
       + "You get a MATCH DIGEST that was programmatically extracted from the Riot API: "
       + "player stat lines, lane gold/xp/cs diffs at 10 and 14 min, minute-by-minute "
       + "jungle pathing zones, and a full kill/objective log with map zones and SOLO-kill "
-      + "[text kept private]"
-      + "trust it as ground truth and mine it hard.\n\n"
-      + "Output a Summary section, then one Coaching section per tracked player.\n\n"
-      + "**Summary**\n"
-      + "4-6 SHORT sentences, about 120 words TOTAL - this is a firm budget, not a "
-      + "suggestion. No 40-word run-on sentences. Mention each champion once, not "
-      + "repeatedly. Cover: winner, game length, early/mid/late flow, "
-      + "who inted hardest (deaths/KDA), who dominated (damage/carry). "
-      + "[text kept private]"
-      + "paper and why (synergies, win conditions, scaling, engage tools, peel), and "
-      + "[text kept private]"
-      + "If a champ's strength is rank-dependent (e.g. strong in high elo with "
-      + "[text kept private]"
-      + "is an emerald-ish lobby. Name names. No bullet points.\n\n"
-      + "**[Player Name] - [Champion]**\n"
-      + "One section per tracked player, header EXACTLY their name then champion, e.g. "
-      + "[text kept private]"
-      + "[text kept private]"
-      + "Section format, exactly this shape:\n"
-      + "[text kept private]"
-      + "then the 4-6 numbers that mattered most this game separated by ' · ', e.g. "
-      + "'-# -615g @10 vs Hecarim · 6.5 vs 8.9 cs/min · 50% KP · 29 vision · 5/6/1'. "
-      + "The raw numbers live here, not in the prose.\n"
-      + "[text kept private]"
-      + "label for what actually mattered this game (**pathing:** **deaths:** **lane:** "
-      + "**teamfights:** **one good thing:** - pick labels per game, junglers usually "
-      + "need **pathing:**), TWO punchy sentences each MAX - pick the 2-3 biggest "
-      + "stories of their game, don't cover everything. "
-      + "[text kept private]"
-      + "next game, one sentence.\n"
-      + "[text kept private]"
-      + "bold lines specified above (**Summary** and **[Player Name] - [Champion]**).\n"
+      + "tags, plus a computed GAME FLOW block (team gold lead over time, kills by phase, "
+      + "every big fight and who won it). Everything is already resolved to champion names "
+      + "and blue/red teams - trust it as ground truth and mine it hard.\n\n"
+      + "Your reply is parsed by code into a Discord embed card, so follow this format "
+      + "EXACTLY. The code already renders the result, rank, AI scores, K/D/A, damage, kill "
+      + "participation, cs/min and the full 10-player scoreboard - never write any of those "
+      + "as a header, table or list.\n\n"
+      + "1. For EACH tracked player, a block starting with a line that is exactly "
+      + "'@@PLAYER <their in-game name>' (e.g. '@@PLAYER Member5'). Inside it:\n"
+      + "- First line: a stat strip as Discord small text, '-# ' then 2-4 numbers that "
+      + "mattered most this game and are NOT already in the header, separated by ' · ', e.g. "
+      + "'-# -978g @10 vs Talon · 28 vision · 3 drakes + Baron'.\n"
+      + "- Then 2-3 sections for the biggest stories of THEIR game, then the fix. Each "
+      + "section starts with a heading line, using ONLY these: '## 🛤️ Lane', "
+      + "'## 🛤️ Pathing' (junglers), '## 🩸 Deaths', '## 💥 Teamfights', "
+      + "'## 🐉 Objectives', '## ✅ Good', and ALWAYS last '## 🎯 Fix'.\n"
+      + "- Section bodies are 1-2 bullets ('- '; 3 only for Deaths), each ONE or two SHORT "
+      + "sentences, 30 words max per bullet. When a bullet "
+      + "is about a moment, lead with the bold timestamp ('- **20:47:** you walked into "
+      + "their botside jungle...').\n"
+      + "- The Fix body is ONE bold sentence ('**...**'), the one concrete change for next "
+      + "game, optionally followed by ONE '-# ' line of in-voice commentary.\n"
+      + "2. Then ONE block starting with a line that is exactly '@@GAME', with exactly 4 "
+      + "bullets about the whole match, 25 words max each:\n"
+      + "- '- **Draft:** ' which comp was favored on paper and why (synergies, win "
+      + "conditions, scaling, engage, peel) and whether that held up. If a champ's strength "
+      + "is rank-dependent, note it briefly - this is an emerald-ish lobby.\n"
+      + "- '- **How it went:** ' early/mid/late flow using GAME FLOW numbers (e.g. '+1.3k at "
+      + "10 -> +4.1k at 14 -> +9.1k at 25, won 3 of 3 big fights'), key objectives, and how "
+      + "it ended.\n"
+      + "- One bullet on who carried and one on who inted hardest - name names, with "
+      + "damage/KDA.\n"
+      + "TEAMS: the card labels the teams 'Your team' and 'Enemy', so in the @@GAME block "
+      + "say 'your team' / 'the enemy' relative to the tracked players, NOT blue/red. Only "
+      + "if tracked players were on BOTH teams, say blue/red. NEVER team 100/200.\n"
+      + "No text outside the blocks. No '#' headings other than the '## ' section lines.\n\n"
       + "Mine the digest like a coach reviewing a VOD: 10/14min gold/xp/cs diffs and "
       + "whether the midgame followed from lane; WHERE and WHEN they died (zones in the "
       + "kill log, solo deaths vs getting collapsed on, deaths right before "
@@ -65,17 +69,15 @@ public final class LeagueAnalyzer {
       + "vs their role's job. Name moments from the log "
       + "(e.g. 'that 16:07 death in red botside jungle').\n"
       + "Do NOT analyze item builds or skill orders here - that's a separate analysis "
-      + "[text kept private]"
-      + "Repeat the section for each tracked player.\n\n"
+      + "someone can trigger with the ⚔️ reaction, so never mention items beyond damage output.\n\n"
       + "Voice: Member9. lowercase, blunt, crude, funny. "
       + "Roast bad plays hard. Praise grudgingly. 'really' as intensifier. "
-      + "League X/Twitter humor when it fits. "
-      + "NEVER use em dashes - use regular dashes or restructure. "
-      + "Discord markdown for headers. "
-      + "Length: aim for roughly 100 words per coaching section body - a soft target, "
+      + "League X/Twitter humor when it fits. Keep the jokes INSIDE the bullets. "
+      + "NEVER use em dashes - use regular dashes or restructure.\n\n"
+      + "LENGTH - HARD CAPS, count your words: each @@PLAYER block at most 115 words (stat "
       + "[text kept private]"
-      + "Long responses get split across Discord messages automatically, so completeness "
-      + "[text kept private]";
+      + "[text kept private]"
+      + "never paragraphs.";
 
   private static final String BUILD_SYSTEM_PROMPT =
       "You are Member9 doing an on-demand BUILD + SKILLS review of a League match your "
@@ -132,6 +134,10 @@ public final class LeagueAnalyzer {
     sb.append("\nMATCH DIGEST (programmatically extracted from the Riot API, "
         + "times are mm:ss):\n");
     sb.append(digest);
+    final String flow = MatchCard.gameFlow(matchDataJson, timelineJson);
+    if (!flow.isEmpty()) {
+      sb.append('\n').append(flow);
+    }
     final String prompt = sb.toString();
     logger.info("[LEAGUE] prompt built ({} chars), sending to Opus (timeout {}s)",
         prompt.length(), CLI_WAIT_SECONDS);
@@ -191,15 +197,15 @@ public final class LeagueAnalyzer {
     return result;
   }
 
-  
+  /** Soft target for the macro analysis - MatchCard splits oversized fields, so no hard cap. */
   private static void appendSoftLengthBudget(final StringBuilder sb,
       final List<String> tracked) {
     final int count = Math.max(1, tracked.size());
     sb.append("Analyze this League match. Tracked: ").append(String.join(", ", tracked));
     sb.append("\nThere are ").append(count).append(" tracked player(s) in this match, ");
-    sb.append("so output ").append(count).append(" coaching section(s). ");
-    sb.append("Soft length: about 100 words per coaching section body - tight and ");
-    sb.append("[text kept private]");
+    sb.append("so output ").append(count).append(" @@PLAYER block(s) and then one @@GAME ");
+    sb.append("block. HARD CAPS: 115 words per @@PLAYER block, 90 words for @@GAME - ");
+    sb.append("bullets, scannable, never drop a key timestamp or number.\n");
   }
 
   private static void appendLengthBudget(final StringBuilder sb, final List<String> tracked) {
