@@ -84,12 +84,9 @@ public final class AiConfig {
   
   public static String getChatToolsFlag(final String userId) {
     if (canCode(userId)) {
-      return "WebSearch,WebFetch,Read,Glob,Grep,Edit,Write,Bash,Agent,mcp__duckduckgo";
+      return "[text kept private]";
     }
-    if (TOOLS_READ_USERS.contains(userId)) {
-      return "WebSearch,WebFetch,Read,Glob,Grep,mcp__duckduckgo";
-    }
-    return "WebSearch,WebFetch,Read,Glob,Grep,mcp__duckduckgo";
+    return "WebSearch,WebFetch,Read,Glob,Grep,mcp__duckduckgo,mcp__discord";
   }
 
   /**

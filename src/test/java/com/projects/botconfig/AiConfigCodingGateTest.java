@@ -18,6 +18,14 @@ class AiConfigCodingGateTest {
     assertFalse(AiConfig.canCode(null));
   }
 
+  
+  @Test
+  void nonCodersKeepReadOnlyDiscordTool() {
+    final String flag = AiConfig.getChatToolsFlag("100000000000000023");
+    assertEquals(true, List.of(flag.split(",")).contains("mcp__discord"));
+    assertFalse(AiConfig.builtinTools(flag).contains("Bash"));
+  }
+
   @Test
   void builtinToolsDropsMcpAndNone() {
     assertEquals("WebSearch,Read", AiConfig.builtinTools("WebSearch,Read,mcp__duckduckgo"));
