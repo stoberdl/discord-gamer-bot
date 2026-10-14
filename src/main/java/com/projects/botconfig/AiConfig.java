@@ -18,7 +18,20 @@ public final class AiConfig {
   
   private static final boolean CODING_SESSIONS_ENABLED = parseFlag("AI_CODING_SESSIONS");
 
+  /**
+   * The only user who may code: Edit/Write/Bash, rebuilds, the "ree" restart and the flair
+   * override. Everyone else on AI_TOOLS_FULL stays in the crew lists (Apex/Rivals triggers) but
+   * chats with the read + search tools.
+   *
+   */
+  public static final String CODER_ID = "100000000000000001";
+
   private AiConfig() {}
+
+  /** True only for the owner: may edit code, run Bash, rebuild/restart the bot. */
+  public static boolean canCode(final String userId) {
+    return CODER_ID.equals(userId) && TOOLS_FULL_USERS.contains(userId);
+  }
 
   
   public static boolean areCodingSessionsEnabled() {
@@ -59,7 +72,7 @@ public final class AiConfig {
    * None = web search only (safe default)
    */
   public static String getAllowedToolsFlag(final String userId) {
-    if (TOOLS_FULL_USERS.contains(userId)) {
+    if (canCode(userId)) {
       return "WebSearch,WebFetch,Read,Glob,Grep,Edit,Write,Bash,Agent";
     }
     if (TOOLS_READ_USERS.contains(userId)) {
@@ -70,13 +83,31 @@ public final class AiConfig {
 
   
   public static String getChatToolsFlag(final String userId) {
-    if (TOOLS_FULL_USERS.contains(userId)) {
+    if (canCode(userId)) {
       return "WebSearch,WebFetch,Read,Glob,Grep,Edit,Write,Bash,Agent,mcp__duckduckgo";
     }
     if (TOOLS_READ_USERS.contains(userId)) {
       return "WebSearch,WebFetch,Read,Glob,Grep,mcp__duckduckgo";
     }
     return "WebSearch,WebFetch,Read,Glob,Grep,mcp__duckduckgo";
+  }
+
+  /**
+   * The built-in tools in an allow-list, i.e. without {@code mcp__*} entries, for the CLI's
+   * {@code --tools} flag (which only takes built-ins; MCP tools are governed separately).
+   */
+  public static String builtinTools(final String toolsFlag) {
+    final StringBuilder sb = new StringBuilder();
+    for (final String t : toolsFlag.split(",")) {
+      final String tool = t.trim();
+      if (!tool.isEmpty() && !tool.equals("none") && !tool.startsWith("mcp__")) {
+        if (sb.length() > 0) {
+          sb.append(',');
+        }
+        sb.append(tool);
+      }
+    }
+    return sb.toString();
   }
 
   /** Reads a boolean env flag; absent/blank/unrecognized means false. */

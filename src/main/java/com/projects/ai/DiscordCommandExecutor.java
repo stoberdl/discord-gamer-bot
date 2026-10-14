@@ -244,7 +244,7 @@ public final class DiscordCommandExecutor {
             final String reqUserId = requestingUser != null ? requestingUser.getId() : null;
             if (!com.projects.botconfig.AiConfig.areCodingSessionsEnabled()) {
               resultText = "[text kept private]";
-            } else if (reqUserId != null && com.projects.botconfig.AiConfig.isFullToolsUser(reqUserId)) {
+            } else if (reqUserId != null && com.projects.botconfig.AiConfig.canCode(reqUserId)) {
               com.projects.coding.CodingFlow.startFromChannel(jda, channelId, triggerMessageId, reqUserId, request);
               codingSessionStarted = true;
             } else {
@@ -257,7 +257,7 @@ public final class DiscordCommandExecutor {
           // the same rebuild step the coding session used to (build + restart + auto-commit).
           case "rebuild" -> {
             final String reqUserId = requestingUser != null ? requestingUser.getId() : null;
-            if (reqUserId != null && com.projects.botconfig.AiConfig.isFullToolsUser(reqUserId)) {
+            if (reqUserId != null && com.projects.botconfig.AiConfig.canCode(reqUserId)) {
               rebuildRequested = true;
             } else {
               resultText = "[rebuilds are restricted to full-tools users]";

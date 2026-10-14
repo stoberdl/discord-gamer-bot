@@ -542,7 +542,7 @@ public final class ClaudeCliRunner {
     // Hand this invocation a short-lived, scoped Discord tool bridge token so Claude can reach the
     // live server through the `discord` helper. Revoked in finally when the turn ends.
     final String bridgeToken = DiscordBridge.issueToken(
-        guildId, channelId, userId, com.projects.botconfig.AiConfig.isFullToolsUser(userId));
+        guildId, channelId, userId, com.projects.botconfig.AiConfig.canCode(userId));
     try {
       final ProcessBuilder pb = new ProcessBuilder(command);
       pb.directory(new File(PROJECT_DIR));
@@ -1336,6 +1336,8 @@ public final class ClaudeCliRunner {
     cmd.add("--dangerously-skip-permissions");
     cmd.add("--model");
     cmd.add("sonnet");
+    cmd.add("--tools");
+    cmd.add("WebSearch");
     cmd.add("--system-prompt");
     cmd.add(LURKER_PROMPT);
     cmd.add("--allowedTools");
@@ -1560,6 +1562,8 @@ public final class ClaudeCliRunner {
       cmd.add(appended.toString());
     }
     if (allowedTools != null) {
+      cmd.add("--tools");
+      cmd.add(com.projects.botconfig.AiConfig.builtinTools(allowedTools));
       cmd.add("--allowedTools");
       cmd.add(allowedTools);
     }

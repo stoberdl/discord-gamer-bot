@@ -447,7 +447,7 @@ public final class MessageListener extends ListenerAdapter {
   /** True if this user may restart or stop the bot's claudes (opus guild, or a full-tools user). */
   private boolean canRebuild(final MessageReceivedEvent event) {
     return (event.isFromGuild() && AiConfig.isOpusGuild(event.getGuild().getId()))
-        || AiConfig.isFullToolsUser(event.getAuthor().getId());
+        || AiConfig.canCode(event.getAuthor().getId());
   }
 
   private void handleRebuild(final MessageReceivedEvent event, final String messageContent) {
@@ -919,7 +919,7 @@ public final class MessageListener extends ListenerAdapter {
     boolean flairOverride = false;
     String workingText = mentionText;
     if (!botInvoked && workingText.toLowerCase().startsWith("flair ")
-        && AiConfig.isFullToolsUser(userId)) {
+        && AiConfig.canCode(userId)) {
       flairOverride = true;
       workingText = workingText.substring(5).trim();
     }
