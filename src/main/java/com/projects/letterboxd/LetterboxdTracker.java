@@ -234,10 +234,12 @@ public final class LetterboxdTracker {
       final Optional<List<RatingEvent>> scraped =
           scrapeActivity(username, state.lastActivityId());
       if (scraped.isEmpty()) {
-        return;      }
+        // Scraper already logged the reason; the films page may still be reachable.
+        announceFromFilmsPage(state);
+        return;
+      }
       final List<RatingEvent> events = scraped.get();      if (events.isEmpty()) {
-        logger.info("Letterboxd: no new ratings since last check");
-        refreshRatingsFile(false);
+        announceFromFilmsPage(state);
         return;
       }
 
@@ -256,36 +258,135 @@ public final class LetterboxdTracker {
       final List<RatingEvent> fresh =
           selectNewEvents(events, state.lastActivityId(), state.seen());
       if (fresh.isEmpty()) {
-        logger.info("Letterboxd: no new ratings since last check");
-        saveState(new State(newestId, state.seen()));
-        refreshRatingsFile(false);
+        final State advanced = new State(newestId, state.seen());
+        saveState(advanced);
+        announceFromFilmsPage(advanced);
         return;
       }
-
-      final List<RatingEvent> toAnnounce = fresh.size() > MAX_ANNOUNCE_PER_POLL
-          ? fresh.subList(fresh.size() - MAX_ANNOUNCE_PER_POLL, fresh.size())
-          : fresh;
-      if (fresh.size() > MAX_ANNOUNCE_PER_POLL) {
-        logger.warn("Letterboxd: {} new rating events, capping to newest {}",
-            fresh.size(), MAX_ANNOUNCE_PER_POLL);
-      }
-
-      // Oldest first, so the channel reads chronologically.
-      final Map<String, Double> seen = new LinkedHashMap<>(state.seen());
-      for (final RatingEvent e : toAnnounce) {
-        post(e, seen.get(e.slug()));
-        seen.put(e.slug(), e.rating());
-        sleep(POST_SPACING_MS);
-      }
-
-      saveState(new State(newestId, seen));
-      logger.info("Letterboxd: announced {} rating event(s), high-water {}",
-          toAnnounce.size(), newestId);
-      refreshRatingsFile(true);
+      announce(fresh, newestId, state.seen());
 
     } catch (final Exception e) {
       logger.error("Letterboxd poll failed", e);
     }
+  }
+
+  /** Posts the events oldest first, then saves state and refreshes the ratings file. */
+  private static void announce(
+      final List<RatingEvent> fresh, final String newestId, final Map<String, Double> known) {
+    final List<RatingEvent> toAnnounce = fresh.size() > MAX_ANNOUNCE_PER_POLL
+        ? fresh.subList(fresh.size() - MAX_ANNOUNCE_PER_POLL, fresh.size())
+        : fresh;
+    if (fresh.size() > MAX_ANNOUNCE_PER_POLL) {
+      logger.warn("Letterboxd: {} new rating events, capping to newest {}",
+          fresh.size(), MAX_ANNOUNCE_PER_POLL);
+    }
+
+    // Oldest first, so the channel reads chronologically.
+    final Map<String, Double> seen = new LinkedHashMap<>(known);
+    for (final RatingEvent e : toAnnounce) {
+      post(e, seen.get(e.slug()));
+      seen.put(e.slug(), e.rating());
+      sleep(POST_SPACING_MS);
+    }
+
+    saveState(new State(newestId, seen));
+    logger.info("Letterboxd: announced {} rating event(s), high-water {}",
+        toAnnounce.size(), newestId);
+    refreshRatingsFile(true);
+  }
+
+  
+  private static void announceFromFilmsPage(final State state) {
+    final Optional<String> raw = runScraper(
+        List.of("--user", getUsername(), "--mode", "films", "--pages", "1"));
+    if (raw.isEmpty()) {
+      refreshRatingsFile(false);
+      return;
+    }
+    final List<RatingEvent> gaps = selectFilmGaps(parseFilms(raw.get()), state.seen());
+    if (gaps.isEmpty()) {
+      logger.info("Letterboxd: no new ratings since last check");
+      refreshRatingsFile(false);
+      return;
+    }
+    logger.info("Letterboxd: activity feed empty, {} new rating(s) found on the films page",
+        gaps.size());
+    final List<String> slugs = gaps.stream().map(RatingEvent::slug).toList();
+    final Map<String, JsonObject> details = runScraper(List.of(
+        "--user", getUsername(), "--mode", "details", "--slugs", String.join(",", slugs)))
+        .map(LetterboxdTracker::parseDetails).orElse(Map.of());
+    announce(withDetails(gaps, details), state.lastActivityId(), state.seen());
+  }
+
+  
+  static List<RatingEvent> parseFilms(final String json) {
+    final List<RatingEvent> out = new ArrayList<>();
+    if (json == null || json.isBlank()) {
+      return out;
+    }
+    final JsonObject root = JsonParser.parseString(json.trim()).getAsJsonObject();
+    if (!root.has("films")) {
+      return out;
+    }
+    for (final JsonElement el : root.getAsJsonArray("films")) {
+      final JsonObject o = el.getAsJsonObject();
+      if (!o.has("rating") || o.get("rating").isJsonNull() || str(o, "slug") == null) {
+        continue;
+      }
+      out.add(new RatingEvent(null, null, str(o, "slug"), str(o, "title"), str(o, "year"),
+          o.get("rating").getAsDouble(), str(o, "link"), null, null, List.of()));
+    }
+    return out;
+  }
+
+  
+  static List<RatingEvent> selectFilmGaps(
+      final List<RatingEvent> films, final Map<String, Double> seen) {
+    final List<RatingEvent> out = new ArrayList<>();
+    for (final RatingEvent f : films) {
+      final Double known = seen.get(f.slug());
+      if (known == null || known != f.rating()) {
+        out.add(0, f);
+      }
+    }
+    return out;
+  }
+
+  /** Details-mode payload keyed by slug. */
+  static Map<String, JsonObject> parseDetails(final String json) {
+    final Map<String, JsonObject> out = new LinkedHashMap<>();
+    try {
+      final JsonObject root = JsonParser.parseString(json.trim()).getAsJsonObject();
+      for (final JsonElement el : root.getAsJsonArray("films")) {
+        final JsonObject o = el.getAsJsonObject();
+        if (str(o, "slug") != null) {
+          out.put(str(o, "slug"), o);
+        }
+      }
+    } catch (final RuntimeException e) {
+      logger.warn("Letterboxd: unreadable film details: {}", e.getMessage());
+    }
+    return out;
+  }
+
+  /** Copies poster/runtime/genres onto each event; a film with no details stays bare. */
+  static List<RatingEvent> withDetails(
+      final List<RatingEvent> events, final Map<String, JsonObject> details) {
+    final List<RatingEvent> out = new ArrayList<>();
+    for (final RatingEvent e : events) {
+      final JsonObject d = details.get(e.slug());
+      if (d == null) {
+        out.add(e);
+        continue;
+      }
+      final List<String> genres = new ArrayList<>();
+      if (d.has("genres") && d.get("genres").isJsonArray()) {
+        d.getAsJsonArray("genres").forEach(g -> genres.add(g.getAsString()));
+      }
+      out.add(new RatingEvent(e.activityId(), e.at(), e.slug(), e.title(), e.year(),
+          e.rating(), e.link(), str(d, "poster"), str(d, "runtime"), List.copyOf(genres)));
+    }
+    return out;
   }
 
   /**
@@ -636,8 +737,9 @@ public final class LetterboxdTracker {
     if (previous != null) {
       o.addProperty("rerate_from", formatScore(previous));
     }
+    // Films-page finds carry no timestamp, so the stamp is just "rated".
     o.addProperty("rated_at",
-        (previous == null ? "rated " : "rerated ") + formatRatedAt(e.at()));
+        ((previous == null ? "rated " : "rerated ") + formatRatedAt(e.at())).strip());
     return o;
   }
 

@@ -350,6 +350,65 @@ class LetterboxdTrackerTest {
     assertTrue(LetterboxdTracker.describe(bareEvent(4.0), 3.0).endsWith("4/5, was 3/5"));
   }
 
+  // ── films-page fallback (activity feed went behind Turnstile, 2026-10) ──
+
+  private static final String FILMS_PAGE = "{\"user\":\"member4\",\"mode\":\"films\","
+      + "\"films\":["
+      + "{\"slug\":\"you-can-see-everything\",\"title\":\"You Can See Everything\","
+      + "\"year\":\"2026\",\"rating\":4.5,\"link\":\"https://letterboxd.com/film/you-can-see-everything/\"},"
+      + "{\"slug\":\"stoker\",\"title\":\"Stoker\",\"year\":\"2013\",\"rating\":3.5},"
+      + "{\"slug\":\"the-lobster\",\"title\":\"The Lobster\",\"year\":\"2015\",\"rating\":2.5},"
+      + "{\"slug\":\"unrated-one\",\"title\":\"Unrated\",\"rating\":null}]}";
+
+  @Test
+  void parsesTheFilmsPageSkippingUnratedFilms() {
+    final List<RatingEvent> films = LetterboxdTracker.parseFilms(FILMS_PAGE);
+    assertEquals(3, films.size());
+    assertEquals("you-can-see-everything", films.get(0).slug());
+    assertEquals(4.5, films.get(0).rating());
+    assertEquals("2026", films.get(0).year());
+    assertTrue(LetterboxdTracker.parseFilms("").isEmpty());
+  }
+
+  @Test
+  void filmsPageAnnouncesOnlyNewAndChangedRatingsOldestFirst() {
+    final Map<String, Double> seen = new LinkedHashMap<>();
+    seen.put("stoker", 3.0);    seen.put("the-lobster", 2.5);    final List<RatingEvent> gaps =
+        LetterboxdTracker.selectFilmGaps(LetterboxdTracker.parseFilms(FILMS_PAGE), seen);
+    assertEquals(List.of("stoker", "you-can-see-everything"),
+        gaps.stream().map(RatingEvent::slug).toList());
+  }
+
+  @Test
+  void filmsPageWithEverythingAnnouncedIsQuiet() {
+    final Map<String, Double> seen = Map.of(
+        "you-can-see-everything", 4.5, "stoker", 3.5, "the-lobster", 2.5);
+    assertTrue(LetterboxdTracker.selectFilmGaps(
+        LetterboxdTracker.parseFilms(FILMS_PAGE), seen).isEmpty());
+  }
+
+  @Test
+  void attachesFilmDetailsAndLeavesMissingOnesBare() {
+    final String json = "{\"mode\":\"details\",\"films\":[{\"slug\":\"stoker\","
+        + "\"poster\":\"https://a.ltrbxd.com/p.jpg\",\"runtime\":\"1h 39m\","
+        + "\"genres\":[\"Thriller\"]}]}";
+    final List<RatingEvent> out = LetterboxdTracker.withDetails(
+        LetterboxdTracker.parseFilms(FILMS_PAGE), LetterboxdTracker.parseDetails(json));
+    final RatingEvent stoker = out.get(1);
+    assertEquals("https://a.ltrbxd.com/p.jpg", stoker.poster());
+    assertEquals("1h 39m", stoker.runtime());
+    assertEquals(List.of("Thriller"), stoker.genres());
+    assertEquals(null, out.get(0).poster());
+    assertTrue(LetterboxdTracker.parseDetails("not json").isEmpty());
+  }
+
+  @Test
+  void cardForAFilmsPageFindHasNoTrailingSpaceInTheStamp() {
+    final RatingEvent e = LetterboxdTracker.parseFilms(FILMS_PAGE).get(0);
+    assertEquals("rated", LetterboxdTracker.buildCardPayload(e, null, null)
+        .get("rated_at").getAsString());
+  }
+
   private static JsonObject film(final String slug, final Double rating) {
     final JsonObject o = new JsonObject();
     o.addProperty("slug", slug);

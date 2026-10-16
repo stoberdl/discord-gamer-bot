@@ -34,6 +34,14 @@
  *
  *   films:    {"user","mode":"films","scrapedAt","pages","truncated","films":[...]}
  *     films are NEWEST-ADDED FIRST.
+ *
+ *   --mode details --slugs a,b   poster/runtime/genres for just those films:
+ *                {"user","mode":"details","scrapedAt","films":[{"slug",...}]}
+ *
+ * Since 2026-10 the activity feed's rows load from /ajax/activity-pagination/, which
+ * sits behind a Cloudflare Turnstile dialog headless Chromium cannot pass. The page
+ * itself returns 200 with an empty table, so activity mode yields zero events and
+ * the tracker falls back to diffing page one of --mode films against what it posted.
  */
 
 const { chromium } = require('playwright');
@@ -174,7 +182,8 @@ async function fetchFilmDetails(page, slug) {
   // Letterboxd wraps the payload in a CDATA comment. Strip only those two markers -
   // a blanket comment-strip would eat any "/*" inside the film's description.
   const json = raw
-    .replace(/^\s*\/\*\s*<!\[CDATA\[\s*\*\    .replace(/\/\*\s*\]\]>\s*\*\/\s*$/, '')
+    .replace(/^\s*\/\*\s*<!\[CDATA\[\s*\*\//, '')
+    .replace(/\/\*\s*\]\]>\s*\*\/\s*$/, '')
     .trim();
   const d = JSON.parse(json);
 
@@ -308,7 +317,8 @@ async function load(page, url) {
       lastError = new Error(`HTTP ${status} on ${url} (challenge did not clear)`);
     } catch (e) {
       if (e.fatal) throw e;
-      lastError = e;    }
+      lastError = e; // goto timeout, net error
+    }
     if (attempt < LOAD_ATTEMPTS) {
       process.stderr.write(`load attempt ${attempt} failed: ${lastError.message}; retrying\n`);
       await page.waitForTimeout(5000 * attempt);
@@ -349,7 +359,8 @@ async function scrapeFilms(page, user, maxPages, includeUnrated) {
       .catch(() => null);
     if (next && pages < maxPages) {
       url = 'https://letterboxd.com' + next;
-      await page.waitForTimeout(2500);    } else {
+      await page.waitForTimeout(2500); // be polite; rapid paging is what trips the challenge
+    } else {
       truncated = Boolean(next);
       url = null;
     }
@@ -366,6 +377,17 @@ async function scrapeFilms(page, user, maxPages, includeUnrated) {
   const browser = await openBrowser();
   try {
     const page = await newPage(browser);
+
+    // Poster/runtime/genres for named films. The tracker's films-page fallback finds
+    // new ratings without them, then asks for just those slugs here.
+    if (mode === 'details') {
+      const films = arg('--slugs', '').split(',').filter(Boolean).map((slug) => ({ slug }));
+      await attachDetails(page, films);
+      process.stdout.write(JSON.stringify({
+        user, mode, scrapedAt: new Date().toISOString(), films,
+      }) + '\n');
+      return;
+    }
 
     if (mode === 'films') {
       const { films, pages, truncated } = await scrapeFilms(
@@ -413,7 +435,8 @@ async function scrapeFilms(page, user, maxPages, includeUnrated) {
       await attachDetails(page, events);
     }
 
-    events.reverse();    process.stdout.write(JSON.stringify({
+    events.reverse(); // oldest first, ready to post in order
+    process.stdout.write(JSON.stringify({
       user, mode, scrapedAt: new Date().toISOString(), events,
     }) + '\n');
   } finally {
