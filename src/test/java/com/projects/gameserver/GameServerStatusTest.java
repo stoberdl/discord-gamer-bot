@@ -87,4 +87,9 @@ class GameServerStatusTest {
             "h", 1, Optional.empty(), new PingStats(10), Instant.now(), Instant.now());
     assertTrue(values(e).contains("No answer"));
   }
+
+  @Test
+  void defaultChannelIsPepito() {
+    assertEquals("918290851430400019", EnshroudedStatusMonitor.DEFAULT_CHANNEL_ID);
+  }
 }

@@ -31,6 +31,7 @@ public final class EnshroudedStatusMonitor {
   static final String DEFAULT_HOST = "[text kept private]";
   static final int DEFAULT_PORT = 60716;
   private static final String CHANNEL_NAME_PART = "pepito";
+  static final String DEFAULT_CHANNEL_ID = "918290851430400019";
   private static final long POLL_SECONDS = 30;
   private static final Path STATE_FILE =
       Paths.get(AppPaths.PROJECT_DIR, "logs", "enshrouded_status.json");
@@ -117,8 +118,10 @@ public final class EnshroudedStatusMonitor {
 
   private static TextChannel findChannel(final JDA jda) {
     final String forced = System.getenv("ENSHROUDED_CHANNEL_ID");
-    if (forced != null && !forced.isBlank()) {
-      return jda.getTextChannelById(forced.trim());
+    final String id = forced != null && !forced.isBlank() ? forced.trim() : DEFAULT_CHANNEL_ID;
+    final TextChannel byId = jda.getTextChannelById(id);
+    if (byId != null) {
+      return byId;
     }
     return jda.getTextChannels().stream()
         .filter(c -> c.getName().toLowerCase().contains(CHANNEL_NAME_PART))
