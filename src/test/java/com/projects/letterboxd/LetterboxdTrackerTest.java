@@ -420,4 +420,28 @@ class LetterboxdTrackerTest {
     }
     return o;
   }
+
+  @Test
+  void webhookBodyAttachesCardWhenRendered() throws Exception {
+    final java.io.File png = java.io.File.createTempFile("card", ".png");
+    png.deleteOnExit();
+    java.nio.file.Files.write(png.toPath(), new byte[] {1, 2, 3});
+    final okhttp3.RequestBody body = LetterboxdTracker.webhookBody("https://lb/film/x/", png);
+    assertTrue(body instanceof okhttp3.MultipartBody);
+    final okio.Buffer buf = new okio.Buffer();
+    body.writeTo(buf);
+    final String raw = buf.readUtf8();
+    assertTrue(raw.contains("name=\"payload_json\""));
+    assertTrue(raw.contains("name=\"files[0]\"; filename=\"rating.png\""));
+    assertTrue(raw.contains("https://lb/film/x/"));
+  }
+
+  @Test
+  void webhookBodyIsPlainJsonWithoutCard() throws Exception {
+    final okhttp3.RequestBody body = LetterboxdTracker.webhookBody("Film 4/5", null);
+    assertFalse(body instanceof okhttp3.MultipartBody);
+    final okio.Buffer buf = new okio.Buffer();
+    body.writeTo(buf);
+    assertTrue(buf.readUtf8().contains("\"content\":\"Film 4/5\""));
+  }
 }

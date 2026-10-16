@@ -33,6 +33,7 @@ import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.utils.FileUpload;
 import okhttp3.MediaType;
+import okhttp3.MultipartBody;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
@@ -827,11 +828,13 @@ public final class LetterboxdTracker {
             err -> logger.warn("Failed to post Letterboxd rating: {}",
                 err.getMessage()));
       }
-      forwardToWebhook(fallback);
+      forwardToWebhook(fallback, null);
       return;
     }
 
     final File png = card.get();
+    final String cardLink = e.link() == null ? "" : e.link();
+    forwardToWebhook(cardLink, png);
     if (channel != null) {
       final String link = e.link() == null ? "" : e.link();
       channel.sendMessage(link)
@@ -850,7 +853,6 @@ public final class LetterboxdTracker {
     } else {
       deleteQuietly(png);
     }
-    forwardToWebhook(fallback);
   }
 
   /** "City of God (2002) 3.5/5" or "... 4/5, was 3/5" for log lines. */
@@ -874,21 +876,19 @@ public final class LetterboxdTracker {
     }
   }
 
-  
-  private static void forwardToWebhook(final String message) {
+  /**
+   * Forwards a rating to the configured Discord webhook URL, if set. With a card the
+   * PNG is attached (multipart) and {@code message} is the film link; without one it
+   * is the plain-text fallback line.
+   */
+  private static void forwardToWebhook(final String message, final File png) {
     final String webhookUrl = getWebhookUrl();
     if (webhookUrl == null) {
       return;
     }
     try {
-      final JsonObject payload = new JsonObject();
-      payload.addProperty("content", message);
-      payload.addProperty("username", "Letterboxd");
-
-      final RequestBody body = RequestBody.create(
-          payload.toString(), MediaType.get("application/json; charset=utf-8"));
-      final Request request = new Request.Builder().url(webhookUrl).post(body).build();
-
+      final Request request = new Request.Builder().url(webhookUrl)
+          .post(webhookBody(message, png)).build();
       try (Response response = HTTP.newCall(request).execute()) {
         if (!response.isSuccessful()) {
           logger.warn("Letterboxd webhook forward failed: HTTP {}", response.code());
@@ -897,6 +897,26 @@ public final class LetterboxdTracker {
     } catch (final Exception e) {
       logger.error("Letterboxd webhook forward error", e);
     }
+  }
+
+  /** JSON body for text-only, multipart (payload_json + files[0]) when a card is attached. */
+  static RequestBody webhookBody(final String message, final File png) {
+    final JsonObject payload = new JsonObject();
+    payload.addProperty("content", message);
+    payload.addProperty("username", "Letterboxd");
+    final JsonObject mentions = new JsonObject();
+    mentions.add("parse", new JsonArray());
+    payload.add("allowed_mentions", mentions);
+    if (png == null) {
+      return RequestBody.create(
+          payload.toString(), MediaType.get("application/json; charset=utf-8"));
+    }
+    payload.addProperty("flags", 4);    return new MultipartBody.Builder()
+        .setType(MultipartBody.FORM)
+        .addFormDataPart("payload_json", payload.toString())
+        .addFormDataPart("files[0]", "rating.png",
+            RequestBody.create(png, MediaType.get("image/png")))
+        .build();
   }
 
   // ── message formatting (fallback when the card cannot render) ────────────
