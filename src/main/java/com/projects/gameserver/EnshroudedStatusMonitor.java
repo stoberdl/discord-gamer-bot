@@ -83,6 +83,7 @@ public final class EnshroudedStatusMonitor {
     final TextChannel channel = findChannel(jda);
     if (channel == null) {
       logger.warn("Enshrouded status: no channel matching '{}' found", CHANNEL_NAME_PART);
+      logVisibleChannels(jda);
       return;
     }
     final MessageEmbed embed =
@@ -127,6 +128,25 @@ public final class EnshroudedStatusMonitor {
         .filter(c -> c.getName().toLowerCase().contains(CHANNEL_NAME_PART))
         .findFirst()
         .orElse(null);
+  }
+
+  private static boolean loggedChannels;
+
+  /** Once per boot, dump every guild and channel we can see so a wrong id is diagnosable. */
+  private static void logVisibleChannels(final JDA jda) {
+    if (loggedChannels) {
+      return;
+    }
+    loggedChannels = true;
+    for (final var guild : jda.getGuilds()) {
+      logger.warn(
+          "Enshrouded status: guild {} ({}) channels: {}",
+          guild.getName(),
+          guild.getId(),
+          guild.getChannels().stream()
+              .map(c -> c.getType() + ":" + c.getName() + "=" + c.getId())
+              .toList());
+    }
   }
 
   /** Pure renderer so the layout is unit-testable without a Discord connection. */
