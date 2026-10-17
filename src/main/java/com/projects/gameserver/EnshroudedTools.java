@@ -89,6 +89,11 @@ public final class EnshroudedTools {
     final JsonObject editable = new JsonObject();
     for (final EnshroudedSettings.Entry e : EnshroudedSettings.editable(j)) {
       final JsonObject v = new JsonObject();
+      final EnshroudedSettingInfo.Info info = EnshroudedSettingInfo.of(e.key());
+      v.addProperty("name", info.name());
+      if (!info.effect().isEmpty()) {
+        v.addProperty("effect", info.effect());
+      }
       v.add("value", e.value());
       v.addProperty("shown_as", EnshroudedSettings.display(e.key(), e.value()));
       final String hint = EnshroudedSettings.hint(e.key(), e.value());

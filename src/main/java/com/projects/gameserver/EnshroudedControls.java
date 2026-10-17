@@ -352,11 +352,9 @@ public final class EnshroudedControls extends ListenerAdapter {
         .append(ed.changes.size() == 1 ? " change" : " changes")
         .append(". They apply on the next restart.\n");
     for (final var c : ed.changes.entrySet()) {
-      sb.append("• `").append(EnshroudedSettings.shortKey(c.getKey())).append("` ")
-          .append(EnshroudedSettings.display(c.getKey(),
-              EnshroudedSettings.lookup(ed.original, c.getKey())))
-          .append(" → **").append(EnshroudedSettings.display(c.getKey(), c.getValue()))
-          .append("**\n");
+      sb.append("• ").append(EnshroudedSettingInfo.name(c.getKey())).append(": ")
+          .append(pretty(c.getKey(), EnshroudedSettings.lookup(ed.original, c.getKey())))
+          .append(" → **").append(pretty(c.getKey(), c.getValue())).append("**\n");
     }
     for (final String n : p.notes()) {
       sb.append("• ").append(n).append('\n');
@@ -407,6 +405,15 @@ public final class EnshroudedControls extends ListenerAdapter {
     return EnshroudedSettings.categories(EnshroudedSettings.editable(ed.original));
   }
 
+  /** How a value reads to people: On/Off for toggles, 1.5× for multipliers, 30m for times. */
+  static String pretty(final String key, final JsonElement value) {
+    if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()) {
+      return value.getAsBoolean() ? "On" : "Off";
+    }
+    final String d = EnshroudedSettings.display(key, value);
+    return EnshroudedSettings.isMultiplier(key) && !"-".equals(d) ? d + "×" : d;
+  }
+
   private static String shown(final Editor ed, final String key) {
     return EnshroudedSettings.display(key,
         ed.changes.getOrDefault(key, EnshroudedSettings.lookup(ed.original, key)));
@@ -426,16 +433,30 @@ public final class EnshroudedControls extends ListenerAdapter {
           .append(ed.changes.size() == 1 ? "" : "s").append("**");
     }
     eb.setDescription(desc);
+    if (ed.key != null) {
+      final EnshroudedSettingInfo.Info info = EnshroudedSettingInfo.of(ed.key);
+      final JsonElement orig = EnshroudedSettings.lookup(ed.original, ed.key);
+      final StringBuilder sel = new StringBuilder();
+      if (!info.effect().isEmpty()) {
+        sel.append(info.effect()).append('\n');
+      }
+      sel.append("Server now: **").append(pretty(ed.key, orig)).append("**");
+      if (ed.changes.containsKey(ed.key)) {
+        sel.append(" → after save: **").append(pretty(ed.key, ed.changes.get(ed.key)))
+            .append("**");
+      }
+      sel.append("\n-# `").append(ed.key).append('`');
+      eb.addField("▶ " + info.name(), EnshroudedApi.clip(sel.toString(), 1024), false);
+    }
     for (final EnshroudedSettings.Group g : categories(ed)) {
       final StringBuilder sb = new StringBuilder();
       for (final String key : g.keys()) {
-        final String old = EnshroudedSettings.display(key,
-            EnshroudedSettings.lookup(ed.original, key));
-        sb.append(key.equals(ed.key) ? "▶ " : "").append('`')
-            .append(EnshroudedSettings.shortKey(key)).append("` ");
+        final String old = pretty(key, EnshroudedSettings.lookup(ed.original, key));
+        sb.append(key.equals(ed.key) ? "▶ " : "").append(EnshroudedSettingInfo.name(key))
+            .append(": ");
         if (ed.changes.containsKey(key)) {
           sb.append("~~").append(old).append("~~ → **")
-              .append(EnshroudedSettings.display(key, ed.changes.get(key))).append("**");
+              .append(pretty(key, ed.changes.get(key))).append("**");
         } else {
           sb.append(old);
         }
@@ -481,13 +502,15 @@ public final class EnshroudedControls extends ListenerAdapter {
         StringSelectMenu.create(EDITOR + ed.id + ":key").setPlaceholder("Setting");
     for (final String key : cat.keys()) {
       final String now = ed.changes.containsKey(key)
-          ? EnshroudedSettings.display(key, EnshroudedSettings.lookup(ed.original, key)) + " → "
-              + EnshroudedSettings.display(key, ed.changes.get(key))
-          : EnshroudedSettings.display(key, EnshroudedSettings.lookup(ed.original, key));
+          ? pretty(key, EnshroudedSettings.lookup(ed.original, key)) + " → "
+              + pretty(key, ed.changes.get(key))
+          : pretty(key, EnshroudedSettings.lookup(ed.original, key));
+      final String effect = EnshroudedSettingInfo.of(key).effect();
       keyMenu.addOptions(SelectOption.of(
-              EnshroudedApi.clip(EnshroudedSettings.shortKey(key), 97), key)
-          .withDescription(EnshroudedApi.clip((ed.changes.containsKey(key) ? "changed: " : "now: ")
-              + now, 97))
+              EnshroudedApi.clip(EnshroudedSettingInfo.name(key) + " (" + now + ")", 97), key)
+          .withDescription(EnshroudedApi.clip(
+              (ed.changes.containsKey(key) ? "CHANGED · " : "") + (effect.isEmpty()
+                  ? EnshroudedSettings.shortKey(key) : effect), 97))
           .withDefault(key.equals(ed.key)));
     }
     final JsonElement orig = EnshroudedSettings.lookup(ed.original, ed.key);
@@ -496,14 +519,14 @@ public final class EnshroudedControls extends ListenerAdapter {
     final StringSelectMenu valueMenu;
     if (choices.isEmpty()) {
       valueMenu = StringSelectMenu.create(EDITOR + ed.id + ":val")
-          .setPlaceholder(EnshroudedApi.clip(EnshroudedSettings.shortKey(ed.key) + " = " + current
+          .setPlaceholder(EnshroudedApi.clip(EnshroudedSettingInfo.name(ed.key) + ": " + current
               + "  (use ✏️ Type a value)", 100))
           .addOptions(SelectOption.of("-", "-"))
           .setDisabled(true)
           .build();
     } else {
       final StringSelectMenu.Builder vb = StringSelectMenu.create(EDITOR + ed.id + ":val")
-          .setPlaceholder(EnshroudedApi.clip("New value for " + EnshroudedSettings.shortKey(ed.key),
+          .setPlaceholder(EnshroudedApi.clip("New value for " + EnshroudedSettingInfo.name(ed.key),
               100));
       for (final EnshroudedSettings.Choice c : choices) {
         final boolean isFile = c.value().equals(EnshroudedSettings.display(ed.key, orig))
@@ -512,9 +535,14 @@ public final class EnshroudedControls extends ListenerAdapter {
         final boolean isNow = c.value().equals(current)
             || (orig != null && orig.isJsonPrimitive() && orig.getAsJsonPrimitive().isBoolean()
                 && c.value().equals(ed.changes.getOrDefault(ed.key, orig).getAsString()));
-        SelectOption o = SelectOption.of(c.label(), c.value()).withDefault(isNow);
-        if (isFile) {
-          o = o.withDescription("current server value");
+        final String label = EnshroudedSettings.isMultiplier(ed.key) ? c.label() + "×" : c.label();
+        final String effect = EnshroudedSettingInfo.optionEffect(ed.key, c.value());
+        final String desc = isFile
+            ? (effect.isEmpty() ? "current server value" : effect + " · current server value")
+            : effect;
+        SelectOption o = SelectOption.of(label, c.value()).withDefault(isNow);
+        if (!desc.isEmpty()) {
+          o = o.withDescription(EnshroudedApi.clip(desc, 97));
         }
         vb.addOptions(o);
       }
@@ -538,7 +566,7 @@ public final class EnshroudedControls extends ListenerAdapter {
     final String key = ed.key;
     final JsonElement orig = EnshroudedSettings.lookup(ed.original, key);
     final TextInput.Builder b = TextInput.create(key,
-            EnshroudedApi.clip(EnshroudedSettings.shortKey(key), 42), TextInputStyle.SHORT)
+            EnshroudedApi.clip(EnshroudedSettingInfo.name(key), 42), TextInputStyle.SHORT)
         .setRequired(true)
         .setMaxLength(100)
         .setValue(shown(ed, key));
@@ -547,7 +575,7 @@ public final class EnshroudedControls extends ListenerAdapter {
       b.setPlaceholder(EnshroudedApi.clip(hint, 97));
     }
     return Modal.create(EDITOR + ed.id + ":m",
-            EnshroudedApi.clip("Set " + EnshroudedSettings.shortKey(key), 45))
+            EnshroudedApi.clip("Set " + EnshroudedSettingInfo.name(key), 45))
         .addComponents(ActionRow.of(b.build()))
         .build();
   }

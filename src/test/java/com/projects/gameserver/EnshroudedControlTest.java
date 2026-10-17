@@ -331,7 +331,8 @@ class EnshroudedControlTest {
         .reduce("", String::concat);
     assertTrue(all.contains("~~16~~ → **4**"));
     assertTrue(all.contains("~~30m~~ → **45m**"));
-    assertTrue(all.contains("weirdNewThing"));
+    assertTrue(all.contains("Weird new thing"));    assertTrue(all.contains("Enemy damage: 1.0×"));
+    assertTrue(all.contains("Item durability: On"));
     assertTrue(all.contains("Custom"));    assertTrue(all.contains("queryPort: 15637"));
     assertTrue(e.getDescription().contains("2 unsaved changes"));
     assertTrue(e.getLength() <= 6000);
@@ -453,6 +454,44 @@ class EnshroudedControlTest {
     assertTrue(choiceValuesIn(live, "gameSettings.threatBonus").contains("0.5"));
     assertTrue(choiceValuesIn(live, "gameSettings.enemyDamageFactor").contains("0.5"));
     assertEquals(new JsonPrimitive(0.5), parse(live, "gameSettings.threatBonus", "0.5"));
+  }
+
+  
+  @Test
+  void everyRealSettingHasANameAndEffect() throws Exception {
+    final JsonObject live;
+    try (var in = getClass().getResourceAsStream("/enshrouded_settings_live.json")) {
+      live = JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8))
+          .getAsJsonObject();
+    }
+    for (final EnshroudedSettings.Entry e : EnshroudedSettings.editable(live)) {
+      assertTrue(EnshroudedSettingInfo.known(e.key()), "no name/effect for " + e.key());
+      final EnshroudedSettingInfo.Info i = EnshroudedSettingInfo.of(e.key());
+      assertFalse(i.effect().isBlank(), e.key());
+      assertTrue(i.name().length() <= 40, e.key());    }
+    assertEquals("Enemy damage", EnshroudedSettingInfo.name("gameSettings.enemyDamageFactor"));
+    assertEquals("50% of normal",
+        EnshroudedSettingInfo.optionEffect("gameSettings.enemyDamageFactor", "0.5"));
+    assertEquals("Normal", EnshroudedSettingInfo.optionEffect("gameSettings.threatBonus", "1"));
+    assertEquals("Drop everything you carry",
+        EnshroudedSettingInfo.optionEffect("gameSettings.tombstoneMode", "Everything"));
+    assertEquals("Some brand new key", EnshroudedSettingInfo.name("gameSettings.someBrandNewKey"));
+
+    final EnshroudedControls.Editor ed = new EnshroudedControls.Editor("live0002", "1", live);
+    EnshroudedControls.select(ed, "cat", "3");    EnshroudedControls.select(ed, "key", "gameSettings.enemyDamageFactor");
+    final MessageEmbed e = EnshroudedControls.render(ed);
+    assertEquals("▶ Enemy damage", e.getFields().get(0).getName());
+    assertTrue(e.getFields().get(0).getValue().contains("Damage enemies deal"));
+    final List<ActionRow> rows = EnshroudedControls.rows(ed);
+    final StringSelectMenu keys = (StringSelectMenu) rows.get(1).getComponents().get(0);
+    assertTrue(keys.getOptions().stream().anyMatch(o -> o.getLabel().equals("Enemy damage (1×)")
+        && o.getDescription().startsWith("Damage enemies deal")));
+    final StringSelectMenu vals = (StringSelectMenu) rows.get(2).getComponents().get(0);
+    assertTrue(vals.getOptions().stream().anyMatch(o -> o.getLabel().equals("0.5×")
+        && "50% of normal".equals(o.getDescription())));
+    assertTrue(vals.getOptions().stream().anyMatch(o -> o.getLabel().equals("1×")
+        && o.getDescription().contains("current server value") && o.isDefault()));
+    assertTrue(e.getLength() <= 6000);
   }
 
   private static List<String> choiceValuesIn(final JsonObject s, final String key) {
