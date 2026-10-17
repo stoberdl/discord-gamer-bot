@@ -12,7 +12,8 @@ import net.dv8tion.jda.api.entities.MessageEmbed;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import net.dv8tion.jda.api.JDA;
-import net.dv8tion.jda.api.entities.channel.concrete.NewsChannel;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import java.util.List;
 import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel;
 
 class GameServerStatusTest {
@@ -93,16 +94,29 @@ class GameServerStatusTest {
   }
 
   @Test
-  void defaultChannelIsPepito() {
-    assertEquals("918290851430400019", EnshroudedStatusMonitor.DEFAULT_CHANNEL_ID);
+  void pepitoIsOnlyTheAnchor() {
+    assertEquals("918290851430400019", EnshroudedStatusMonitor.PEPITO_CHANNEL_ID);
+    assertEquals("enshrouded", EnshroudedStatusMonitor.CHANNEL_NAME);
   }
 
   @Test
-  void findsPepitoEvenThoughItIsAnAnnouncementChannel() {
+  void findsTheEnshroudedChannelNotPepito() {
     final JDA jda = Mockito.mock(JDA.class);
-    final NewsChannel news = Mockito.mock(NewsChannel.class);
-    Mockito.when(jda.getChannelById(GuildMessageChannel.class, "918290851430400019"))
-        .thenReturn(news);
-    assertEquals(news, EnshroudedStatusMonitor.findChannel(jda));
+    final TextChannel ens = Mockito.mock(TextChannel.class);
+    final TextChannel other = Mockito.mock(TextChannel.class);
+    Mockito.when(ens.getName()).thenReturn("enshrouded");
+    Mockito.when(other.getName()).thenReturn("main");
+    Mockito.when(jda.getTextChannels()).thenReturn(List.of(other, ens));
+    assertEquals(ens, EnshroudedStatusMonitor.findChannel(jda));
+  }
+
+  @Test
+  void embedShowsThePassword() {
+    final A2sQuery.Info info = new A2sQuery.Info("n", "g", 0, 16, "1.0", true);
+    final MessageEmbed e =
+        EnshroudedStatusMonitor.buildEmbed(
+            "h", 1, Optional.of(new A2sQuery.Result(info, 5)), new PingStats(10),
+            Instant.now(), Instant.now());
+    assertTrue(values(e).contains("member9"));
   }
 }

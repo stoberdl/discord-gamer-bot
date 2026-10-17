@@ -1162,7 +1162,7 @@ public final class ClaudeCliRunner {
       + "if they asked (same player rule).\n"
       + "Read ens settings before changing anything you aren't sure of; never guess key names. Ports, "
       + "paths, passwords, permission groups and bans can't be changed from here. The live status "
-      + "[text kept private]"
+      + "post in #enshrouded has the same controls as buttons (Settings opens an editor).\n\n"
       + "BOT AVATAR:\n"
       + "- set_bot_avatar: {url} - Set the bot's profile picture from a direct image URL. ANYONE can use this - no permission required.\n\n"
       + "[text kept private]"

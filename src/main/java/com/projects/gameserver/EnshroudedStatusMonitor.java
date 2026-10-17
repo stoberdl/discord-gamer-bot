@@ -19,6 +19,8 @@ import java.util.concurrent.TimeUnit;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.MessageEmbed;
+import net.dv8tion.jda.api.entities.channel.attribute.ICategorizableChannel;
+import net.dv8tion.jda.api.entities.channel.concrete.Category;
 import java.util.stream.Stream;
 import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel;
 import net.dv8tion.jda.api.exceptions.ErrorResponseException;
@@ -26,14 +28,24 @@ import net.dv8tion.jda.api.requests.ErrorResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * One live status post for the crew's Enshrouded server, edited in place every 30 seconds.
+ *
+ *
+ *
+ * <p>Posts to the #enshrouded text channel next to pepito (or {@code
+ * ENSHROUDED_CHANNEL_ID}). The message id is persisted so a restart keeps editing the same post.
+ * Address comes from {@code ENSHROUDED_HOST}/{@code ENSHROUDED_PORT}: the playit UDP tunnel.
+ */
 public final class EnshroudedStatusMonitor {
   private static final Logger logger = LoggerFactory.getLogger(EnshroudedStatusMonitor.class);
 
   static final String DEFAULT_HOST = "203.0.113.10";
   static final int DEFAULT_PORT = 15637;
-  private static final String CHANNEL_NAME_PART = "pepito";
-  static final String DEFAULT_CHANNEL_ID = "918290851430400019";
+  static final String CHANNEL_NAME = "enshrouded";
+  static final String SERVER_PASSWORD = "member9";
+  static final String PEPITO_CHANNEL_ID = "918290851430400019";
+  private static boolean triedCreate;
   private static final long POLL_SECONDS = 30;
   private static final Path STATE_FILE =
       Paths.get(AppPaths.PROJECT_DIR, "logs", "enshrouded_status.json");
@@ -105,9 +117,10 @@ public final class EnshroudedStatusMonitor {
       stateSince = Instant.now();
     }
     lastPlayers = players(hostView, result);
-    final GuildMessageChannel channel = findChannel(jda);
+    final GuildMessageChannel found = findChannel(jda);
+    final GuildMessageChannel channel = found != null ? found : createChannel(jda);
     if (channel == null) {
-      logger.warn("Enshrouded status: no channel matching '{}' found", CHANNEL_NAME_PART);
+      logger.warn("Enshrouded status: no channel named '{}' found", CHANNEL_NAME);
       logVisibleChannels(jda);
       return;
     }
@@ -151,6 +164,8 @@ public final class EnshroudedStatusMonitor {
   }
 
   private static void sendNew(final GuildMessageChannel channel, final MessageEmbed embed) {
+    final String oldMessage = messageId;
+    final String oldChannel = channelId;
     channel
         .sendMessageEmbeds(embed)
         .setComponents(EnshroudedControls.liveRows())
@@ -159,21 +174,55 @@ public final class EnshroudedStatusMonitor {
               messageId = msg.getId();
               channelId = channel.getId();
               saveState();
+              msg.pin().queue(ok -> {}, e -> logger.warn("Enshrouded pin failed: {}", e.toString()));
+              if (oldMessage != null && oldChannel != null && !oldChannel.equals(channelId)) {
+                final GuildMessageChannel old =
+                    jdaRef == null ? null : jdaRef.getChannelById(GuildMessageChannel.class, oldChannel);
+                if (old != null) {
+                  old.deleteMessageById(oldMessage).queue(ok -> {}, e -> {});
+                }
+              }
             },
             err -> logger.warn("Enshrouded status post failed: {}", err.toString()));
   }
 
   static GuildMessageChannel findChannel(final JDA jda) {
     final String forced = System.getenv("ENSHROUDED_CHANNEL_ID");
-    final String id = forced != null && !forced.isBlank() ? forced.trim() : DEFAULT_CHANNEL_ID;
-    final GuildMessageChannel byId = jda.getChannelById(GuildMessageChannel.class, id);
-    if (byId != null) {
-      return byId;
+    if (forced != null && !forced.isBlank() && !forced.trim().equals(PEPITO_CHANNEL_ID)) {
+      final GuildMessageChannel byId = jda.getChannelById(GuildMessageChannel.class, forced.trim());
+      if (byId != null) {
+        return byId;
+      }
     }
-    return Stream.concat(jda.getTextChannels().stream(), jda.getNewsChannels().stream())
-        .filter(c -> c.getName().toLowerCase().contains(CHANNEL_NAME_PART))
+    final GuildMessageChannel anchor = jda.getChannelById(GuildMessageChannel.class, PEPITO_CHANNEL_ID);
+    return jda.getTextChannels().stream()
+        .filter(c -> c.getName().toLowerCase().contains(CHANNEL_NAME))
+        .filter(c -> anchor == null || c.getGuild().getId().equals(anchor.getGuild().getId()))
         .findFirst()
         .orElse(null);
+  }
+
+  /** Makes #enshrouded in pepito's guild and category, once per boot. */
+  private static GuildMessageChannel createChannel(final JDA jda) {
+    if (triedCreate) {
+      return null;
+    }
+    triedCreate = true;
+    final GuildMessageChannel anchor = jda.getChannelById(GuildMessageChannel.class, PEPITO_CHANNEL_ID);
+    if (anchor == null) {
+      return null;
+    }
+    try {
+      final Category parent =
+          anchor instanceof ICategorizableChannel c ? c.getParentCategory() : null;
+      return anchor.getGuild()
+          .createTextChannel(CHANNEL_NAME, parent)
+          .setTopic("Enshrouded server status and controls. Password: " + SERVER_PASSWORD)
+          .complete();
+    } catch (final RuntimeException e) {
+      logger.warn("Enshrouded channel create failed: {}", e.toString());
+      return null;
+    }
   }
 
   private static boolean loggedChannels;
@@ -225,7 +274,7 @@ public final class EnshroudedStatusMonitor {
       eb.addField("Status", "🟢 Up since <t:" + since.getEpochSecond() + ":R>", false);
       eb.addField("Players", info.players() + "/" + info.maxPlayers(), true);
       eb.addField("Version", info.version().isBlank() ? "?" : info.version(), true);
-      eb.addField("Password", info.passwordProtected() ? "yes" : "no", true);
+      eb.addField("Password", info.passwordProtected() ? SERVER_PASSWORD : "none", true);
       eb.addField("Ping now", result.get().pingMillis() + " ms", true);
     } else {
       eb.setColor(new Color(0xE74C3C));
