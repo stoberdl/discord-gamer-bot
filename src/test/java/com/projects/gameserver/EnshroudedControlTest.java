@@ -423,6 +423,43 @@ class EnshroudedControlTest {
         new EnshroudedStatusMonitor.HostView(null, "can't reach the server host")).contains("⚠️"));
   }
 
+  
+  @Test
+  void realServerFileFitsTheEditor() throws Exception {
+    final JsonObject live;
+    try (var in = getClass().getResourceAsStream("/enshrouded_settings_live.json")) {
+      live = JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8))
+          .getAsJsonObject();
+    }
+    final List<EnshroudedSettings.Entry> entries = EnshroudedSettings.editable(live);
+    assertEquals(6 + 38, entries.size());
+    final EnshroudedControls.Editor ed = new EnshroudedControls.Editor("live0001", "1", live);
+    final List<EnshroudedSettings.Group> cats = EnshroudedSettings.categories(entries);
+    for (int ci = 0; ci < cats.size(); ci++) {
+      EnshroudedControls.select(ed, "cat", String.valueOf(ci));
+      for (final String key : cats.get(ci).keys()) {
+        EnshroudedControls.select(ed, "key", key);
+        final List<ActionRow> rows = EnshroudedControls.rows(ed);
+        assertTrue(rows.size() <= 5);
+        for (final EnshroudedSettings.Choice c : EnshroudedSettings.choices(key,
+            EnshroudedSettings.lookup(live, key))) {
+          assertNotNull(EnshroudedSettings.parse(key, new JsonPrimitive(c.value()),
+              EnshroudedSettings.lookup(live, key)), key + "=" + c.value());
+        }
+      }
+    }
+    assertTrue(EnshroudedControls.render(ed).getLength() <= 6000);
+    assertTrue(choiceValuesIn(live, "gameSettings.randomSpawnerAmount").contains("Automatic"));
+    assertTrue(choiceValuesIn(live, "gameSettings.threatBonus").contains("0.5"));
+    assertTrue(choiceValuesIn(live, "gameSettings.enemyDamageFactor").contains("0.5"));
+    assertEquals(new JsonPrimitive(0.5), parse(live, "gameSettings.threatBonus", "0.5"));
+  }
+
+  private static List<String> choiceValuesIn(final JsonObject s, final String key) {
+    return EnshroudedSettings.choices(key, EnshroudedSettings.lookup(s, key)).stream()
+        .map(EnshroudedSettings.Choice::value).toList();
+  }
+
   private static JsonElement parse(final JsonObject s, final String key, final String text) {
     return EnshroudedSettings.parse(key, new JsonPrimitive(text), EnshroudedSettings.lookup(s, key));
   }

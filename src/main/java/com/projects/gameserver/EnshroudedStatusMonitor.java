@@ -30,8 +30,8 @@ import org.slf4j.LoggerFactory;
 public final class EnshroudedStatusMonitor {
   private static final Logger logger = LoggerFactory.getLogger(EnshroudedStatusMonitor.class);
 
-  static final String DEFAULT_HOST = "[text kept private]";
-  static final int DEFAULT_PORT = 60716;
+  static final String DEFAULT_HOST = "203.0.113.10";
+  static final int DEFAULT_PORT = 15637;
   private static final String CHANNEL_NAME_PART = "pepito";
   static final String DEFAULT_CHANNEL_ID = "918290851430400019";
   private static final long POLL_SECONDS = 30;
@@ -241,7 +241,7 @@ public final class EnshroudedStatusMonitor {
     eb.addField("Ping avg", ms(stats.average()), true);
     eb.addField("Ping best / worst", ms(stats.min()) + " / " + ms(stats.max()), true);
     eb.addField("Packet loss", stats.lossPercent() + "% of " + stats.count() + " checks", true);
-    eb.setFooter("Checks every " + POLL_SECONDS + "s through the playit tunnel, last 30 min");
+    eb.setFooter("Checks every " + POLL_SECONDS + "s, ping stats over the last 30 min");
     eb.setTimestamp(now);
     return eb.build();
   }

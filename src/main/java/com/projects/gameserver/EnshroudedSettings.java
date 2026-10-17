@@ -37,7 +37,9 @@ public final class EnshroudedSettings {
       "gameSettings.tombstoneMode", List.of("AddBackpackMaterials", "Everything", "NoTombstone"),
       "gameSettings.weatherFrequency", List.of("Disabled", "Rare", "Normal", "Often"),
       "gameSettings.fishingDifficulty", List.of("VeryEasy", "Easy", "Normal", "Hard", "VeryHard"),
-      "gameSettings.randomSpawnerAmount", List.of("Few", "Normal", "Many", "Extreme"),
+      // "Automatic" is the live server's value (1.0); the host does not validate these strings
+      "gameSettings.randomSpawnerAmount",
+          List.of("Automatic", "Few", "Normal", "Many", "Extreme"),
       "gameSettings.aggroPoolAmount", List.of("Few", "Normal", "Many", "Extreme"),
       "gameSettings.tamingStartleRepercussion",
           List.of("KeepProgress", "LoseSomeProgress", "LoseAllProgress"),
@@ -123,7 +125,8 @@ public final class EnshroudedSettings {
     final List<Group> out = new ArrayList<>();
     for (final var e : byCat.entrySet()) {
       final List<String> keys = e.getValue();
-      for (int i = 0; i < keys.size(); i += 25) {        out.add(new Group(e.getKey() + (i == 0 ? "" : " " + (i / 25 + 1)),
+      for (int i = 0; i < keys.size(); i += 25) { // a dropdown holds 25 options
+        out.add(new Group(e.getKey() + (i == 0 ? "" : " " + (i / 25 + 1)),
             keys.subList(i, Math.min(keys.size(), i + 25))));
       }
     }
@@ -192,7 +195,7 @@ public final class EnshroudedSettings {
         }
       } else if (isDuration(dottedKey, current)) {
         values.addAll(DURATIONS);
-      } else if (shortKey(dottedKey).endsWith("Factor") || !isIntegral(p)) {
+      } else if (isMultiplier(dottedKey) || !isIntegral(p)) {
         values.addAll(FACTORS);
       }
       if (!values.isEmpty() && !values.contains(now)) {
@@ -318,7 +321,7 @@ public final class EnshroudedSettings {
         return checkDuration(dottedKey, parseDuration(dottedKey, text));
       }
       try {
-        if (isIntegral(cur) && !(shortKey(dottedKey).endsWith("Factor") && !text.matches("-?\\d+"))) {
+        if (isIntegral(cur) && !(isMultiplier(dottedKey) && !text.matches("-?\\d+"))) {
           final long v = Long.parseLong(text);
           if (dottedKey.equals("slotCount") && (v < 1 || v > 16)) {
             throw new IllegalArgumentException("slotCount must be 1-16");
@@ -387,6 +390,12 @@ public final class EnshroudedSettings {
     return new Prepared(patch, notes);
   }
 
+  /** Multipliers are stored as whole numbers (1) but take decimals; the host accepts 0.5 there. */
+  static boolean isMultiplier(final String dottedKey) {
+    final String k = shortKey(dottedKey);
+    return k.endsWith("Factor") || k.equals("threatBonus");
+  }
+
   static boolean isIntegral(final JsonPrimitive p) {
     final String s = p.getAsString();
     return !s.contains(".") && !s.contains("e") && !s.contains("E");
@@ -396,7 +405,8 @@ public final class EnshroudedSettings {
   static long parseDuration(final String dottedKey, final String text) {
     final String t = text.toLowerCase(Locale.ROOT).replace(" ", "");
     if (t.matches("\\d+")) {
-      return Long.parseLong(t);    }
+      return Long.parseLong(t); // raw nanoseconds, as stored in the file
+    }
     final Matcher m = DURATION_PART.matcher(t);
     double seconds = 0;
     int end = 0;
