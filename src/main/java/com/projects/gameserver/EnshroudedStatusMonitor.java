@@ -18,7 +18,8 @@ import java.util.concurrent.TimeUnit;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.MessageEmbed;
-import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import java.util.stream.Stream;
+import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel;
 import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.requests.ErrorResponse;
 import org.slf4j.Logger;
@@ -80,7 +81,7 @@ public final class EnshroudedStatusMonitor {
       lastUp = up;
       stateSince = Instant.now();
     }
-    final TextChannel channel = findChannel(jda);
+    final GuildMessageChannel channel = findChannel(jda);
     if (channel == null) {
       logger.warn("Enshrouded status: no channel matching '{}' found", CHANNEL_NAME_PART);
       logVisibleChannels(jda);
@@ -105,7 +106,7 @@ public final class EnshroudedStatusMonitor {
             });
   }
 
-  private static void sendNew(final TextChannel channel, final MessageEmbed embed) {
+  private static void sendNew(final GuildMessageChannel channel, final MessageEmbed embed) {
     channel
         .sendMessageEmbeds(embed)
         .queue(
@@ -117,14 +118,14 @@ public final class EnshroudedStatusMonitor {
             err -> logger.warn("Enshrouded status post failed: {}", err.toString()));
   }
 
-  private static TextChannel findChannel(final JDA jda) {
+  static GuildMessageChannel findChannel(final JDA jda) {
     final String forced = System.getenv("ENSHROUDED_CHANNEL_ID");
     final String id = forced != null && !forced.isBlank() ? forced.trim() : DEFAULT_CHANNEL_ID;
-    final TextChannel byId = jda.getTextChannelById(id);
+    final GuildMessageChannel byId = jda.getChannelById(GuildMessageChannel.class, id);
     if (byId != null) {
       return byId;
     }
-    return jda.getTextChannels().stream()
+    return Stream.concat(jda.getTextChannels().stream(), jda.getNewsChannels().stream())
         .filter(c -> c.getName().toLowerCase().contains(CHANNEL_NAME_PART))
         .findFirst()
         .orElse(null);

@@ -10,6 +10,10 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.entities.channel.concrete.NewsChannel;
+import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel;
 
 class GameServerStatusTest {
 
@@ -91,5 +95,14 @@ class GameServerStatusTest {
   @Test
   void defaultChannelIsPepito() {
     assertEquals("918290851430400019", EnshroudedStatusMonitor.DEFAULT_CHANNEL_ID);
+  }
+
+  @Test
+  void findsPepitoEvenThoughItIsAnAnnouncementChannel() {
+    final JDA jda = Mockito.mock(JDA.class);
+    final NewsChannel news = Mockito.mock(NewsChannel.class);
+    Mockito.when(jda.getChannelById(GuildMessageChannel.class, "918290851430400019"))
+        .thenReturn(news);
+    assertEquals(news, EnshroudedStatusMonitor.findChannel(jda));
   }
 }
