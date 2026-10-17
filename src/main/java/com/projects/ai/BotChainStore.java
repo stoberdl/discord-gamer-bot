@@ -166,6 +166,40 @@ public final class BotChainStore {
     }
   }
 
+  /** As {@link #humanActivity(String)}, also remembering who spoke (see {@link #chainTools}). */
+  public static void humanActivity(final String chainId, final String userId) {
+    humanActivity(chainId);
+    if (chainId != null && userId != null) {
+      LAST_HUMAN.put(chainId, new Human(userId, System.currentTimeMillis()));
+    }
+  }
+
+  private record Human(String userId, long at) {}
+
+  private static final Map<String, Human> LAST_HUMAN = new ConcurrentHashMap<>();
+
+  /** A human's say-so carries over to the bot turns after it for this long. */
+  static final long SPONSOR_WINDOW_MS = 15 * 60 * 1000L;
+
+  /**
+   * Tools for one bot-driven turn. Read-only ({@link #CHAIN_TOOLS}) unless the most recent person
+   * to speak in this channel, within {@link #SPONSOR_WINDOW_MS}, is a shell user: then the turn
+   * also gets Bash, as that person would. Never Edit/Write/Agent, and discord commands stay
+   * stripped ({@link #stripCommands}).
+   *
+   */
+  public static String chainTools(final String chainId) {
+    final String sponsor = sponsor(chainId, System.currentTimeMillis());
+    return sponsor != null && com.projects.botconfig.AiConfig.canUseShell(sponsor)
+        ? CHAIN_TOOLS + ",Bash" : CHAIN_TOOLS;
+  }
+
+  /** The person whose say-so a bot turn in this channel runs under right now, or null. */
+  static String sponsor(final String chainId, final long now) {
+    final Human h = chainId == null ? null : LAST_HUMAN.get(chainId);
+    return h != null && now - h.at() <= SPONSOR_WINDOW_MS ? h.userId() : null;
+  }
+
   /**
    * Claims one turn in {@code chainId}'s chain. Denies (and hard-stops the chain) on the kill
    * phrase or once the turn cap is used up; otherwise allows the turn and reports how long to

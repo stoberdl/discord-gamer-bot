@@ -195,4 +195,26 @@ class BotChainStoreTest {
     assertTrue(BotChainStore.requestTurn("open-test", "R new topic", true).allowed());
     assertEquals(1, BotChainStore.turns("open-test"));
   }
+
+  
+  @Test
+  @DisplayName("Bot turns get Bash only under a recent shell user, never Edit/Write")
+  void chainToolsFollowTheHumanNotTheBot() {
+    final String sixtear = "100000000000000023";
+    BotChainStore.humanActivity(CHANNEL, sixtear);
+    final String tools = BotChainStore.chainTools(CHANNEL);
+    assertEquals(com.projects.botconfig.AiConfig.canUseShell(sixtear),
+        java.util.List.of(tools.split(",")).contains("Bash"));
+    for (final String never : java.util.List.of("Edit", "Write", "Agent")) {
+      assertFalse(java.util.List.of(tools.split(",")).contains(never), never);
+    }
+
+    BotChainStore.humanActivity(CHANNEL, "1"); // a stranger spoke last
+    assertEquals(BotChainStore.CHAIN_TOOLS, BotChainStore.chainTools(CHANNEL));
+    assertEquals(BotChainStore.CHAIN_TOOLS, BotChainStore.chainTools("no-such-channel"));
+
+    BotChainStore.humanActivity(CHANNEL, sixtear);
+    final long later = System.currentTimeMillis() + BotChainStore.SPONSOR_WINDOW_MS + 1000;
+    assertEquals(null, BotChainStore.sponsor(CHANNEL, later)); // say-so expires
+  }
 }

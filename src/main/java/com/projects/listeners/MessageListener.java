@@ -233,7 +233,7 @@ public final class MessageListener extends ListenerAdapter {
     ConversationLogger.logMessage(
         event.getAuthor().getName(), event.getAuthor().getId(), event.getMessageId(), messageContent);
 
-    BotChainStore.humanActivity(event.getChannel().getId());
+    BotChainStore.humanActivity(event.getChannel().getId(), event.getAuthor().getId());
 
     // Op-sec check - runs on every guild message, addressed to the bot or not, before any other
     // handling. Catches oversharing (address, school/neighborhood, a schedule that reveals a
@@ -1101,8 +1101,11 @@ public final class MessageListener extends ListenerAdapter {
               .append(" - ").append(allAttachments.get(0).getUrl()).append("]");
         }
 
-        final String allowedTools =
-            botInvoked ? BotChainStore.CHAIN_TOOLS : AiConfig.getChatToolsFlag(userId);
+        // A bot-invoked turn never gets the bot's own id's tools: read-only, plus Bash only when
+        // the person who last spoke in this channel is a shell user (BotChainStore.chainTools).
+        final String allowedTools = botInvoked
+            ? BotChainStore.chainTools(event.getChannel().getId())
+            : AiConfig.getChatToolsFlag(userId);
 
         // Reply-chain continuity: if this message replies to one of R's own messages, resume the
         // claude session that produced it so the whole chain stays one agent context.
