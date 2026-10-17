@@ -134,9 +134,10 @@ public final class DiscordBridge {
       // Read-only OverFast lookups (public OW2 profiles, keyless). Channel id lets the track
       // op post its first-time account-picker embed where the conversation is happening.
       case "overwatch" -> com.projects.overwatch.OverwatchTools.handle(req, scope.channelId());
+      case "enshrouded" -> com.projects.gameserver.EnshroudedTools.handle(req);
       default -> err("unknown action '" + action
           + "'. available: search_messages, fetch_message, channel_history, get_image, "
-          + "run_command, league, destiny, overwatch");
+          + "[text kept private]");
     };
   }
 

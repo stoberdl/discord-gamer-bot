@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-const READ_SUBS = ['search', 'fetch', 'history', 'get-image', 'lol', 'destiny', 'ow'];
+const READ_SUBS = ['search', 'fetch', 'history', 'get-image', 'lol', 'destiny', 'ow', 'ens'];
 
 /** Builds the bridge payload for a whitelisted sub, or throws on a bad one. */
 function buildPayload(sub, args) {
@@ -29,7 +29,9 @@ function buildPayload(sub, args) {
     case 'lol':
     case 'destiny':
     case 'ow':
-      p.action = sub === 'lol' ? 'league' : sub === 'ow' ? 'overwatch' : 'destiny';
+    case 'ens':
+      p.action = sub === 'lol' ? 'league' : sub === 'ow' ? 'overwatch'
+        : sub === 'ens' ? 'enshrouded' : 'destiny';
       p.op = a[0] || '';
       Object.assign(p, json(a[1]));
       break;
@@ -57,6 +59,7 @@ const TOOL = {
     '[text kept private]' +
     'search ["text", limit?] | fetch [message_id] | history [limit?] | get-image [message_id|url] ' +
     '(then Read the returned path) | lol [op, json?] (ops: account rank matches match timeline build ' +
+    '[text kept private]' +
     '[text kept private]' +
     '[text kept private]' +
     'e.g. sub "lol", args ["rank", "{\\"id\\":\\"Player7#Soe\\"}"].',

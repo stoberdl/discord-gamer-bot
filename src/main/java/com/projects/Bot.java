@@ -73,6 +73,7 @@ public final class Bot {
               .addEventListeners(new GamePresenceListener())
               .addEventListeners(new ApexCommandListener())
               .addEventListeners(new RivalsCommandListener())
+              .addEventListeners(new com.projects.gameserver.EnshroudedControls())
               .build();
 
       jda.awaitReady();

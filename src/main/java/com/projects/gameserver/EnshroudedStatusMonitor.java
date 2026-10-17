@@ -1,5 +1,6 @@
 package com.projects.gameserver;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.projects.botconfig.AppPaths;
@@ -38,10 +39,18 @@ public final class EnshroudedStatusMonitor {
       Paths.get(AppPaths.PROJECT_DIR, "logs", "enshrouded_status.json");
 
   private static final PingStats STATS = new PingStats(60);  private static ScheduledExecutorService scheduler;
+  private static volatile JDA jdaRef;
   private static Instant stateSince = Instant.now();
   private static Boolean lastUp;
   private static String messageId;
   private static String channelId;
+  private static volatile int lastPlayers;
+
+  /**
+   * What the host control API said on the last poll. {@code status} is the /status JSON when the
+   * call worked; {@code error} says why not otherwise. A null HostView means no token configured.
+   */
+  public record HostView(JsonObject status, String error) {}
 
   private EnshroudedStatusMonitor() {}
 
@@ -50,6 +59,7 @@ public final class EnshroudedStatusMonitor {
     if (scheduler != null) {
       return;
     }
+    jdaRef = jda;
     loadState();
     scheduler =
         Executors.newSingleThreadScheduledExecutor(
@@ -59,20 +69,33 @@ public final class EnshroudedStatusMonitor {
               return t;
             });
     scheduler.scheduleWithFixedDelay(
-        () -> {
-          try {
-            poll(jda);
-          } catch (final RuntimeException e) {
-            logger.error("Enshrouded status poll failed", e);
-          }
-        },
-        15,
-        POLL_SECONDS,
-        TimeUnit.SECONDS);
+        EnshroudedStatusMonitor::safePoll, 15, POLL_SECONDS, TimeUnit.SECONDS);
     logger.info("Enshrouded status started for {}:{}", host(), port());
   }
 
+  /** Re-polls and re-renders right away (after a button or Claude changed something). */
+  public static void refreshSoon() {
+    final ScheduledExecutorService s = scheduler;
+    if (s != null) {
+      s.schedule(EnshroudedStatusMonitor::safePoll, 2, TimeUnit.SECONDS);
+    }
+  }
+
+  /** Players online at the last poll (host API count, else the A2S answer). */
+  public static int lastPlayers() {
+    return lastPlayers;
+  }
+
+  private static void safePoll() {
+    try {
+      poll(jdaRef);
+    } catch (final RuntimeException e) {
+      logger.error("Enshrouded status poll failed", e);
+    }
+  }
+
   private static void poll(final JDA jda) {
+    final HostView hostView = fetchHost();
     final Optional<A2sQuery.Result> result = A2sQuery.query(host(), port());
     STATS.record(
         result.map(r -> OptionalLong.of(r.pingMillis())).orElse(OptionalLong.empty()));
@@ -81,6 +104,7 @@ public final class EnshroudedStatusMonitor {
       lastUp = up;
       stateSince = Instant.now();
     }
+    lastPlayers = players(hostView, result);
     final GuildMessageChannel channel = findChannel(jda);
     if (channel == null) {
       logger.warn("Enshrouded status: no channel matching '{}' found", CHANNEL_NAME_PART);
@@ -88,13 +112,14 @@ public final class EnshroudedStatusMonitor {
       return;
     }
     final MessageEmbed embed =
-        buildEmbed(host(), port(), result, STATS, stateSince, Instant.now());
+        buildEmbed(host(), port(), result, STATS, stateSince, Instant.now(), hostView);
     if (messageId == null || !channel.getId().equals(channelId)) {
       sendNew(channel, embed);
       return;
     }
     channel
         .editMessageEmbedsById(messageId, embed)
+        .setComponents(EnshroudedControls.liveRows())
         .queue(
             ok -> {},
             err -> {
@@ -106,9 +131,29 @@ public final class EnshroudedStatusMonitor {
             });
   }
 
+  private static HostView fetchHost() {
+    if (!EnshroudedApi.configured()) {
+      return null;
+    }
+    final EnshroudedApi.Reply r = EnshroudedApi.status();
+    final JsonObject j = r.json();
+    return r.ok() && j != null ? new HostView(j, null) : new HostView(null, r.describe());
+  }
+
+  static int players(final HostView hostView, final Optional<A2sQuery.Result> result) {
+    if (hostView != null && hostView.status() != null) {
+      final JsonElement q = hostView.status().get("query");
+      if (q != null && q.isJsonObject() && q.getAsJsonObject().has("players")) {
+        return q.getAsJsonObject().get("players").getAsInt();
+      }
+    }
+    return result.map(r -> r.info().players()).orElse(0);
+  }
+
   private static void sendNew(final GuildMessageChannel channel, final MessageEmbed embed) {
     channel
         .sendMessageEmbeds(embed)
+        .setComponents(EnshroudedControls.liveRows())
         .queue(
             msg -> {
               messageId = msg.getId();
@@ -158,8 +203,22 @@ public final class EnshroudedStatusMonitor {
       final PingStats stats,
       final Instant since,
       final Instant now) {
+    return buildEmbed(host, port, result, stats, since, now, null);
+  }
+
+  static MessageEmbed buildEmbed(
+      final String host,
+      final int port,
+      final Optional<A2sQuery.Result> result,
+      final PingStats stats,
+      final Instant since,
+      final Instant now,
+      final HostView hostView) {
     final EmbedBuilder eb = new EmbedBuilder().setTitle("Enshrouded server");
-    eb.setDescription("`" + host + ":" + port + "`");
+    final JsonObject hs = hostView == null ? null : hostView.status();
+    final String address = hs != null && hs.has("address") && !hs.get("address").isJsonNull()
+        ? hs.get("address").getAsString() : host + ":" + port;
+    eb.setDescription("`" + address + "`");
     if (result.isPresent()) {
       final A2sQuery.Info info = result.get().info();
       eb.setColor(new Color(0x2ECC71));
@@ -173,12 +232,48 @@ public final class EnshroudedStatusMonitor {
       eb.addField(
           "Status", "🔴 No answer since <t:" + since.getEpochSecond() + ":R>", false);
     }
+    if (hostView != null) {
+      eb.addField("Server process", processLine(hostView), false);
+      if (hs != null && hs.has("busy") && !hs.get("busy").isJsonNull()) {
+        eb.setColor(new Color(0xF1C40F));
+      }
+    }
     eb.addField("Ping avg", ms(stats.average()), true);
     eb.addField("Ping best / worst", ms(stats.min()) + " / " + ms(stats.max()), true);
     eb.addField("Packet loss", stats.lossPercent() + "% of " + stats.count() + " checks", true);
     eb.setFooter("Checks every " + POLL_SECONDS + "s through the playit tunnel, last 30 min");
     eb.setTimestamp(now);
     return eb.build();
+  }
+
+  static String processLine(final HostView hostView) {
+    final JsonObject hs = hostView.status();
+    if (hs == null) {
+      return "⚠️ control API: " + hostView.error();
+    }
+    final StringBuilder sb = new StringBuilder();
+    if (hs.has("busy") && !hs.get("busy").isJsonNull()) {
+      sb.append("⏳ ").append(hs.get("busy").getAsString()).append('\n');
+    }
+    final boolean running = hs.has("running") && hs.get("running").getAsBoolean();
+    if (!running) {
+      return sb.append("⚫ stopped").toString();
+    }
+    sb.append("🟢 running");
+    if (hs.has("ram_mb") && !hs.get("ram_mb").isJsonNull()) {
+      sb.append(" · RAM ").append(hs.get("ram_mb").getAsInt()).append(" MB");
+    }
+    if (hs.has("uptime_min") && !hs.get("uptime_min").isJsonNull()) {
+      final int m = hs.get("uptime_min").getAsInt();
+      sb.append(" · up ").append(m >= 60 ? m / 60 + "h " + m % 60 + "m" : m + "m");
+    }
+    final JsonElement q = hs.get("query");
+    if (q != null && q.isJsonObject() && q.getAsJsonObject().has("players")) {
+      sb.append(" · ").append(q.getAsJsonObject().get("players").getAsInt()).append('/')
+          .append(q.getAsJsonObject().has("max") ? q.getAsJsonObject().get("max").getAsInt() : "?")
+          .append(" players");
+    }
+    return sb.toString();
   }
 
   private static String ms(final OptionalLong value) {

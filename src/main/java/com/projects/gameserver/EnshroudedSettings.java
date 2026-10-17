@@ -1,0 +1,366 @@
+package com.projects.gameserver;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Pure (no network, no Discord) model of the Enshrouded server config as the host's {@code GET
+ * /settings} returns it: which keys are editable, how to show and parse each value, and how to turn
+ * a set of dotted-key edits into the nested patch {@code POST /settings} takes. Shared by the
+ * settings editor buttons ({@link EnshroudedControls}) and Claude's bridge op ({@link
+ * EnshroudedTools}) so both validate the same way.
+ */
+public final class EnshroudedSettings {
+  /** Top-level keys the host API accepts. Everything else in the file is shown read-only. */
+  static final List<String> TOP_EDITABLE =
+      List.of("name", "slotCount", "gameSettingsPreset", "enableVoiceChat", "enableTextChat",
+          "voiceChatMode");
+
+  static final String PRESET = "gameSettingsPreset";
+  static final String GAME = "gameSettings";
+
+  /**
+   * Allowed values for string settings. Used for case-fixing and as hints; a list is only
+   * enforced while the file's current value is in it, so a stale list can't block a real value.
+   */
+  static final Map<String, List<String>> KNOWN_OPTIONS = Map.of(
+      "voiceChatMode", List.of("Proximity", "Global"),
+      PRESET, List.of("Default", "Relaxed", "Hard", "Survival", "Custom"),
+      "gameSettings.tombstoneMode", List.of("AddBackpackMaterials", "Everything", "NoTombstone"),
+      "gameSettings.weatherFrequency", List.of("Disabled", "Rare", "Normal", "Often"),
+      "gameSettings.fishingDifficulty", List.of("VeryEasy", "Easy", "Normal", "Hard", "VeryHard"),
+      "gameSettings.randomSpawnerAmount", List.of("Few", "Normal", "Many", "Extreme"),
+      "gameSettings.aggroPoolAmount", List.of("Few", "Normal", "Many", "Extreme"),
+      "gameSettings.tamingStartleRepercussion",
+          List.of("KeepProgress", "LoseSomeProgress", "LoseAllProgress"),
+      "gameSettings.curseModifier", List.of("Easy", "Normal", "Hard"));
+
+  private static final long NANOS_PER_SEC = 1_000_000_000L;
+  private static final Pattern DURATION_PART = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*([dhms])");
+
+  /** One editable setting: dotted key (e.g. {@code gameSettings.enemyDamageFactor}) + value. */
+  public record Entry(String key, JsonElement value) {}
+
+  
+  public record Group(String title, List<String> keys) {}
+
+  /** A patch ready to POST, plus anything the caller should tell the user about it. */
+  public record Prepared(JsonObject patch, List<String> notes) {}
+
+  private EnshroudedSettings() {}
+
+  /** Every editable setting in file order: the top-level ones, then each gameSettings key. */
+  public static List<Entry> editable(final JsonObject settings) {
+    final List<Entry> out = new ArrayList<>();
+    for (final String k : TOP_EDITABLE) {
+      if (settings.has(k) && settings.get(k).isJsonPrimitive()) {
+        out.add(new Entry(k, settings.get(k)));
+      }
+    }
+    if (settings.has(GAME) && settings.get(GAME).isJsonObject()) {
+      for (final var e : settings.getAsJsonObject(GAME).entrySet()) {
+        if (e.getValue().isJsonPrimitive()) {
+          out.add(new Entry(GAME + "." + e.getKey(), e.getValue()));
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Everything else in the file (ports, paths, groups...) as display lines; not editable. */
+  public static List<String> readOnly(final JsonObject settings) {
+    final List<String> out = new ArrayList<>();
+    for (final var e : settings.entrySet()) {
+      final String k = e.getKey();
+      if (TOP_EDITABLE.contains(k) || GAME.equals(k)) {
+        continue;
+      }
+      final JsonElement v = e.getValue();
+      if (v.isJsonPrimitive()) {
+        out.add(k + ": " + v.getAsString());
+      } else if (v.isJsonArray()) {
+        final List<String> names = new ArrayList<>();
+        for (final JsonElement item : v.getAsJsonArray()) {
+          if (item.isJsonObject() && item.getAsJsonObject().has("name")) {
+            names.add(item.getAsJsonObject().get("name").getAsString());
+          } else if (item.isJsonPrimitive()) {
+            names.add(item.getAsString());
+          }
+        }
+        out.add(k + ": " + (names.isEmpty() ? v.getAsJsonArray().size() + " entries"
+            : String.join(", ", names)));
+      } else if (v.isJsonObject()) {
+        out.add(k + ": {" + v.getAsJsonObject().size() + " keys}");
+      }
+    }
+    return out;
+  }
+
+  
+  public static List<Group> groups(final List<Entry> entries) {
+    final List<String> server = new ArrayList<>();
+    final List<String> chat = new ArrayList<>();
+    final List<String> game = new ArrayList<>();
+    for (final Entry e : entries) {
+      if (e.key().startsWith(GAME + ".")) {
+        game.add(e.key());
+      } else if (e.key().toLowerCase(Locale.ROOT).contains("chat")) {
+        chat.add(e.key());
+      } else {
+        server.add(e.key());
+      }
+    }
+    final List<Group> out = new ArrayList<>();
+    if (!server.isEmpty()) {
+      out.add(new Group("Server", server));
+    }
+    if (!chat.isEmpty()) {
+      out.add(new Group("Chat", chat));
+    }
+    for (int i = 0; i < game.size(); i += 5) {
+      out.add(new Group("Game " + (i / 5 + 1), game.subList(i, Math.min(game.size(), i + 5))));
+    }
+    return out;
+  }
+
+  /** The value at a dotted key, or null. */
+  public static JsonElement lookup(final JsonObject settings, final String dottedKey) {
+    JsonElement cur = settings;
+    for (final String part : dottedKey.split("\\.")) {
+      if (cur == null || !cur.isJsonObject() || !cur.getAsJsonObject().has(part)) {
+        return null;
+      }
+      cur = cur.getAsJsonObject().get(part);
+    }
+    return cur;
+  }
+
+  /** Last segment of a dotted key: the name people actually type. */
+  public static String shortKey(final String dottedKey) {
+    final int i = dottedKey.lastIndexOf('.');
+    return i < 0 ? dottedKey : dottedKey.substring(i + 1);
+  }
+
+  /** Resolves a bare key like {@code enemyDamageFactor} to {@code gameSettings.enemyDamageFactor}. */
+  public static String resolveKey(final JsonObject settings, final String key) {
+    if (lookup(settings, key) != null) {
+      return key;
+    }
+    for (final Entry e : editable(settings)) {
+      if (shortKey(e.key()).equalsIgnoreCase(key) || e.key().equalsIgnoreCase(key)) {
+        return e.key();
+      }
+    }
+    return null;
+  }
+
+  static boolean isDuration(final String dottedKey, final JsonElement current) {
+    final String k = shortKey(dottedKey);
+    return current != null && current.isJsonPrimitive() && current.getAsJsonPrimitive().isNumber()
+        && (k.endsWith("Duration") || k.equals("fromHungerToStarving"));
+  }
+
+  /** How a value reads in the embed and is prefilled in the editor (durations as 30m etc.). */
+  public static String display(final String dottedKey, final JsonElement value) {
+    if (value == null || value.isJsonNull()) {
+      return "-";
+    }
+    if (isDuration(dottedKey, value)) {
+      return formatDuration(value.getAsLong());
+    }
+    return value.getAsString();
+  }
+
+  /** Placeholder hint for the editor input. */
+  public static String hint(final String dottedKey, final JsonElement current) {
+    final List<String> opts = KNOWN_OPTIONS.get(dottedKey);
+    if (opts != null) {
+      return String.join(" | ", opts);
+    }
+    if (current == null || !current.isJsonPrimitive()) {
+      return "";
+    }
+    final JsonPrimitive p = current.getAsJsonPrimitive();
+    if (p.isBoolean()) {
+      return "true | false";
+    }
+    if (isDuration(dottedKey, current)) {
+      return "duration, e.g. 30m, 1h30m, 90s";
+    }
+    if (p.isNumber()) {
+      if (dottedKey.equals("slotCount")) {
+        return "1-16";
+      }
+      return isIntegral(p) ? "whole number" : "number, e.g. 1.5";
+    }
+    return dottedKey.equals("name") ? "1-64 characters" : "text";
+  }
+
+  /**
+   * Parses typed text (or a JSON value from Claude) into the same JSON type as the current value.
+   *
+   * @throws IllegalArgumentException with a message fit to show a user
+   */
+  public static JsonElement parse(final String dottedKey, final JsonElement input,
+      final JsonElement current) {
+    if (current == null || !current.isJsonPrimitive()) {
+      throw new IllegalArgumentException(dottedKey + " is not an editable setting");
+    }
+    final JsonPrimitive cur = current.getAsJsonPrimitive();
+    final String text = input == null || input.isJsonNull() ? "" : input.getAsString().trim();
+    if (cur.isBoolean()) {
+      return switch (text.toLowerCase(Locale.ROOT)) {
+        case "true", "on", "yes", "1", "enabled", "enable" -> new JsonPrimitive(true);
+        case "false", "off", "no", "0", "disabled", "disable" -> new JsonPrimitive(false);
+        default -> throw new IllegalArgumentException(shortKey(dottedKey) + " must be true or false");
+      };
+    }
+    if (cur.isNumber()) {
+      if (isDuration(dottedKey, current)) {
+        if (input != null && input.isJsonPrimitive() && input.getAsJsonPrimitive().isNumber()) {
+          return checkDuration(dottedKey, input.getAsLong());
+        }
+        return checkDuration(dottedKey, parseDuration(dottedKey, text));
+      }
+      try {
+        if (isIntegral(cur)) {
+          final long v = Long.parseLong(text);
+          if (dottedKey.equals("slotCount") && (v < 1 || v > 16)) {
+            throw new IllegalArgumentException("slotCount must be 1-16");
+          }
+          return new JsonPrimitive(v);
+        }
+        final double d = Double.parseDouble(text);
+        if (Double.isNaN(d) || Double.isInfinite(d)) {
+          throw new NumberFormatException();
+        }
+        return new JsonPrimitive(d);
+      } catch (final NumberFormatException e) {
+        throw new IllegalArgumentException(shortKey(dottedKey) + " must be a "
+            + (isIntegral(cur) ? "whole number" : "number") + ", got '" + text + "'");
+      }
+    }
+    // string
+    if (dottedKey.equals("name") && (text.isEmpty() || text.length() > 64)) {
+      throw new IllegalArgumentException("name must be 1-64 characters");
+    }
+    final List<String> opts = KNOWN_OPTIONS.get(dottedKey);
+    if (opts != null) {
+      for (final String o : opts) {
+        if (o.equalsIgnoreCase(text)) {
+          return new JsonPrimitive(o);
+        }
+      }
+      if (opts.contains(cur.getAsString())) {
+        throw new IllegalArgumentException(shortKey(dottedKey) + " must be one of "
+            + String.join(", ", opts));
+      }
+    }
+    if (text.isEmpty()) {
+      throw new IllegalArgumentException(shortKey(dottedKey) + " can't be empty");
+    }
+    return new JsonPrimitive(text);
+  }
+
+  /**
+   * Builds the nested patch for a set of already-parsed edits. Game settings only take effect on
+   * the Custom preset, so when any change and the preset isn't (and isn't being set to) Custom,
+   * the patch also switches it to Custom and says so.
+   */
+  public static Prepared prepare(final JsonObject current, final Map<String, JsonElement> changes) {
+    final Map<String, JsonElement> all = new LinkedHashMap<>(changes);
+    final List<String> notes = new ArrayList<>();
+    final boolean touchesGame = all.keySet().stream().anyMatch(k -> k.startsWith(GAME + "."));
+    final JsonElement presetNow = all.containsKey(PRESET) ? all.get(PRESET) : current.get(PRESET);
+    if (touchesGame && presetNow != null && !"Custom".equals(presetNow.getAsString())) {
+      all.put(PRESET, new JsonPrimitive("Custom"));
+      notes.add("preset switched " + presetNow.getAsString()
+          + " -> Custom (game settings only apply on Custom)");
+    }
+    final JsonObject patch = new JsonObject();
+    for (final var e : all.entrySet()) {
+      final String[] parts = e.getKey().split("\\.");
+      JsonObject node = patch;
+      for (int i = 0; i < parts.length - 1; i++) {
+        if (!node.has(parts[i])) {
+          node.add(parts[i], new JsonObject());
+        }
+        node = node.getAsJsonObject(parts[i]);
+      }
+      node.add(parts[parts.length - 1], e.getValue());
+    }
+    return new Prepared(patch, notes);
+  }
+
+  static boolean isIntegral(final JsonPrimitive p) {
+    final String s = p.getAsString();
+    return !s.contains(".") && !s.contains("e") && !s.contains("E");
+  }
+
+  /** "1h30m", "45m", "90s", "2d" or raw nanoseconds into nanoseconds. */
+  static long parseDuration(final String dottedKey, final String text) {
+    final String t = text.toLowerCase(Locale.ROOT).replace(" ", "");
+    if (t.matches("\\d+")) {
+      return Long.parseLong(t);    }
+    final Matcher m = DURATION_PART.matcher(t);
+    double seconds = 0;
+    int end = 0;
+    while (m.find()) {
+      if (m.start() != end) {
+        break;
+      }
+      end = m.end();
+      final double n = Double.parseDouble(m.group(1));
+      seconds += switch (m.group(2)) {
+        case "d" -> n * 86400;
+        case "h" -> n * 3600;
+        case "m" -> n * 60;
+        default -> n;
+      };
+    }
+    if (end == 0 || end != t.length()) {
+      throw new IllegalArgumentException(shortKey(dottedKey)
+          + " needs a duration like 30m, 1h30m or 90s, got '" + text + "'");
+    }
+    return Math.round(seconds * NANOS_PER_SEC);
+  }
+
+  private static JsonPrimitive checkDuration(final String dottedKey, final long nanos) {
+    if (nanos < NANOS_PER_SEC) {
+      throw new IllegalArgumentException(shortKey(dottedKey)
+          + " is in nanoseconds; use a unit like 30m (a bare number under 1s is almost surely a"
+          + " mistake)");
+    }
+    return new JsonPrimitive(nanos);
+  }
+
+  static String formatDuration(final long nanos) {
+    long s = nanos / NANOS_PER_SEC;
+    if (s == 0) {
+      return nanos + "ns";
+    }
+    final StringBuilder sb = new StringBuilder();
+    final long h = s / 3600;
+    s %= 3600;
+    final long m = s / 60;
+    s %= 60;
+    if (h > 0) {
+      sb.append(h).append('h');
+    }
+    if (m > 0) {
+      sb.append(m).append('m');
+    }
+    if (s > 0) {
+      sb.append(s).append('s');
+    }
+    return sb.toString();
+  }
+}
