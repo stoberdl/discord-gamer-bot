@@ -12,7 +12,7 @@ class AiConfigCodingGateTest {
   void otherUsersCannotCodeAndGetNoWriteTools() {
     final String other = "100000000000000023";    assertFalse(AiConfig.canCode(other));
     final String flag = AiConfig.getChatToolsFlag(other);
-    for (final String banned : List.of("Edit", "Write", "Bash", "Agent")) {
+    for (final String banned : List.of("Edit", "Write", "Agent")) {
       assertFalse(List.of(flag.split(",")).contains(banned), banned + " leaked to a non-coder");
     }
     assertFalse(AiConfig.canCode(null));
@@ -23,7 +23,20 @@ class AiConfigCodingGateTest {
   void nonCodersKeepReadOnlyDiscordTool() {
     final String flag = AiConfig.getChatToolsFlag("100000000000000023");
     assertEquals(true, List.of(flag.split(",")).contains("mcp__discord"));
-    assertFalse(AiConfig.builtinTools(flag).contains("Bash"));
+  }
+
+  
+  @Test
+  void fullToolsUsersGetAShellButStrangersDoNot() {
+    final String sixtear = "100000000000000023";
+    final boolean listed = AiConfig.isFullToolsUser(sixtear);
+    assertEquals(listed, AiConfig.canUseShell(sixtear));
+    assertEquals(listed, List.of(AiConfig.getChatToolsFlag(sixtear).split(",")).contains("Bash"));
+    final String stranger = "1";
+    assertFalse(AiConfig.canUseShell(stranger));
+    assertFalse(AiConfig.getChatToolsFlag(stranger).contains("Bash"));
+    assertFalse(AiConfig.getAllowedToolsFlag(stranger).contains("Bash"));
+    assertFalse(AiConfig.canUseShell(null));
   }
 
   @Test

@@ -33,6 +33,15 @@ public final class AiConfig {
     return CODER_ID.equals(userId) && TOOLS_FULL_USERS.contains(userId);
   }
 
+  /**
+   * Everyone on AI_TOOLS_FULL gets a shell (Bash) in chat; only {@link #canCode} also gets
+   * Edit/Write/Agent and the rebuild paths.
+   *
+   */
+  public static boolean canUseShell(final String userId) {
+    return userId != null && TOOLS_FULL_USERS.contains(userId);
+  }
+
   
   public static boolean areCodingSessionsEnabled() {
     return CODING_SESSIONS_ENABLED;
@@ -75,6 +84,9 @@ public final class AiConfig {
     if (canCode(userId)) {
       return "WebSearch,WebFetch,Read,Glob,Grep,Edit,Write,Bash,Agent";
     }
+    if (canUseShell(userId)) {
+      return "WebSearch,WebFetch,Read,Glob,Grep,Bash";
+    }
     if (TOOLS_READ_USERS.contains(userId)) {
       return "WebSearch,WebFetch,Read,Glob,Grep";
     }
@@ -85,6 +97,9 @@ public final class AiConfig {
   public static String getChatToolsFlag(final String userId) {
     if (canCode(userId)) {
       return "[text kept private]";
+    }
+    if (canUseShell(userId)) {
+      return "WebSearch,WebFetch,Read,Glob,Grep,Bash,mcp__duckduckgo,mcp__discord";
     }
     return "WebSearch,WebFetch,Read,Glob,Grep,mcp__duckduckgo,mcp__discord";
   }
