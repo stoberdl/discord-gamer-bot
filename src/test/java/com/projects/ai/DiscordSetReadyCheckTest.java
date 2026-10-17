@@ -178,4 +178,32 @@ class DiscordSetReadyCheckTest {
       assertEquals("**Island2** started a ready check for 2 users", desc);
     }
   }
+
+  @Nested
+  @DisplayName("readyTimerMinutes")
+  class ReadyTimerMinutes {
+    private final java.time.OffsetDateTime now =
+        java.time.OffsetDateTime.parse("2026-10-17T13:21:40-04:00");
+
+    private JsonObject withTime(final String time) {
+      final JsonObject cmd = new JsonObject();
+      cmd.addProperty("time", time);
+      return cmd;
+    }
+
+    @Test
+    @DisplayName("ISO time in the future becomes a countdown in minutes")
+    void futureIso() {
+      assertEquals(26L, DiscordCommandExecutor.readyTimerMinutes(
+          withTime("2026-10-17T13:47:45-04:00"), REQUESTER_ID, now));
+    }
+
+    @Test
+    @DisplayName("[text kept private]")
+    void noTimer() {
+      assertNull(DiscordCommandExecutor.readyTimerMinutes(new JsonObject(), REQUESTER_ID, now));
+      assertNull(DiscordCommandExecutor.readyTimerMinutes(
+          withTime("2026-10-17T13:00:00-04:00"), REQUESTER_ID, now));
+    }
+  }
 }

@@ -1894,6 +1894,11 @@ public final class DiscordCommandExecutor {
               guildId, targetChannelId, requester.getId(), roleId, targets)
           : com.projects.ReadyCheckManager.createUserReadyCheck(
               guildId, targetChannelId, requester.getId(), targets);
+      final Long timerMinutes = readyTimerMinutes(cmd, requester.getId(), OffsetDateTime.now());
+      if (timerMinutes != null) {
+        com.projects.ReadyCheckManager.scheduleReadyAt(
+            rcId, String.valueOf(timerMinutes), requester.getId(), jda);
+      }
       com.projects.ReadyCheckManager.sendReadyCheck(rcId, channel, targets, requester, description);
       logger.info("Created ready check {} in #{} pinging {}", rcId, channel.getName(),
           roleId != null ? "role " + roleId : targets.size() + " users");
@@ -1958,6 +1963,20 @@ public final class DiscordCommandExecutor {
       return cmd.get("message").getAsString() + "\n\n" + base;
     }
     return base;
+  }
+
+  
+  static Long readyTimerMinutes(final JsonObject cmd, final String userId, final OffsetDateTime now) {
+    if (!cmd.has("time") || cmd.get("time").getAsString().isBlank()) {
+      return null;
+    }
+    try {
+      final long secs = java.time.Duration.between(now, resolveReadyCheckTime(cmd, userId)).getSeconds();
+      final long minutes = Math.round(secs / 60.0);
+      return minutes >= 1 ? minutes : null;
+    } catch (final Exception e) {
+      return null;
+    }
   }
 
   private static OffsetDateTime resolveReadyCheckTime(final JsonObject cmd, final String userId) {
