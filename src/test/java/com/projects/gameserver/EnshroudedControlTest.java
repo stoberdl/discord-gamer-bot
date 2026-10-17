@@ -23,6 +23,7 @@ import java.util.Optional;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.interactions.components.ActionRow;
 import net.dv8tion.jda.api.interactions.components.buttons.Button;
+import net.dv8tion.jda.api.interactions.components.selections.StringSelectMenu;
 import net.dv8tion.jda.api.interactions.modals.Modal;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -113,15 +114,43 @@ class EnshroudedControlTest {
   }
 
   @Test
-  void groupsFitInModals() {
-    final List<EnshroudedSettings.Group> g =
-        EnshroudedSettings.groups(EnshroudedSettings.editable(settings()));
-    assertEquals("Server", g.get(0).title());
-    assertEquals(List.of("name", "slotCount", "gameSettingsPreset"), g.get(0).keys());
-    assertEquals("Chat", g.get(1).title());
-    assertEquals("Game 1", g.get(2).title());
-    assertTrue(g.stream().allMatch(x -> x.keys().size() <= 5));
-    assertEquals(17, g.stream().mapToInt(x -> x.keys().size()).sum());
+  void categoriesHaveRealNamesAndCoverEverything() {
+    final List<EnshroudedSettings.Group> c =
+        EnshroudedSettings.categories(EnshroudedSettings.editable(settings()));
+    final List<String> titles = c.stream().map(EnshroudedSettings.Group::title).toList();
+    assertEquals(List.of("Server", "Chat", "Player", "Enemies & Combat", "World & Time",
+        "Survival & Resources", "Other"), titles);
+    assertEquals(17, c.stream().mapToInt(x -> x.keys().size()).sum());
+    assertTrue(c.get(3).keys().contains("gameSettings.enemyDamageFactor"));
+    assertTrue(c.get(4).keys().contains("gameSettings.dayTimeDuration"));
+    assertEquals(List.of("gameSettings.weirdNewThing"), c.get(6).keys());
+  }
+
+  private static List<String> choiceValues(final String key) {
+    return EnshroudedSettings.choices(key, EnshroudedSettings.lookup(settings(), key)).stream()
+        .map(EnshroudedSettings.Choice::value).toList();
+  }
+
+  @Test
+  void dropdownsOfferRealOptions() {
+    assertEquals(List.of("true", "false"), choiceValues("enableVoiceChat"));
+    assertEquals(List.of("Proximity", "Global"), choiceValues("voiceChatMode"));
+    assertEquals(16, choiceValues("slotCount").size());
+    assertTrue(choiceValues("gameSettings.dayTimeDuration").containsAll(List.of("30m", "1h")));
+    final List<String> f = choiceValues("gameSettings.enemyDamageFactor");
+    assertTrue(f.contains("1.0") && !f.contains("1"), f.toString());    assertTrue(f.indexOf("0.5") < f.indexOf("1.0") && f.indexOf("1.0") < f.indexOf("2"));
+    assertTrue(choiceValues("name").isEmpty());    assertTrue(choiceValues("gameSettings.weirdNewThing").isEmpty());
+    // every offered value must parse back for its setting
+    for (final EnshroudedSettings.Entry e : EnshroudedSettings.editable(settings())) {
+      for (final String v : choiceValues(e.key())) {
+        assertNotNull(EnshroudedSettings.parse(e.key(), new JsonPrimitive(v), e.value()), e.key());
+      }
+    }
+  }
+
+  @Test
+  void wholeNumberFactorsStillTakeDecimals() {
+    assertEquals(new JsonPrimitive(0.5), parse(settings(), "gameSettings.playerHealthFactor", "0.5"));
   }
 
   @Test
@@ -309,29 +338,55 @@ class EnshroudedControlTest {
   }
 
   @Test
-  void editorButtonsRespectDiscordLimits() {
+  void dropdownsDriveTheEditor() {
     final EnshroudedControls.Editor ed = editor();
     List<ActionRow> rows = EnshroudedControls.rows(ed);
-    assertTrue(rows.size() <= 5);
-    rows.forEach(r -> assertTrue(r.getComponents().size() <= 5));
-    final Button save = (Button) rows.get(rows.size() - 1).getComponents().get(0);
-    assertTrue(save.isDisabled());    ed.changes.put("slotCount", new JsonPrimitive(4L));
+    assertEquals(4, rows.size());
+    final Button save = (Button) rows.get(3).getComponents().get(0);
+    assertTrue(save.isDisabled());    assertEquals("name", ed.key);
+    assertTrue(((StringSelectMenu) rows.get(2).getComponents().get(0)).isDisabled());
+    EnshroudedControls.select(ed, "cat", "3");    assertEquals("gameSettings.enemyDamageFactor", ed.key);
+    EnshroudedControls.select(ed, "val", "0.5");
+    assertEquals(new JsonPrimitive(0.5), ed.changes.get("gameSettings.enemyDamageFactor"));
+    EnshroudedControls.select(ed, "val", "1.0");    assertTrue(ed.changes.isEmpty());
+
+    EnshroudedControls.select(ed, "cat", "1");    EnshroudedControls.select(ed, "key", "voiceChatMode");
+    EnshroudedControls.select(ed, "val", "Global");
     rows = EnshroudedControls.rows(ed);
-    assertFalse(((Button) rows.get(rows.size() - 1).getComponents().get(0)).isDisabled());
+    assertFalse(((Button) rows.get(3).getComponents().get(0)).isDisabled());
+    final StringSelectMenu val = (StringSelectMenu) rows.get(2).getComponents().get(0);
+    assertTrue(val.getOptions().stream().anyMatch(o -> o.getValue().equals("Global")
+        && o.isDefault()));
+    for (final ActionRow r : rows) {
+      for (final var c : r.getComponents()) {
+        if (c instanceof StringSelectMenu m) {
+          assertTrue(m.getOptions().size() <= 25);
+        }
+      }
+    }
   }
 
   @Test
-  void modalIsPrefilledWithCurrentValues() {
+  void typedValuesAreValidatedInTheEditor() {
     final EnshroudedControls.Editor ed = editor();
-    final List<EnshroudedSettings.Group> groups =
-        EnshroudedSettings.groups(EnshroudedSettings.editable(ed.original));
-    final Modal m = EnshroudedControls.modal(ed, 0, groups.get(0));
+    EnshroudedControls.stage(ed, "slotCount", "40");
+    assertTrue(ed.changes.isEmpty());
+    assertEquals(1, ed.errors.size());
+    EnshroudedControls.stage(ed, "name", "New Name");
+    assertEquals(new JsonPrimitive("New Name"), ed.changes.get("name"));
+  }
+
+  @Test
+  void typeFormIsPrefilledForTheSelectedSetting() {
+    final EnshroudedControls.Editor ed = editor();
+    EnshroudedControls.rows(ed);
+    final Modal m = EnshroudedControls.modal(ed);
     final String json = m.toData().toString();
     assertTrue(json.contains("Crew Server"));
-    assertTrue(json.contains("\"16\""));
-    assertTrue(json.contains("Default | Relaxed"));
-    assertTrue(m.getComponents().size() <= 5);
-    assertNotNull(m.getId());
+    assertTrue(json.contains("1-64 characters"));
+    EnshroudedControls.select(ed, "cat", "4");
+    EnshroudedControls.select(ed, "key", "gameSettings.dayTimeDuration");
+    assertTrue(EnshroudedControls.modal(ed).toData().toString().contains("30m"));
   }
 
   @Test

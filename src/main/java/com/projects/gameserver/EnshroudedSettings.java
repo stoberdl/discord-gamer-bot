@@ -49,7 +49,7 @@ public final class EnshroudedSettings {
   /** One editable setting: dotted key (e.g. {@code gameSettings.enemyDamageFactor}) + value. */
   public record Entry(String key, JsonElement value) {}
 
-  
+  /** A titled block of keys: one entry in the editor's category dropdown. */
   public record Group(String title, List<String> keys) {}
 
   /** A patch ready to POST, plus anything the caller should tell the user about it. */
@@ -104,31 +104,118 @@ public final class EnshroudedSettings {
     return out;
   }
 
-  
-  public static List<Group> groups(final List<Entry> entries) {
-    final List<String> server = new ArrayList<>();
-    final List<String> chat = new ArrayList<>();
-    final List<String> game = new ArrayList<>();
+  /** One dropdown choice: what the user sees, and the text {@link #parse} turns into the value. */
+  public record Choice(String label, String value) {}
+
+  /**
+   * Settings grouped by what they're about, for the editor's category dropdown.
+   *
+   */
+  public static List<Group> categories(final List<Entry> entries) {
+    final Map<String, List<String>> byCat = new LinkedHashMap<>();
+    for (final String c : List.of("Server", "Chat", "Player", "Enemies & Combat", "World & Time",
+        "Progression", "Survival & Resources", "Other")) {
+      byCat.put(c, new ArrayList<>());
+    }
     for (final Entry e : entries) {
-      if (e.key().startsWith(GAME + ".")) {
-        game.add(e.key());
-      } else if (e.key().toLowerCase(Locale.ROOT).contains("chat")) {
-        chat.add(e.key());
-      } else {
-        server.add(e.key());
-      }
+      byCat.get(category(e.key())).add(e.key());
     }
     final List<Group> out = new ArrayList<>();
-    if (!server.isEmpty()) {
-      out.add(new Group("Server", server));
+    for (final var e : byCat.entrySet()) {
+      final List<String> keys = e.getValue();
+      for (int i = 0; i < keys.size(); i += 25) {        out.add(new Group(e.getKey() + (i == 0 ? "" : " " + (i / 25 + 1)),
+            keys.subList(i, Math.min(keys.size(), i + 25))));
+      }
     }
-    if (!chat.isEmpty()) {
-      out.add(new Group("Chat", chat));
+    out.removeIf(g -> g.keys().isEmpty());
+    return out;
+  }
+
+  static String category(final String dottedKey) {
+    if (!dottedKey.startsWith(GAME + ".")) {
+      return dottedKey.toLowerCase(Locale.ROOT).contains("chat") ? "Chat" : "Server";
     }
-    for (int i = 0; i < game.size(); i += 5) {
-      out.add(new Group("Game " + (i / 5 + 1), game.subList(i, Math.min(game.size(), i + 5))));
+    final String k = shortKey(dottedKey).toLowerCase(Locale.ROOT);
+    if (k.startsWith("player")) {
+      return "Player";
+    }
+    if (k.startsWith("enemy") || k.startsWith("boss") || k.contains("aggro")
+        || k.contains("threat") || k.contains("spawner") || k.contains("pacify")
+        || k.contains("taming")) {
+      return "Enemies & Combat";
+    }
+    if (k.contains("daytime") || k.contains("nighttime") || k.contains("weather")
+        || k.contains("shroud") || k.contains("curse") || k.contains("tombstone")
+        || k.contains("glider")) {
+      return "World & Time";
+    }
+    if (k.startsWith("experience") || k.startsWith("perk")) {
+      return "Progression";
+    }
+    if (k.contains("mining") || k.contains("plant") || k.contains("resource")
+        || k.contains("factory") || k.contains("fishing") || k.contains("food")
+        || k.contains("hunger") || k.contains("starving") || k.contains("durability")) {
+      return "Survival & Resources";
+    }
+    return "Other";
+  }
+
+  private static final List<String> FACTORS =
+      List.of("0.1", "0.25", "0.5", "0.75", "1", "1.25", "1.5", "2", "2.5", "3", "4", "5");
+  private static final List<String> DURATIONS =
+      List.of("5m", "10m", "15m", "20m", "30m", "45m", "1h", "1h30m", "2h", "3h");
+
+  /**
+   * The dropdown options for a setting (at most 25, current value always included), or an empty
+   * list when only typing makes sense (free text like the server name).
+   */
+  public static List<Choice> choices(final String dottedKey, final JsonElement current) {
+    if (current == null || !current.isJsonPrimitive()) {
+      return List.of();
+    }
+    final JsonPrimitive p = current.getAsJsonPrimitive();
+    final String now = display(dottedKey, current);
+    final List<String> values = new ArrayList<>();
+    if (p.isBoolean()) {
+      return List.of(new Choice("On", "true"), new Choice("Off", "false"));
+    }
+    final List<String> opts = KNOWN_OPTIONS.get(dottedKey);
+    if (opts != null) {
+      values.addAll(opts);
+      if (!values.contains(now)) {
+        values.add(0, now);
+      }
+    } else if (p.isNumber()) {
+      if (dottedKey.equals("slotCount")) {
+        for (int i = 1; i <= 16; i++) {
+          values.add(String.valueOf(i));
+        }
+      } else if (isDuration(dottedKey, current)) {
+        values.addAll(DURATIONS);
+      } else if (shortKey(dottedKey).endsWith("Factor") || !isIntegral(p)) {
+        values.addAll(FACTORS);
+      }
+      if (!values.isEmpty() && !values.contains(now)) {
+        // "1.0" in the file and "1" in the list are the same choice: show the file's spelling
+        final double n = sortKey(dottedKey, current, now);
+        values.removeIf(v -> sortKey(dottedKey, current, v) == n);
+        values.add(now);
+        values.sort(java.util.Comparator.comparingDouble(v -> sortKey(dottedKey, current, v)));
+      }
+    }
+    final List<Choice> out = new ArrayList<>();
+    for (final String v : values.subList(0, Math.min(25, values.size()))) {
+      out.add(new Choice(v, v));
     }
     return out;
+  }
+
+  private static double sortKey(final String key, final JsonElement current, final String v) {
+    try {
+      return isDuration(key, current) ? parseDuration(key, v) : Double.parseDouble(v);
+    } catch (final RuntimeException e) {
+      return Double.MAX_VALUE;
+    }
   }
 
   /** The value at a dotted key, or null. */
@@ -231,7 +318,7 @@ public final class EnshroudedSettings {
         return checkDuration(dottedKey, parseDuration(dottedKey, text));
       }
       try {
-        if (isIntegral(cur)) {
+        if (isIntegral(cur) && !(shortKey(dottedKey).endsWith("Factor") && !text.matches("-?\\d+"))) {
           final long v = Long.parseLong(text);
           if (dottedKey.equals("slotCount") && (v < 1 || v > 16)) {
             throw new IllegalArgumentException("slotCount must be 1-16");

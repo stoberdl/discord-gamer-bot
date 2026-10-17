@@ -21,10 +21,13 @@ import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
+import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.dv8tion.jda.api.interactions.InteractionHook;
 import net.dv8tion.jda.api.interactions.components.ActionRow;
 import net.dv8tion.jda.api.interactions.components.buttons.Button;
+import net.dv8tion.jda.api.interactions.components.selections.SelectOption;
+import net.dv8tion.jda.api.interactions.components.selections.StringSelectMenu;
 import net.dv8tion.jda.api.interactions.components.text.TextInput;
 import net.dv8tion.jda.api.interactions.components.text.TextInputStyle;
 import net.dv8tion.jda.api.interactions.modals.Modal;
@@ -33,7 +36,16 @@ import net.dv8tion.jda.api.utils.FileUpload;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Buttons on the live Enshrouded status post, and the settings editor they open.
+ *
+ *
+ * <p>So: Start / Stop / Restart / Update / Settings / Log on the post, usable by anyone (the owner
+ * asked for any user, overriding the host handoff's admin-role suggestion). Settings opens a
+ * private (ephemeral) editor per clicker with every value from the server file. Category ->
+ * setting -> value dropdowns stage edits (a typed-value form covers free text and exact numbers),
+ * Save posts them and closes it, and an untouched editor closes itself after {@link #IDLE}. Stop/Restart ask first when players are on.
+ */
 public final class EnshroudedControls extends ListenerAdapter {
   private static final Logger logger = LoggerFactory.getLogger(EnshroudedControls.class);
 
@@ -64,6 +76,8 @@ public final class EnshroudedControls extends ListenerAdapter {
     volatile InteractionHook hook;
     volatile long hookIssuedAt;
     ScheduledFuture<?> closer;
+    int category;
+    String key;
 
     Editor(final String id, final String userId, final JsonObject original) {
       this.id = id;
@@ -211,14 +225,8 @@ public final class EnshroudedControls extends ListenerAdapter {
       return;
     }
     switch (parts[1]) {
-      case "g" -> {
-        final int gi = Integer.parseInt(parts[2]);
-        final List<EnshroudedSettings.Group> groups = groups(ed);
-        if (gi >= groups.size()) {
-          event.reply("that group is gone - reopen settings").setEphemeral(true).queue();
-          return;
-        }
-        event.replyModal(modal(ed, gi, groups.get(gi))).queue();
+      case "type" -> {
+        event.replyModal(modal(ed)).queue();
         touch(ed, ed.hook, false);
       }
       case "undo" -> {
@@ -243,6 +251,62 @@ public final class EnshroudedControls extends ListenerAdapter {
     }
   }
 
+  /** The three editor dropdowns: category, setting, value. */
+  @Override
+  public void onStringSelectInteraction(final StringSelectInteractionEvent event) {
+    final String id = event.getComponentId();
+    if (!id.startsWith(EDITOR)) {
+      return;
+    }
+    final String[] parts = id.substring(EDITOR.length()).split(":");
+    final Editor ed = EDITORS.get(parts[0]);
+    if (ed == null) {
+      event.reply("this editor closed - press ⚙️ Settings on the status post again")
+          .setEphemeral(true).queue();
+      return;
+    }
+    final String picked = event.getValues().isEmpty() ? "" : event.getValues().get(0);
+    select(ed, parts[1], picked);
+    event.editMessageEmbeds(render(ed)).setComponents(rows(ed)).queue();
+    touch(ed, event.getHook(), true);
+  }
+
+  /** Applies one dropdown pick to the editor state. Pure, so tests can drive it. */
+  static void select(final Editor ed, final String which, final String picked) {
+    ed.errors.clear();
+    switch (which) {
+      case "cat" -> {
+        final List<EnshroudedSettings.Group> cats = categories(ed);
+        final int ci = Math.max(0, Math.min(cats.size() - 1, Integer.parseInt(picked)));
+        ed.category = ci;
+        ed.key = cats.get(ci).keys().get(0);
+      }
+      case "key" -> ed.key = picked;
+      case "val" -> stage(ed, ed.key, picked);
+      default -> { }
+    }
+  }
+
+  /** Stages (or un-stages, when it equals the file) one typed or picked value. */
+  static void stage(final Editor ed, final String key, final String text) {
+    final JsonElement orig = EnshroudedSettings.lookup(ed.original, key);
+    if (text.trim().equals(EnshroudedSettings.display(key, orig))) {
+      ed.changes.remove(key);
+      return;
+    }
+    try {
+      final JsonElement parsed =
+          EnshroudedSettings.parse(key, new com.google.gson.JsonPrimitive(text.trim()), orig);
+      if (parsed.equals(orig)) {
+        ed.changes.remove(key);
+      } else {
+        ed.changes.put(key, parsed);
+      }
+    } catch (final IllegalArgumentException e) {
+      ed.errors.add(e.getMessage());
+    }
+  }
+
   @Override
   public void onModalInteraction(final ModalInteractionEvent event) {
     final String id = event.getModalId();
@@ -259,24 +323,7 @@ public final class EnshroudedControls extends ListenerAdapter {
     event.deferEdit().queue();
     ed.errors.clear();
     for (final ModalMapping m : event.getValues()) {
-      final String key = m.getId();
-      final JsonElement orig = EnshroudedSettings.lookup(ed.original, key);
-      final String text = m.getAsString().trim();
-      if (text.equals(EnshroudedSettings.display(key, orig))) {
-        ed.changes.remove(key);
-        continue;
-      }
-      try {
-        final JsonElement parsed =
-            EnshroudedSettings.parse(key, new com.google.gson.JsonPrimitive(text), orig);
-        if (parsed.equals(orig)) {
-          ed.changes.remove(key);
-        } else {
-          ed.changes.put(key, parsed);
-        }
-      } catch (final IllegalArgumentException e) {
-        ed.errors.add(e.getMessage());
-      }
+      stage(ed, m.getId(), m.getAsString());
     }
     event.getHook().editOriginalEmbeds(render(ed)).setComponents(rows(ed)).queue(null, e -> {});
     touch(ed, event.getHook(), true);
@@ -356,8 +403,13 @@ public final class EnshroudedControls extends ListenerAdapter {
     }
   }
 
-  private static List<EnshroudedSettings.Group> groups(final Editor ed) {
-    return EnshroudedSettings.groups(EnshroudedSettings.editable(ed.original));
+  private static List<EnshroudedSettings.Group> categories(final Editor ed) {
+    return EnshroudedSettings.categories(EnshroudedSettings.editable(ed.original));
+  }
+
+  private static String shown(final Editor ed, final String key) {
+    return EnshroudedSettings.display(key,
+        ed.changes.getOrDefault(key, EnshroudedSettings.lookup(ed.original, key)));
   }
 
   /** The editor embed: every value (staged edits shown old → new), then the read-only rest. */
@@ -366,19 +418,21 @@ public final class EnshroudedControls extends ListenerAdapter {
         .setTitle("⚙️ Enshrouded server settings")
         .setColor(ed.changes.isEmpty() ? new Color(0x5865F2) : new Color(0xF1C40F));
     final StringBuilder desc = new StringBuilder(
-        "[text kept private]"
+        "Pick a **category**, a **setting**, then its new **value** below - or ✏️ type one."
+            + " **Save** when done; changes apply on the next server restart.\n"
             + "-# Closes by itself after " + IDLE.toMinutes() + " min untouched.");
     if (!ed.changes.isEmpty()) {
       desc.append("\n**").append(ed.changes.size()).append(" unsaved change")
           .append(ed.changes.size() == 1 ? "" : "s").append("**");
     }
     eb.setDescription(desc);
-    for (final EnshroudedSettings.Group g : groups(ed)) {
+    for (final EnshroudedSettings.Group g : categories(ed)) {
       final StringBuilder sb = new StringBuilder();
       for (final String key : g.keys()) {
         final String old = EnshroudedSettings.display(key,
             EnshroudedSettings.lookup(ed.original, key));
-        sb.append('`').append(EnshroudedSettings.shortKey(key)).append("` ");
+        sb.append(key.equals(ed.key) ? "▶ " : "").append('`')
+            .append(EnshroudedSettings.shortKey(key)).append("` ");
         if (ed.changes.containsKey(key)) {
           sb.append("~~").append(old).append("~~ → **")
               .append(EnshroudedSettings.display(key, ed.changes.get(key))).append("**");
@@ -406,49 +460,95 @@ public final class EnshroudedControls extends ListenerAdapter {
     return eb.build();
   }
 
+  /** Category dropdown, setting dropdown, value dropdown, then Save / Type / Undo / Close. */
   static List<ActionRow> rows(final Editor ed) {
-    final List<EnshroudedSettings.Group> groups = groups(ed);
-    final List<ActionRow> rows = new ArrayList<>();
-    final List<Button> row = new ArrayList<>();
-    for (int i = 0; i < groups.size() && rows.size() < 4; i++) {
-      row.add(Button.secondary(EDITOR + ed.id + ":g:" + i, groups.get(i).title())
-          .withEmoji(emoji("✏️")));
-      if (row.size() == 5) {
-        rows.add(ActionRow.of(row));
-        row.clear();
-      }
+    final List<EnshroudedSettings.Group> cats = categories(ed);
+    final EnshroudedSettings.Group cat = cats.get(Math.min(ed.category, cats.size() - 1));
+    if (ed.key == null || !cat.keys().contains(ed.key)) {
+      ed.key = cat.keys().get(0);
     }
-    if (!row.isEmpty() && rows.size() < 4) {
-      rows.add(ActionRow.of(row));
+    final StringSelectMenu.Builder catMenu =
+        StringSelectMenu.create(EDITOR + ed.id + ":cat").setPlaceholder("Category");
+    for (int i = 0; i < cats.size(); i++) {
+      final EnshroudedSettings.Group g = cats.get(i);
+      final long dirty = g.keys().stream().filter(ed.changes::containsKey).count();
+      catMenu.addOptions(SelectOption.of(g.title(), String.valueOf(i))
+          .withDescription(g.keys().size() + " settings" + (dirty > 0 ? " · " + dirty
+              + " changed" : ""))
+          .withDefault(g == cat));
+    }
+    final StringSelectMenu.Builder keyMenu =
+        StringSelectMenu.create(EDITOR + ed.id + ":key").setPlaceholder("Setting");
+    for (final String key : cat.keys()) {
+      final String now = ed.changes.containsKey(key)
+          ? EnshroudedSettings.display(key, EnshroudedSettings.lookup(ed.original, key)) + " → "
+              + EnshroudedSettings.display(key, ed.changes.get(key))
+          : EnshroudedSettings.display(key, EnshroudedSettings.lookup(ed.original, key));
+      keyMenu.addOptions(SelectOption.of(
+              EnshroudedApi.clip(EnshroudedSettings.shortKey(key), 97), key)
+          .withDescription(EnshroudedApi.clip((ed.changes.containsKey(key) ? "changed: " : "now: ")
+              + now, 97))
+          .withDefault(key.equals(ed.key)));
+    }
+    final JsonElement orig = EnshroudedSettings.lookup(ed.original, ed.key);
+    final List<EnshroudedSettings.Choice> choices = EnshroudedSettings.choices(ed.key, orig);
+    final String current = shown(ed, ed.key);
+    final StringSelectMenu valueMenu;
+    if (choices.isEmpty()) {
+      valueMenu = StringSelectMenu.create(EDITOR + ed.id + ":val")
+          .setPlaceholder(EnshroudedApi.clip(EnshroudedSettings.shortKey(ed.key) + " = " + current
+              + "  (use ✏️ Type a value)", 100))
+          .addOptions(SelectOption.of("-", "-"))
+          .setDisabled(true)
+          .build();
+    } else {
+      final StringSelectMenu.Builder vb = StringSelectMenu.create(EDITOR + ed.id + ":val")
+          .setPlaceholder(EnshroudedApi.clip("New value for " + EnshroudedSettings.shortKey(ed.key),
+              100));
+      for (final EnshroudedSettings.Choice c : choices) {
+        final boolean isFile = c.value().equals(EnshroudedSettings.display(ed.key, orig))
+            || (orig != null && orig.isJsonPrimitive() && orig.getAsJsonPrimitive().isBoolean()
+                && c.value().equals(orig.getAsString()));
+        final boolean isNow = c.value().equals(current)
+            || (orig != null && orig.isJsonPrimitive() && orig.getAsJsonPrimitive().isBoolean()
+                && c.value().equals(ed.changes.getOrDefault(ed.key, orig).getAsString()));
+        SelectOption o = SelectOption.of(c.label(), c.value()).withDefault(isNow);
+        if (isFile) {
+          o = o.withDescription("current server value");
+        }
+        vb.addOptions(o);
+      }
+      valueMenu = vb.build();
     }
     final boolean dirty = !ed.changes.isEmpty();
-    rows.add(ActionRow.of(
-        Button.success(EDITOR + ed.id + ":save", "Save").withEmoji(emoji("💾"))
-            .withDisabled(!dirty),
-        Button.secondary(EDITOR + ed.id + ":undo", "Undo changes").withDisabled(!dirty),
-        Button.danger(EDITOR + ed.id + ":close", "Close")));
-    return rows;
+    return List.of(
+        ActionRow.of(catMenu.build()),
+        ActionRow.of(keyMenu.build()),
+        ActionRow.of(valueMenu),
+        ActionRow.of(
+            Button.success(EDITOR + ed.id + ":save", "Save").withEmoji(emoji("💾"))
+                .withDisabled(!dirty),
+            Button.secondary(EDITOR + ed.id + ":type", "Type a value").withEmoji(emoji("✏️")),
+            Button.secondary(EDITOR + ed.id + ":undo", "Undo all").withDisabled(!dirty),
+            Button.danger(EDITOR + ed.id + ":close", "Close")));
   }
 
-  
-  static Modal modal(final Editor ed, final int gi, final EnshroudedSettings.Group g) {
-    final List<ActionRow> inputs = new ArrayList<>();
-    for (final String key : g.keys()) {
-      final JsonElement orig = EnshroudedSettings.lookup(ed.original, key);
-      final JsonElement value = ed.changes.getOrDefault(key, orig);
-      final TextInput.Builder b = TextInput.create(key,
-              EnshroudedApi.clip(EnshroudedSettings.shortKey(key), 42), TextInputStyle.SHORT)
-          .setRequired(true)
-          .setMaxLength(100)
-          .setValue(EnshroudedSettings.display(key, value));
-      final String hint = EnshroudedSettings.hint(key, orig);
-      if (!hint.isEmpty()) {
-        b.setPlaceholder(EnshroudedApi.clip(hint, 97));
-      }
-      inputs.add(ActionRow.of(b.build()));
+  /** A one-field form for the selected setting, prefilled with its current (or staged) value. */
+  static Modal modal(final Editor ed) {
+    final String key = ed.key;
+    final JsonElement orig = EnshroudedSettings.lookup(ed.original, key);
+    final TextInput.Builder b = TextInput.create(key,
+            EnshroudedApi.clip(EnshroudedSettings.shortKey(key), 42), TextInputStyle.SHORT)
+        .setRequired(true)
+        .setMaxLength(100)
+        .setValue(shown(ed, key));
+    final String hint = EnshroudedSettings.hint(key, orig);
+    if (!hint.isEmpty()) {
+      b.setPlaceholder(EnshroudedApi.clip(hint, 97));
     }
-    return Modal.create(EDITOR + ed.id + ":m:" + gi, "Edit " + g.title() + " settings")
-        .addComponents(inputs)
+    return Modal.create(EDITOR + ed.id + ":m",
+            EnshroudedApi.clip("Set " + EnshroudedSettings.shortKey(key), 45))
+        .addComponents(ActionRow.of(b.build()))
         .build();
   }
 
