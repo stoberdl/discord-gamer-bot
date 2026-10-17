@@ -878,6 +878,43 @@ public final class MessageListener extends ListenerAdapter {
     return parseRTrigger(trimmed) != null && !R_PATTERN.matcher(trimmed).matches();
   }
 
+  /** Ready-check arguments for a replayed message; timeType null means a bare "r". */
+  public record ReadyReplay(String timeType, String timeValue) {}
+
+  /**
+   * How a missed message would have hit the deterministic ready-check path, or null if it would
+   * not have. "r in 30" sent 12 minutes ago replays as "in 18"; one whose time already ran out is
+   * dropped. "r at X" is dropped too: a clock time read late can roll to the wrong day.
+   *
+   */
+  public static ReadyReplay missedReadyCheck(
+      final String content, final java.time.OffsetDateTime sent, final java.time.OffsetDateTime now) {
+    if (content == null) {
+      return null;
+    }
+    final String trimmed = content.trim();
+    final Integer minutes =
+        com.projects.readycheck.utils.ReadyCheckIntentDetector.relativeReadyMinutes(trimmed);
+    if (minutes != null) {
+      final long elapsed = java.time.Duration.between(sent, now).toMinutes();
+      final long remaining = minutes - Math.max(0, elapsed);
+      return remaining >= 1 ? new ReadyReplay("in", String.valueOf(remaining)) : null;
+    }
+    final Matcher m = R_PATTERN.matcher(trimmed);
+    if (m.matches() && m.group(1) == null) {
+      return new ReadyReplay(null, null);
+    }
+    return null;
+  }
+
+  /** Runs a missed ready-check message through the same path a live one takes. */
+  public static void replayReadyCheck(final JDA jda, final Message msg, final ReadyReplay replay) {
+    logger.info("[QUEUE] replaying ready check from {}: {}", msg.getAuthor().getName(),
+        msg.getContentRaw());
+    new MessageListener().handleRMessage(
+        new MessageReceivedEvent(jda, 0, msg), replay.timeType(), replay.timeValue());
+  }
+
   /** Model to run a chat turn on, plus the message with any model prefix stripped. */
   record ModelChoice(String model, String text) {}
 

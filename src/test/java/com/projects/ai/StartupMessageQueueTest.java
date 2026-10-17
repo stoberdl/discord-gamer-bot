@@ -66,4 +66,32 @@ class StartupMessageQueueTest {
         StartupMessageQueue.scanFrom(now.minusDays(2).toInstant(), now));
     assertEquals(now.minusMinutes(30), StartupMessageQueue.scanFrom(null, now));
   }
+
+  @Test
+  void missedRelativeReadyCheckReplaysWithTheTimeLeft() {
+    final OffsetDateTime sent = OffsetDateTime.of(2026, 10, 17, 17, 17, 45, 0, ZoneOffset.UTC);
+    final var replay = com.projects.listeners.MessageListener.missedReadyCheck(
+        "R in 30", sent, sent.plusMinutes(12));
+    assertEquals("in", replay.timeType());
+    assertEquals("18", replay.timeValue());
+  }
+
+  @Test
+  void expiredAndClockTimeReadyChecksAreDropped() {
+    final OffsetDateTime sent = OffsetDateTime.of(2026, 10, 17, 17, 0, 0, 0, ZoneOffset.UTC);
+    assertEquals(null, com.projects.listeners.MessageListener.missedReadyCheck(
+        "r in 10", sent, sent.plusMinutes(10)));
+    assertEquals(null, com.projects.listeners.MessageListener.missedReadyCheck(
+        "r at 9", sent, sent.plusMinutes(1)));
+    assertEquals(null, com.projects.listeners.MessageListener.missedReadyCheck(
+        "r what's the meta", sent, sent.plusMinutes(1)));
+  }
+
+  @Test
+  void bareRReplaysAsBare() {
+    final OffsetDateTime sent = OffsetDateTime.of(2026, 10, 17, 17, 0, 0, 0, ZoneOffset.UTC);
+    final var replay = com.projects.listeners.MessageListener.missedReadyCheck(
+        "r", sent, sent.plusMinutes(2));
+    assertEquals(null, replay.timeType());
+  }
 }

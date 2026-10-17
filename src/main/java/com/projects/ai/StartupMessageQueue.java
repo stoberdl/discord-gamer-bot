@@ -90,7 +90,26 @@ public final class StartupMessageQueue {
     }
 
     missed.sort(Comparator.comparing(Message::getTimeCreated));
-    final List<Message> queue = capNewest(missed, MAX_QUEUED);
+
+    // Ready checks are deterministic and cost no model call, so they skip the cap and go first,
+    // oldest-first, exactly as they would have landed live.
+    final OffsetDateTime now = OffsetDateTime.now();
+    final List<Message> chat = new ArrayList<>();
+    for (final Message msg : missed) {
+      final MessageListener.ReadyReplay replay =
+          MessageListener.missedReadyCheck(msg.getContentRaw(), msg.getTimeCreated(), now);
+      if (replay == null) {
+        chat.add(msg);
+        continue;
+      }
+      try {
+        MessageListener.replayReadyCheck(jda, msg, replay);
+      } catch (final Exception e) {
+        logger.warn("[QUEUE] ready check replay failed: {}", e.getMessage());
+      }
+    }
+
+    final List<Message> queue = capNewest(chat, MAX_QUEUED);
     logger.info("[QUEUE] {} missed message(s) found, answering {}", missed.size(), queue.size());
 
     for (final Message msg : queue) {
@@ -124,6 +143,12 @@ public final class StartupMessageQueue {
       if (msg.getAuthor().isBot()) {
         continue;
       }
+      // A missed ready check is found even if R has spoken since: a chat reply never handled it.
+      if (MessageListener.missedReadyCheck(msg.getContentRaw(), msg.getTimeCreated(),
+          OffsetDateTime.now()) != null) {
+        found.add(msg);
+        continue;
+      }
       if (botLast != null && !msg.getTimeCreated().isAfter(botLast)) {
         continue;
       }
@@ -137,7 +162,11 @@ public final class StartupMessageQueue {
     return found;
   }
 
-  
+  /**
+   * Would this message have woken R had the bot been online: an @, a reply to one of its messages,
+   * or an "r ..." chat trigger. Ready-check spellings ("r", "r in 10") are not chat triggers; the
+   * scan replays those separately through {@link MessageListener#missedReadyCheck}.
+   */
   static boolean wouldTrigger(
       final String content, final boolean mentionsBot, final boolean repliesToBot) {
     if (mentionsBot || repliesToBot) {
