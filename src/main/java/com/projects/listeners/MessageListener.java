@@ -1879,7 +1879,7 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    if (!startsNewReadyCheck(timeType)) {
+    if (!startsNewReadyCheck(timeType, userId)) {
       return;
     }
 
@@ -1896,8 +1896,9 @@ public final class MessageListener extends ListenerAdapter {
   }
 
   
-  static boolean startsNewReadyCheck(final String timeType) {
-    return timeType != null;
+  static boolean startsNewReadyCheck(final String timeType, final String userId) {
+    return timeType != null
+        || com.projects.readycheck.ReadyCheckOverride.MEMBER3_OVERRIDE_USERS.contains(userId);
   }
 
   private void createDefaultReadyCheck(

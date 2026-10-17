@@ -71,11 +71,15 @@ class RTriggerPrefixTest {
   }
 
   @Test
-  @DisplayName("[text kept private]")
-  void bareRDoesNotStartReadyCheck() {
-    org.junit.jupiter.api.Assertions.assertFalse(MessageListener.startsNewReadyCheck(null));
-    org.junit.jupiter.api.Assertions.assertTrue(MessageListener.startsNewReadyCheck("in"));
-    org.junit.jupiter.api.Assertions.assertTrue(MessageListener.startsNewReadyCheck("at"));
+  @DisplayName("bare 'r' starts a new ready check only for the three allowlisted users, timed forms for anyone")
+  void bareROnlyStartsReadyCheckForThree() {
+    final String other = "100000000000000021";
+    org.junit.jupiter.api.Assertions.assertFalse(MessageListener.startsNewReadyCheck(null, other));
+    org.junit.jupiter.api.Assertions.assertTrue(MessageListener.startsNewReadyCheck("in", other));
+    org.junit.jupiter.api.Assertions.assertTrue(MessageListener.startsNewReadyCheck("at", other));
+    for (String id : java.util.List.of("100000000000000001", "100000000000000023", "100000000000000018")) {
+      org.junit.jupiter.api.Assertions.assertTrue(MessageListener.startsNewReadyCheck(null, id));
+    }
   }
 
   @Test
