@@ -171,6 +171,15 @@ public final class ReadyCheckManager {
         }
     }
 
+    /** Adds a user to a running check. True if they were newly added, false if already in or no check. */
+    public static boolean addUserToReadyCheck(final String readyCheckId, final String userId) {
+        final ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);
+        if (readyCheck == null || userId.equals(readyCheck.getInitiatorId())) {
+            return false;
+        }
+        return readyCheck.getTargetUsers().add(userId);
+    }
+
     public static void scheduleReadyAt(
             final String readyCheckId, final String timeInput, final String userId, final JDA jda) {
         final ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);

@@ -253,6 +253,7 @@ public final class Bot {
                     new SubcommandData("channel", "Set the channel for Rivals tracking output")
                         .addOption(
                             OptionType.CHANNEL, "channel", "Target channel (defaults to here)", false)),
+            Commands.slash("enshrouded", "Show the Enshrouded server status and where its details live"),
             Commands.slash("listemoji", "List the bot's application emojis, newest first"),
             Commands.slash("member9", "Ask Member9 anything - works like @mentioning him")
                 .addOption(OptionType.STRING, "message", "What you want to ask or say", true)

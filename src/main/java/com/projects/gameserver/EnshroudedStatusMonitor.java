@@ -57,6 +57,7 @@ public final class EnshroudedStatusMonitor {
   private static String messageId;
   private static String channelId;
   private static volatile int lastPlayers;
+  private static volatile MessageEmbed lastEmbed;
 
   /**
    * What the host control API said on the last poll. {@code status} is the /status JSON when the
@@ -98,6 +99,32 @@ public final class EnshroudedStatusMonitor {
     return lastPlayers;
   }
 
+  /** The status embed from the last poll, or null before the first one has run. */
+  public static MessageEmbed lastEmbed() {
+    return lastEmbed;
+  }
+
+  /** Text for /enshrouded: where the live post lives (and the password). */
+  public static String slashReplyText() {
+    final String where = channelId == null ? "#" + CHANNEL_NAME : "<#" + channelId + ">";
+    final String link = channelId != null && messageId != null && jdaRef != null
+        ? jumpLink(jdaRef.getChannelById(GuildMessageChannel.class, channelId), channelId, messageId)
+        : null;
+    return slashReplyText(where, link);
+  }
+
+  static String slashReplyText(final String where, final String link) {
+    return "Live server details are pinned in " + where
+        + (link == null ? "" : " ([jump](" + link + "))")
+        + ". Password: `" + SERVER_PASSWORD + "`";
+  }
+
+  private static String jumpLink(
+      final GuildMessageChannel ch, final String channel, final String message) {
+    return ch == null ? null
+        : "https://discord.com/channels/" + ch.getGuild().getId() + "/" + channel + "/" + message;
+  }
+
   private static void safePoll() {
     try {
       poll(jdaRef);
@@ -126,6 +153,7 @@ public final class EnshroudedStatusMonitor {
     }
     final MessageEmbed embed =
         buildEmbed(host(), port(), result, STATS, stateSince, Instant.now(), hostView);
+    lastEmbed = embed;
     if (messageId == null || !channel.getId().equals(channelId)) {
       sendNew(channel, embed);
       return;

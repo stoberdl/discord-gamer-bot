@@ -52,6 +52,7 @@ public class CommandListener extends ListenerAdapter {
       case "usage" -> handleUsage(event);
       case "rg" -> handleRandomGame(event);
       case "addword" -> handleAddWord(event);
+      case "enshrouded" -> handleEnshrouded(event);
       case "listemoji" -> handleListEmoji(event);
       case "member9" -> handleAsk(event);
       default -> {}
@@ -182,6 +183,12 @@ public class CommandListener extends ListenerAdapter {
   }
 
   // ── Random Game command ──────────────────────────────────────────
+
+  private void handleEnshrouded(final SlashCommandInteractionEvent event) {
+    final var embed = com.projects.gameserver.EnshroudedStatusMonitor.lastEmbed();
+    final var reply = event.reply(com.projects.gameserver.EnshroudedStatusMonitor.slashReplyText());
+    (embed == null ? reply : reply.addEmbeds(embed)).queue();
+  }
 
   private void handleRandomGame(final SlashCommandInteractionEvent event) {
     final GameOfTheDayProvider.Game game = GameOfTheDayProvider.getRandom();

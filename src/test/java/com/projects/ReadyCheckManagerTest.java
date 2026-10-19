@@ -511,6 +511,27 @@ class ReadyCheckManagerTest {
         }
     }
 
+    // ---- addUserToReadyCheck ----
+
+    @Nested
+    @DisplayName("addUserToReadyCheck")
+    class AddUserToReadyCheck {
+        @Test
+        void addsNewUserAndBlocksCompletion() {
+            String id = createTestReadyCheck(USER_A);
+            assertTrue(ReadyCheckManager.addUserToReadyCheck(id, USER_B));
+            assertTrue(ReadyCheckManager.getActiveReadyCheck(id).getTargetUsers().contains(USER_B));
+        }
+
+        @Test
+        void rejectsExistingInitiatorAndMissingCheck() {
+            String id = createTestReadyCheck(USER_A);
+            assertFalse(ReadyCheckManager.addUserToReadyCheck(id, USER_A));
+            assertFalse(ReadyCheckManager.addUserToReadyCheck(id, INITIATOR_ID));
+            assertFalse(ReadyCheckManager.addUserToReadyCheck("fake-id", USER_B));
+        }
+    }
+
     // ---- ensureUserInReadyCheck ----
 
     @Nested

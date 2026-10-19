@@ -206,6 +206,7 @@ public final class DiscordCommandExecutor {
           // === READY CHECKS ===
           case "set_ready_check" -> resultText = executeSetReadyCheck(jda, channelId, cmd, requestingUser);
           case "cancel_ready_check" -> resultText = executeCancelReadyCheck(jda, channelId, cmd);
+          case "add_to_ready_check" -> resultText = executeAddToReadyCheck(jda, channelId, cmd);
 
           // === PERSONA ===
           case "set_persona" -> resultText = executeSetPersona(cmd);
@@ -1990,6 +1991,30 @@ public final class DiscordCommandExecutor {
       }
       return ReadyCheckIntentDetector.nextOccurrence(time, zone, ZonedDateTime.now(zone));
     }
+  }
+
+  private static String executeAddToReadyCheck(final JDA jda, final String channelId,
+      final JsonObject cmd) {
+    if (!cmd.has("user_id")) {
+      return "[add_to_ready_check requires 'user_id']";
+    }
+    final String userId = cmd.get("user_id").getAsString().replaceAll("\\D", "");
+    final TextChannel channel = jda.getTextChannelById(
+        cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId);
+    String rcId = cmd.has("id") ? cmd.get("id").getAsString() : null;
+    if (rcId == null && channel != null) {
+      rcId = com.projects.ReadyCheckManager.findActiveReadyCheckInChannel(
+          channel.getGuild().getId(), channel.getId());
+    }
+    if (rcId == null || com.projects.ReadyCheckManager.getActiveReadyCheck(rcId) == null) {
+      return "[no active ready check in that channel]";
+    }
+    if (!com.projects.ReadyCheckManager.addUserToReadyCheck(rcId, userId)) {
+      return "[user " + userId + " is already in ready check " + rcId + "]";
+    }
+    com.projects.ReadyCheckManager.updateReadyCheckEmbed(rcId, jda);
+    logger.info("Added {} to ready check {}", userId, rcId);
+    return "[added user " + userId + " to ready check " + rcId + "]";
   }
 
   private static String executeCancelReadyCheck(final JDA jda, final String channelId,

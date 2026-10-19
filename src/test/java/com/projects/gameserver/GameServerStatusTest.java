@@ -68,7 +68,8 @@ class GameServerStatusTest {
     assertEquals(100, s.min().getAsLong());
     assertEquals(140, s.max().getAsLong());
     assertEquals(25, s.lossPercent());
-    s.record(OptionalLong.of(110));    assertEquals(4, s.count());
+    s.record(OptionalLong.of(110)); // pushes the first sample out of the window
+    assertEquals(4, s.count());
   }
 
   @Test
@@ -118,5 +119,16 @@ class GameServerStatusTest {
             "h", 1, Optional.of(new A2sQuery.Result(info, 5)), new PingStats(10),
             Instant.now(), Instant.now());
     assertTrue(values(e).contains("member9"));
+  }
+
+  @Test
+  void slashReplyPointsAtPinnedPostWithPassword() {
+    final String withLink = EnshroudedStatusMonitor.slashReplyText("<#1>", "https://discord.com/channels/9/1/2");
+    assertTrue(withLink.contains("<#1>"));
+    assertTrue(withLink.contains("[jump](https://discord.com/channels/9/1/2)"));
+    assertTrue(withLink.contains("`member9`"));
+    final String bare = EnshroudedStatusMonitor.slashReplyText("#enshrouded", null);
+    assertTrue(bare.contains("#enshrouded"));
+    assertTrue(!bare.contains("jump"));
   }
 }
