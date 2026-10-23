@@ -32,18 +32,27 @@ class ReadyCheckTimeParserTest {
     );
     // Check for either of the possible error messages
     assertTrue(exception.getMessage().contains("Minutes must be between 1 and 1440") ||
-               exception.getMessage().contains("use just the number of minutes"));
+               exception.getMessage().contains("use a duration like"));
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"abc", "5.5", "5:30", "fifteen", "", " ", "5 minutes"})
+  @ValueSource(strings = {"abc", "5.5", "fifteen", "", " ", "25 for either", "an hour later"})
   @DisplayName("Should throw exception for non-numeric minute inputs")
   void testNonNumericMinuteInputs(String input) {
     InvalidTimeFormatException exception = assertThrows(
         InvalidTimeFormatException.class,
         () -> ReadyCheckTimeParser.parseTimeInputAsMinutes(input)
     );
-    assertTrue(exception.getMessage().contains("use just the number of minutes"));
+    assertTrue(exception.getMessage().contains("use a duration like"));
+  }
+
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({
+      "an hour 37 minutes,97", "1 hour 37 minutes,97", "1h37m,97", "1 hr and 37 min,97",
+      "1:37,97", "half an hour,30", "a min,1", "5 minutes,5", "2 hours,120", "90,90",
+      "An Hour,60", "'1 hour, 5 mins',65"})
+  void parsesNaturalDurations(String input, long expected) throws InvalidTimeFormatException {
+    assertEquals(expected, ReadyCheckTimeParser.parseTimeInputAsMinutes(input));
   }
 
   @Test

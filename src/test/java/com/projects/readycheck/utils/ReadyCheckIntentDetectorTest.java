@@ -120,6 +120,7 @@ class ReadyCheckIntentDetectorTest {
     // Bare forms and explicit units still resolve.
     assertEquals(25, ReadyCheckIntentDetector.relativeReadyMinutes("R in 25"));
     assertEquals(5, ReadyCheckIntentDetector.relativeReadyMinutes("r in 5 min"));
+    assertEquals(97, ReadyCheckIntentDetector.relativeReadyMinutes("R in 1 hour 37 minutes"));
     assertEquals(120, ReadyCheckIntentDetector.relativeReadyMinutes("r in 2 hours"));
     assertEquals(15, ReadyCheckIntentDetector.relativeReadyMinutes("rdy in 15 for apex"));
   }

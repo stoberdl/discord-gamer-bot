@@ -399,6 +399,14 @@ public final class MessageListener extends ListenerAdapter {
             com.projects.readycheck.utils.ReadyCheckIntentDetector.detectionDirective(messageContent, zone));
         return;
       }
+      if ("in".equals(timeType) && timeValue != null) {
+        try {
+          com.projects.readycheck.utils.ReadyCheckTimeParser.parseTimeInputAsMinutes(timeValue);
+        } catch (final com.projects.readycheck.exceptions.InvalidTimeFormatException e) {
+          event.getMessage().reply(e.getMessage()).queue();
+          return;
+        }
+      }
       handleRMessage(event, timeType, timeValue);
     }
   }

@@ -60,7 +60,12 @@ public final class ReadyCheckIntentDetector {
     }
     final long n = Long.parseLong(m.group(1));
     final String unit = m.group(2) == null ? "" : m.group(2).toLowerCase();
-    final long minutes = unit.startsWith("h") ? n * 60 : n;
+    long minutes = unit.startsWith("h") ? n * 60 : n;
+    try {
+      minutes = ReadyCheckTimeParser.parseTimeInputAsMinutes(
+          message.trim().substring(m.start(1)));
+    } catch (final com.projects.readycheck.exceptions.InvalidTimeFormatException ignored) {
+    }
     if (minutes < 1 || minutes > 1440) {
       return null;
     }

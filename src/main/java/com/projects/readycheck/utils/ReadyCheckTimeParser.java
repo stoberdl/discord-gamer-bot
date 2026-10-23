@@ -10,20 +10,49 @@ public final class ReadyCheckTimeParser {
 
   private ReadyCheckTimeParser() {}
 
+  private static final java.util.regex.Pattern DURATION_PART = java.util.regex.Pattern.compile(
+      "(\\d+)\\s*(hours|hour|hrs|hr|h|minutes|minute|mins|min|m)?(?![a-z])");
+
   public static long parseTimeInputAsMinutes(final String timeInput) throws InvalidTimeFormatException {
-    final String input = timeInput.trim();
+    String input = timeInput.trim().toLowerCase();
 
-    if (input.matches("\\d+")) {
-      final long minutes = Long.parseLong(input);
-      if (minutes >= 1 && minutes <= 1440) {
-        return minutes;
-      } else {
-        throw new InvalidTimeFormatException("Minutes must be between 1 and 1440");
-      }
+    final java.util.regex.Matcher clock = java.util.regex.Pattern
+        .compile("(\\d{1,2}):(\\d{2})").matcher(input);
+    if (clock.matches()) {
+      input = clock.group(1) + "h " + clock.group(2) + "m";
     }
+    input = input
+        .replaceAll("\\bhalf\\s+(an?\\s+)?(hour|hr)\\b", "30 min")
+        .replaceAll("\\ban?\\s+(?=(hour|hr|min|minute)\\b)", "1 ")
+        .replaceAll("\\band\\b|[,+&]", " ")
+        .trim();
 
-    throw new InvalidTimeFormatException(
-        "For 'r in X', please use just the number of minutes (e.g., '5', '30')");
+    final java.util.regex.Matcher m = DURATION_PART.matcher(input);
+    long total = 0;
+    int end = 0;
+    boolean any = false;
+    while (m.find()) {
+      if (!input.substring(end, m.start()).isBlank()) {
+        throw badDuration();
+      }
+      final long n = Long.parseLong(m.group(1));
+      final String unit = m.group(2) == null ? "m" : m.group(2);
+      total += unit.startsWith("h") ? n * 60 : n;
+      end = m.end();
+      any = true;
+    }
+    if (!any || !input.substring(end).isBlank()) {
+      throw badDuration();
+    }
+    if (total < 1 || total > 1440) {
+      throw new InvalidTimeFormatException("Minutes must be between 1 and 1440");
+    }
+    return total;
+  }
+
+  private static InvalidTimeFormatException badDuration() {
+    return new InvalidTimeFormatException(
+        "For 'r in X', use a duration like '30', '1h37m' or 'an hour 37 minutes'");
   }
 
   public static LocalTime parseTargetTime(final String timeInput) {

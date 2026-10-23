@@ -1,5 +1,7 @@
 # ARCHITECTURE.md
 
+> **Superseded for detail:** per-feature docs in `docs/features/` (index: `docs/features/README.md`) trace every path and are kept current. This file is a stale high-level overview (Docker-era `/app/project` paths); trust the feature docs and the code over it.
+
 Repo architecture and system design for the Gamer-Bot Discord bot. For build/run/env
 and dev workflow, see DEVELOPMENT.md. Bot persona and behavior live in CLAUDE.md.
 

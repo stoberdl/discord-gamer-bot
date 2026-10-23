@@ -1,0 +1,179 @@
+# Claude CLI runner
+
+## 1. Purpose
+
+Every AI reply, background summary and persona utterance the bot produces is a child `claude`
+process (Claude Code CLI, `--print` mode) spawned from the JVM. This feature builds those command
+lines (system prompt, persona, tools, model, effort, resume, MCP), gates how many run at once,
+enforces timeouts, parses the output, and watches subscription usage (session/weekly %) so the
+bot can show it in its Discord status, downgrade opus when usage runs high, and defer replies when
+usage is exhausted. It also covers the long-lived OAuth credential the CLI runs on.
+
+
+## 2. Files
+
+| File | Role |
+|---|---|
+| `src/main/java/com/projects/ai/ClaudeSessionLimitManager.java` | Parses CLI stderr for "usage limit" / "Session limit resets" lines, sets Discord custom status, exposes `wasLimitedRecently()` |
+| `src/main/java/com/projects/ai/ClaudeCallLog.java` | ThreadLocal call attribution (`mark` by callers, `emit` by runner) -> `[CLAUDE-CALL]` audit log line |
+| `src/main/java/com/projects/ai/FallbackGif.java` | The "Claude failed" response: a `send_gif` CMD carrying `"fallback":true`; `isFallback()` is how callers detect a failed CLI call |
+| `src/main/java/com/projects/ai/UserTokenStore.java` | `logs/user_tokens.json` per-user tokens/cost totals; written by coding usage only |
+| `src/main/java/com/projects/botconfig/AiConfig.java` | Env-driven tiers: `AI_TOOLS_FULL/READ/NONE`, `AI_OPUS_GUILD`, `AI_CODING_SESSIONS`; `canCode`, `canUseShell`, `getChatToolsFlag`, `builtinTools` |
+| Tests: `src/test/java/com/projects/ai/ClaudeCliConcurrencyTest.java` | Global permits > 1 / default 4; user queue wait default 900 s; timeout message wording |
+| `.../ai/ClaudeCommandSizeLoggingTest.java` | `logCommandSizes` INFO / WARN (>=100 KB) / ERROR (>=128 KB, names E2BIG) |
+| `.../ai/ChatToolsRestrictionTest.java` | `buildCommand` emits `--tools` with MCP entries stripped |
+| `.../ai/DirectCodingModeTest.java` | `AI_CODING_SESSIONS` flag parsing; chat `SYSTEM_PROMPT` contains direct-edit, rebuild, git-safety and file-access sections |
+| `.../ai/PersonaInjectionTest.java` | Single `--append-system-prompt` carrying persona + context + typing anchor, in that order; `--system-prompt` precedes it |
+| `.../botconfig/AiConfigCodingGateTest.java` | Non-owner gets no Edit/Write/Agent; FULL users get Bash; strangers don't; `builtinTools` |
+| `.../ai/TokenStatsFooterTest.java:116`, `.../logging/DiscordLogAppenderTest.java:45-46`, `.../ai/BotChainStoreTest.java:213`, `.../ai/ChatRebuildTriggerTest.java:124` | Incidental references to runner / AiConfig |
+
+## 3. Entry points
+
+Public API of `ClaudeCliRunner` and the callers that use it (callers' internals belong to other docs):
+
+| API | Caller(s) |
+|---|---|
+| `run(message, model, tools, ctx, userId)` `:430` | Channel rename theme `MessageListener.java:632` (sonnet, tools `"none"`) |
+| `runWaiting(...)` 5-arg `:448`, 6-arg `:457` | Nightly compaction `NightlyCompactionScheduler.java:229` (sonnet, `Read,Write,Edit,Glob,Grep`, 300 s); persona mood `PersonaMood.java:113` (sonnet, `Read,Grep,Glob`, 300 s); persona refine `PersonaRefine.java:80` (opus, `Read,Grep,Glob,Edit`, 900 s); persona avatar `PersonaRefine.java:155` (sonnet, `...,Bash`, 600 s); League analysis `LeagueAnalyzer.java:165,207` (opus, tools null, 180 s); daily message `DailyMessageScheduler.java:331` (disabled, `Bot.java:95-96`) |
+| `stopAllRunning()` `:112` | `re` text command -> `MessageListener.java:328` -> `handleStopClaudes` `:494-507` (gated by `canRebuild`: opus guild or `canCode`) |
+| `runCodingTurn`, `runWithTracking`, `runWithTrackingOverride` | **No callers** (dead) |
+
+Other entry points:
+- `Bot.java:84` `ClaudeSessionLimitManager.init(jda)`; `Bot.java:86` `ClaudeUsageMonitor.start(jda)` (after `awaitReady`).
+- `ClaudeUsageMonitor.enqueueRetry` from `MessageListener.java:1657` (`queueMentionForRetry`), `:1712`, `:1772`; `ClaudeUsageMonitor.cancel` from `ReactionListener.java:105` (queue emoji removed).
+- `CcquotaTracker.getCached()` read by `MessageListener.java:1637` (`deferMentionIfUsageMaxed`) and `:1708`.
+- `ClaudeSessionLimitManager.wasLimitedRecently()/getLastSessionLimit()` read by `MessageListener.java:1335-1337`.
+
+## 4. Paths
+
+### 4.1 Command construction: `buildCommand` (`ClaudeCliRunner.java:1572-1677`)
+
+Overloads: 3-arg `:1553` (no persona) and 4-arg `:1558` (persona = `PersonaStore.pick(null)`, i.e. today's active rotation persona; the comment at `:1560` saying "freshly rolled" is stale). 7-arg is package-private for tests.
+
+Order of argv:
+1. `claude --print` (`:1576-1577`).
+2. If `jsonOutput`: `--output-format json`, plus `--mcp-config <PROJECT_DIR>/mcp.json` when the file exists (`:1578-1588`). Only chat turns pass `jsonOutput=true`, so MCP servers load only there (comment `:1581-1582`).
+3. `--dangerously-skip-permissions` (`:1589`).
+4. `--resume <id>` if resuming (`:1591-1594`), placed early so it is never right before a positional.
+6. `--system-prompt <override or SYSTEM_PROMPT>` (`:1629-1631`).
+7. One `--append-system-prompt` (`:1637-1664`) = persona text (`PersonaStore.load`) or, if that is empty/null persona, the full `CLAUDE.md` read fresh (`loadClaudeMd` `:1274-1286`) + `\n\n---\n\n` + conversation context + `\n\n---\n\n` + `PersonaStore.typingAnchor(persona)`. Only one flag because the CLI honours only the last `--append-system-prompt` (comment `:1639-1643`).
+8. If `allowedTools != null`: `--tools <builtinTools(allowedTools)>` then `--allowedTools <allowedTools>` (`:1665-1674`).
+9. No positional prompt: callers pipe the message on stdin (`:1675`). This is what makes it safe for the variadic `--allowedTools`/`--tools` to be last.
+
+`builtinTools` (`AiConfig.java:136-148`) drops blank, `none` and `mcp__*` entries. So `"none"` yields `--tools ""` (all built-ins disabled) and `--allowedTools none`.
+
+When `allowedTools == null` no `--tools` is emitted and, with `--dangerously-skip-permissions`, the model gets the CLI's full default tool set (Bash, Edit, Write…). Callers passing null: `runAsPersona`, `LeagueAnalyzer`, `DailyMessageScheduler`.
+
+### 4.2 Chat turn: `runChatTurn` -> `executeChatTurnInternal` (`:527-677`)
+
+1. Per-user slot: `lockFor(userId)` (fair `Semaphore(1)` per user id, `:62-64`), `tryAcquire(userQueueWaitSeconds())` (default 900 s, env `CLAUDE_USER_QUEUE_WAIT_SECONDS`, `:73-83`). Timeout -> `ChatTurn(resumeSessionId, USER_QUEUE_TIMEOUT_MESSAGE)` (`:532-534`). Interrupt also returns false -> same message.
+2. Global slot: `GLOBAL_CLI_LOCK.tryAcquire(300 s)` (`:537`). Fail -> "Di queue full and mi cyaan get a slot, try again bredda." Interrupt -> "Interrupted waiting for CLI slot."
+3. `PersonaStore.pick(resumeSessionId)` (`:565`): bound persona for a resumed session if still alive and active, else today's active persona. `PersonaAvatar.applyAsync(persona)` fires immediately (`:571`).
+4. `buildCommand(..., persona, jsonOutput=true)` (`:572`); logs, `ClaudeCallLog.emit("chat", model, resume)` (`:580`; logs the requested model, not the effective one), `logCommandSizes("[chat/new]"|"[chat/resume]")`.
+5. `DiscordBridge.issueToken(guild, channel, user, canCode(user))` (`:586`). If a token and `baseUrl` exist: env `DISCORD_BRIDGE_URL`, `DISCORD_BRIDGE_TOKEN`, and `PATH` prefixed with `PROJECT_DIR/scripts` so the `discord` helper is on PATH (`:591-597`). Revoked in `finally` (`:675`). See [discord-tools.md](discord-tools.md).
+6. Spawn in `PROJECT_DIR`; virtual threads write the message to stdin then close it, and drain stdout/stderr line-by-line (`:598-628`).
+7. `waitFor(1200 s)` (`TIMEOUT_SECONDS`, `:19`). Timeout -> `destroyForcibly`, join threads 3 s, return `ChatTurn(resume, "Request timed out.")` (`:630-638`).
+8. Join 5 s each. Non-empty stderr -> WARN log + `ClaudeSessionLimitManager.processStderr` (`:643-647`).
+9. Non-zero exit -> `ChatTurn(resume, FallbackGif.command())` (`:648-651`). stdout is discarded on this path.
+10. Parse: first `{` in stdout onward as JSON (`:654-661`). No `{` -> returns raw stdout or "No response.". `session_id` (fallback: the resume id) and `result` (fallback ""). `PersonaStore.bind(sessionId, persona)`, `TokenStatsFooter.record(sessionId, env)` (`:667-668`). Empty result -> "No response.".
+11. Any exception (including a JSON parse error) -> `ChatTurn(resume, "Failed to run Claude: " + msg)` (`:671-673`).
+
+Callers then detect failure with `FallbackGif.isFallback(text)` and, if `wasLimitedRecently()`, queue the mention (chat-routing.md).
+
+### 4.3 Plain/legacy/system one-shots: `run`, `runWaiting`, `execute`, `executeInternal` (`:430-796`)
+
+- `run` (`:430`): per-user slot (same queueing as 4.2), then `execute`. `runWithTracking`/`runWithTrackingOverride` are identical shapes with no callers.
+- `runWaiting` (`:457`): `SYSTEM_LOCK` (single shared `Semaphore(1)`, `:47`) with the caller's `waitSeconds`; timeout or interrupt -> returns **null** (callers must null-check). Then `execute`.
+- `executeInternal` (`:706`): `buildCommand` 4-arg (persona = active rotation persona appended even to custom system prompts like compaction/LeagueAnalyzer), `ClaudeCallLog.emit("execute", ...)`, size log, spawn, stdin pipe, 1200 s timeout -> "Request timed out."; stderr -> `processStderr`; non-zero exit -> `FallbackGif.command()`; else trimmed stdout (plain text, no JSON) or "No response."; exception -> "Failed to run Claude: …".
+
+### 4.4 Model selection and opus downgrade (`effectiveModel` `:141-152`)
+
+
+
+### 4.5 Tool tiers (`AiConfig.java`)
+
+- `canUseShell(u)` (`:57-59`): in `AI_TOOLS_FULL`.
+- `getChatToolsFlag(u)` (`:118-130`), the one chat uses:
+- Bot-invoked turns use `BotChainStore.chainTools` instead (read-only, + Bash only if the last human in the channel `canUseShell`).
+- `getAllowedToolsFlag` (`:99-110`) is unused except in a test; `AI_TOOLS_READ` and default return the same list; `AI_TOOLS_NONE` is parsed (`:13`) but never consulted.
+- `--tools` is what actually restricts the tool set; `--allowedTools` alone is a no-op under `--dangerously-skip-permissions` (comment `ClaudeCliRunner.java:1666-1669`).
+- MCP tools are not restricted by `--tools`: every chat turn loads both MCP servers from `mcp.json`. `mcp__discord` capability is scoped server-side by the bridge token's `fullTools` flag.
+- The chat `SYSTEM_PROMPT` tells the model to edit code itself and emit `%%CMD{"action":"rebuild"}%%` (`:847-864`); whether it actually can is decided only by the tool tier above.
+
+### 4.6 Lurker (`runLurker` `:1319-1464`)
+
+
+### 4.7 Persona one-shot (`runAsPersona` `:1484-1551`)
+
+
+### 4.8 Coding (`:183-420`)
+
+- Live path: `CodingFlow` gets `codingSystemPrompt()` (`CODING_SYSTEM_PROMPT`, persona-free, `%%CODE{…}%%` output contract `:183-234`), `codingTools()` = `WebSearch,WebFetch,Read,Glob,Grep,Edit,Write,Bash,Agent,TodoWrite` (`:236-237`) and `codingModel()` = `effectiveModel(OPUS_MODEL)`, and runs them in `ClaudeStreamSession` (stream-json, no global lock, MAX_LIVE 3). Usage from its result envelope -> `recordCodingUsage` -> `UserTokenStore.addUsage` (input+output tokens, `total_cost_usd`; skipped when tokens <= 0). The whole flow is off unless `AI_CODING_SESSIONS` is truthy (`AiConfig.java:29,62-64`).
+- Dead one-shot path `runCodingTurn` (`:275-355`): global lock 60 s; `--output-format json`, `--resume`, `--allowedTools CODING_TOOLS` followed by `--system-prompt` (comment `:299-302` on the variadic trap), message positional; `runProcessCapture` (`:373-420`) 1200 s, stdin `/dev/null`, logs stderr only when stdout is empty; parses `session_id`/`result`.
+
+### 4.9 Stop everything (`stopAllRunning` `:112-133`)
+
+Walks `ProcessHandle.current().descendants()`; `destroyForcibly` on any whose executable is `claude`/`*/claude`, or whose command line contains the substring `claude`. Returns the count. `handleStopClaudes` also calls `ClaudeStreamSession.closeAll()` first and replies "nothing running 🤷" or "stopped N claude process(es), M coding session(s) 🛑".
+
+### 4.10 Arg-size guard (`logCommandSizes` `:806-844`)
+
+Run before every spawn in the runner. Sums UTF-8 bytes, itemises args >= 1 KB by the preceding `--flag` (or `argN`), logs INFO; WARN at >= 100 KB (`ARG_WARN_BYTES`); ERROR at >= 128 KB (`MAX_ARG_BYTES`, Linux `MAX_ARG_STRLEN`) naming E2BIG/errno 7. Values are never logged. It only observes; nothing truncates.
+
+### 4.11 Call audit (`ClaudeCallLog`)
+
+### 4.12 Session-limit stderr parse (`ClaudeSessionLimitManager.processStderr` `:47-70`)
+
+Regexes in order (`:83-113`): `usage limit reached|<epoch>` -> formatted `h:mma z` in America/New_York (format failure -> "soon"); `Session limit resets <h:mm>AM|PM (<tz>)`; generic `limit will reset at|resets <time>`. On match: stores `lastSessionLimit`, `lastLimitCaptureMs`, sets JDA custom status "Session limit resets X" (if `init` ran), returns a FallbackGif command (callers ignore it). `wasLimitedRecently()` = capture within 60 s. Only chat and `executeInternal` feed it.
+
+### 4.13 Usage monitoring (`ClaudeUsageMonitor`, `CcquotaTracker`, `claude-usage.sh`)
+
+- `enqueueRetry(key, r)` replaces any entry with the same key (message id); `cancel(key)` removes it.
+
+### 4.14 Credential renewal (`scripts/claude-auth/`)
+
+- The bot's CLI calls authenticate with `CLAUDE_CODE_OAUTH_TOKEN` from `~/.gamer-bot/claude-auth.env` (sourced by host-rebuild.sh each JVM start). It is a `claude setup-token` grant, scope `user:inference`, 365 days.
+
+## 5. State & persistence
+
+| State | Where | Thread-safety / lifetime |
+|---|---|---|
+| `GLOBAL_CLI_LOCK` | `ClaudeCliRunner.java:30`, `Semaphore(CLAUDE_CLI_CONCURRENCY or 4)`, non-fair | Static, read once at class init |
+| `USER_LOCKS` | `:45`, `ConcurrentHashMap<userId, Semaphore(1, fair)>` | Grows forever (one entry per user ever seen) |
+| `SYSTEM_LOCK` | `:47`, `Semaphore(1)` | Serialises all `runWaiting` callers |
+| `ClaudeCallLog.CURRENT` | ThreadLocal | Cleared in each public entry's finally |
+| `ClaudeUsageMonitor.PENDING` | `ConcurrentLinkedQueue<Pending>` | In-memory only: queued replies are lost on restart (chat-routing has a separate offline-message catch-up) |
+| `ClaudeSessionLimitManager.lastSessionLimit` / `lastLimitCaptureMs` | static (the former not volatile) | Lost on restart |
+| claude session transcripts | CLI's own store under `~/.claude` | Resume ids are kept by ChatSessionStore (chat-routing.md) |
+
+## 6. Timing & concurrency
+
+- A user's second message waits behind their first (fair per-user semaphore), so worst-case wait before spawn is 900 + 300 s.
+- On timeout only the `claude` process is `destroyForcibly`'d, not its descendants.
+- `ClaudeStreamSession` (coding) and `RebuildSummaryReporter` run claude outside the global semaphore.
+
+## 7. External dependencies
+
+- `AiConfig` reads env once at class load; editing `.env` needs a JVM restart (`ree` re-sources it, host-rebuild.sh:60-70).
+
+## 8. Invariants & gotchas
+
+Status of the known history items:
+
+| Item | Status in current code |
+|---|---|
+| master_log dumps hit the 128 KB single-arg E2BIG limit | Fixed at the source: `MessageListener.loadMasterLog` (`:1921-1937`) returns a short reference, not the file (the file is now ~640 KB). `logCommandSizes` warns/errors before exec. Context still travels as one argv entry (`--append-system-prompt`), so a huge server context or recent-messages slice could still hit it. |
+
+Pinned by quoted user requests:
+
+Other must-holds:
+- Only one `--append-system-prompt` per command; persona first, context, then anchor last (`:1639-1664`).
+- `--tools` must accompany `--allowedTools` whenever a restricted tier is meant; `null` tools means *everything*.
+- Messages for `buildCommand` callers go on stdin; never append a positional prompt after `--allowedTools`/`--tools`/`--mcp-config` (all variadic).
+- `FallbackGif.isFallback` (marker `"fallback":true`) is the only supported failure test; don't sniff URLs.
+- The coding prompt is persona-free on purpose (`:307-309`).
+
+## 9. Tests
+
+Covered: concurrency defaults and queue message; arg-size log levels; `--tools` presence and MCP stripping; opus constant; direct-coding flag and prompt sections; persona/context/anchor single-flag ordering; tool tiers and `builtinTools`.
+
+
