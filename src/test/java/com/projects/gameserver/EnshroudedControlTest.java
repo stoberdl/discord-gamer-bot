@@ -47,6 +47,8 @@ class EnshroudedControlTest {
   private HttpServer server;
   private final List<String> seen = new ArrayList<>();
   private volatile String lastBody;
+  private volatile int gameCalls;
+  private volatile int gameCode = 200;
   private volatile String settingsReply = "{\"changed\":{},\"errors\":[],\"note\":\"applies on restart\"}";
 
   static JsonObject settings() {
@@ -75,6 +77,13 @@ class EnshroudedControlTest {
         } else if (path.equals("/status")) {
           out = "{\"running\":true,\"pid\":42,\"ram_mb\":5120,\"uptime_min\":75,"
               + "\"query\":{\"players\":0,\"max\":16},\"busy\":null,\"address\":\"x.ply.gg:5015\"}";
+        } else if (path.equals("/game/context")) {
+          gameCalls++;
+          code = gameCode;
+          out = "Enshrouded world. Flame level 5.\nNobody is online.\n";
+        } else if (path.startsWith("/game/")) {
+          out = "{\"path\":\"" + path + "\",\"query\":\"" + ex.getRequestURI().getRawQuery()
+              + "\"}";
         } else if (path.equals("/log")) {
           out = "line one\nline two";
         } else if (path.equals("/restart")) {
@@ -92,6 +101,7 @@ class EnshroudedControlTest {
     server.start();
     EnshroudedApi.urlOverride = "http://127.0.0.1:" + server.getAddress().getPort();
     EnshroudedApi.tokenOverride = "test-token";
+    EnshroudedGameContext.reset();
   }
 
   @AfterEach
@@ -313,6 +323,55 @@ class EnshroudedControlTest {
     assertTrue(op("{\"op\":\"log\",\"lines\":5}").get("log").getAsString().contains("line two"));
     assertEquals(42, op("{\"op\":\"status\"}").getAsJsonObject("status").get("pid").getAsInt());
     assertFalse(op("{\"op\":\"nuke\"}").get("ok").getAsBoolean());
+  }
+
+  @Test
+  void claudeReadsWorldDataWithEncodedQuery() {
+    final JsonObject out =
+        op("{\"op\":\"game\",\"path\":\"recipe\",\"query\":{\"q\":\"iron bar\",\"limit\":5}}");
+    assertTrue(out.get("ok").getAsBoolean(), out.toString());
+    assertEquals("/game/recipe", out.getAsJsonObject("data").get("path").getAsString());
+    assertEquals("q=iron+bar&limit=5", out.getAsJsonObject("data").get("query").getAsString());
+    // "/game/storage?q=..." as Claude might copy it from the handoff table
+    final JsonObject inline = op("{\"op\":\"game\",\"path\":\"/game/storage?q=iron\"}");
+    assertEquals("/game/storage", inline.getAsJsonObject("data").get("path").getAsString());
+  }
+
+  @Test
+  void worldDataCannotLeaveGamePaths() {
+    for (final String bad : new String[] {"../stop", "", "recipe/../../restart", "STOP"}) {
+      final JsonObject out = op("{\"op\":\"game\",\"path\":\"" + bad + "\"}");
+      assertFalse(out.get("ok").getAsBoolean(), bad);
+    }
+    assertTrue(seen.isEmpty(), seen.toString());
+  }
+
+  @Test
+  void briefingIsCachedAndSurvivesABlip() {
+    final String block = EnshroudedGameContext.block();
+    assertTrue(block.contains("Flame level 5"), block);
+    assertTrue(seen.get(0).contains("/game/context?format=text"));
+    EnshroudedGameContext.block();
+    assertEquals(1, gameCalls);    gameCode = 503;
+    EnshroudedGameContext.reset();
+    assertNull(EnshroudedGameContext.block());  }
+
+  // Needs private data files or keys, so it is skipped here.
+  @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "PRIVATE_FILES", matches = "true")
+  @Test
+  void briefingSaysWhoIsWho() {
+    final String block = EnshroudedGameContext.block();
+    assertTrue(block.contains("[text kept private]"
+        + " \"Island4\""), block);
+    assertTrue(block.contains("member3 (<@100000000000000018>, aka player4, member3) plays as"
+        + " an unknown name"), block);
+    final java.nio.file.Path real = EnshroudedGameContext.playersFile;
+    EnshroudedGameContext.playersFile = java.nio.file.Path.of("no", "such.json");
+    try {
+      assertEquals("", EnshroudedGameContext.crew());
+    } finally {
+      EnshroudedGameContext.playersFile = real;
+    }
   }
 
   // --- editor + live post -------------------------------------------------

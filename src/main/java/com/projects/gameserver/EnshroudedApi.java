@@ -5,11 +5,13 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 
 
@@ -76,6 +78,18 @@ public final class EnshroudedApi {
 
   public static Reply settings() {
     return send("GET", "/settings", null, READ_TIMEOUT);
+  }
+
+  
+  public static Reply game(final String path, final Map<String, String> params) {
+    if (!path.matches("[a-z]+")) {
+      throw new IllegalArgumentException("bad game path " + path);
+    }
+    final StringBuilder q = new StringBuilder();
+    params.forEach((k, v) -> q.append(q.length() == 0 ? '?' : '&')
+        .append(URLEncoder.encode(k, StandardCharsets.UTF_8)).append('=')
+        .append(URLEncoder.encode(v, StandardCharsets.UTF_8)));
+    return send("GET", "/game/" + path + q, null, READ_TIMEOUT);
   }
 
   public static Reply postSettings(final JsonObject patch) {

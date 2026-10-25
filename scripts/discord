@@ -18,7 +18,7 @@
 #   discord ow <op> ['<json-args>']     live Overwatch 2 lookups (OverFast, public profiles)
 #                                       ops: player stats check
 #                                  (read-only; write ops land in a later phase)
-#   discord ens <op> ['<json-args>']    Enshrouded server control
+#   discord ens <op> ['<json-args>']    Enshrouded server control; op game {path,query} = world data
 #                                       ops: status start stop restart update log settings set
 #   discord raw <action> '<json-args>'  low-level: any action + a JSON object of args
 #

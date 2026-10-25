@@ -1192,6 +1192,15 @@ public final class MessageListener extends ListenerAdapter {
                 : conversationContext + "\n\n" + serverContext;
           }
         }
+        // Live Enshrouded world briefing in #enshrouded. Added on resumed turns too: who's online
+        // and what changed moves while people play.
+        if (com.projects.gameserver.EnshroudedGameContext.isGameChannel(event.getChannel())) {
+          final String world = com.projects.gameserver.EnshroudedGameContext.block();
+          if (world != null) {
+            conversationContext = (conversationContext == null || conversationContext.isEmpty())
+                ? world : conversationContext + "\n\n" + world;
+          }
+        }
 
         // Append attachment URL metadata to the prompt if present. Resumed sessions are
         // multi-user (anyone in the channel can continue one), so tag who's speaking.
@@ -1623,6 +1632,14 @@ public final class MessageListener extends ListenerAdapter {
           final String serverCtx = ServerContextBuilder.build(channel.getGuild(), member);
           conversationContext = (conversationContext == null || conversationContext.isEmpty())
               ? serverCtx : conversationContext + "\n\n" + serverCtx;
+        }
+
+        if (com.projects.gameserver.EnshroudedGameContext.isGameChannel(channel)) {
+          final String world = com.projects.gameserver.EnshroudedGameContext.block();
+          if (world != null) {
+            conversationContext = (conversationContext == null || conversationContext.isEmpty())
+                ? world : conversationContext + "\n\n" + world;
+          }
         }
 
         // Let Claude know this message was queued (bot offline, or usage limit was maxed)

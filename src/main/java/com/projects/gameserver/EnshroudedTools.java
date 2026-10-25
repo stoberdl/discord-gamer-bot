@@ -4,6 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +18,9 @@ import java.util.Map;
  * <p>Ops: {@code status}, {@code start}, {@code stop}, {@code restart}, {@code update}, {@code log}
  * {lines}, {@code settings}, {@code set} {changes:{key:value}}. Stop/restart need {@code
  * confirm:true} while players are online, same rule as the buttons.
+ *
+ * <p>{@code game} {path, query} reads the host's world data ({@code /game/*}: recipes, storage,
+ * players, zones, nearest...). The handoff marks those read-only and fine for the LLM.
  */
 public final class EnshroudedTools {
   private EnshroudedTools() {}
@@ -37,8 +42,9 @@ public final class EnshroudedTools {
       case "log" -> log(req.has("lines") ? req.get("lines").getAsInt() : 60);
       case "settings" -> settings();
       case "set" -> set(req);
+      case "game" -> game(req);
       default -> err("unknown op '" + op
-          + "'. ops: status start stop restart update log settings set");
+          + "'. ops: status start stop restart update log settings set game");
     };
   }
 
@@ -189,6 +195,61 @@ public final class EnshroudedTools {
     out.addProperty("apply", "takes effect on the next restart (op=restart)");
     if (j != null && j.has("note") && !j.get("note").isJsonNull()) {
       out.add("host_note", j.get("note"));
+    }
+    return out;
+  }
+
+  static final String GAME_PATHS = "context sessions summary players bases recipes recipe items"
+      + " stations zones where places progress finds nearest storage chests machines placed events"
+      + " version";
+  // Big answers (recipes status=all) would flood Claude's context; it can narrow with q/limit.
+  private static final int GAME_MAX_CHARS = 40_000;
+
+  /**
+   * {@code path} is a /game/ path like {@code recipe} (a leading "/game/" and an inline
+   * "?q=..." are tolerated); {@code query} is an object of query params.
+   */
+  private static JsonObject game(final JsonObject req) {
+    String path = req.has("path") ? req.get("path").getAsString().trim() : "";
+    path = path.replaceFirst("^/?(game/)?", "");
+    final Map<String, String> params = new LinkedHashMap<>();
+    final int qi = path.indexOf('?');
+    if (qi >= 0) {
+      for (final String pair : path.substring(qi + 1).split("&")) {
+        final int eq = pair.indexOf('=');
+        if (eq > 0) {
+          params.put(URLDecoder.decode(pair.substring(0, eq), StandardCharsets.UTF_8),
+              URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8));
+        }
+      }
+      path = path.substring(0, qi);
+    }
+    if (req.has("query") && req.get("query").isJsonObject()) {
+      for (final var e : req.getAsJsonObject("query").entrySet()) {
+        final JsonElement v = e.getValue();
+        params.put(e.getKey(), v.isJsonPrimitive() ? v.getAsString() : v.toString());
+      }
+    }
+    if (!path.matches("[a-z]+")) {
+      return err("game needs \"path\": one of " + GAME_PATHS);
+    }
+    final EnshroudedApi.Reply r = EnshroudedApi.game(path, params);
+    if (!r.ok()) {
+      return err(r.code() == 503
+          ? "the world data service is still loading (laptop just restarted); retry in ~10 s"
+          : r.describe());
+    }
+    final JsonObject out = ok();
+    if (r.body().length() > GAME_MAX_CHARS) {
+      out.addProperty("data", r.body().substring(0, GAME_MAX_CHARS));
+      out.addProperty("truncated", "answer was " + r.body().length()
+          + " chars; narrow it with q / limit / status");
+      return out;
+    }
+    try {
+      out.add("data", JsonParser.parseString(r.body()));
+    } catch (final RuntimeException e) {
+      out.addProperty("data", r.body());
     }
     return out;
   }
