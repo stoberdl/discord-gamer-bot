@@ -524,8 +524,10 @@ public class CommandListener extends ListenerAdapter {
       return;
     }
 
-    // AI responses are slow (web searches, tools) - defer so we get 15 minutes to reply.
-    event.deferReply().queue();
+    final long ageMs = interactionAgeMs(event.getIdLong(), System.currentTimeMillis());
+    logger.info("[slash-member9] interaction {} reached bot {}ms after creation (guild={})",
+        event.getId(), ageMs, event.isFromGuild() ? event.getGuild().getId() : "dm");
+    final java.util.concurrent.CompletableFuture<?> ack = event.deferReply().submit();
 
     final String userId = event.getUser().getId();
     final String requesterName = event.getUser().getName();
@@ -567,6 +569,23 @@ public class CommandListener extends ListenerAdapter {
         final var result = com.projects.ai.DiscordCommandExecutor.parseAndExecute(
             response, event.getJDA(), channelId, member, null);
 
+        if (ackFailed(ack)) {
+          logger.warn("[slash-member9] ack failed for {} ({}ms old), sending answer by DM",
+              requesterName, ageMs);
+          final String dmText = result.hasText()
+              ? ASK_PATTERN.matcher(result.text()).replaceAll("").trim() : "";
+          final String body = "-# /member9 reply (Discord dropped the slash response)\n"
+              + (dmText.isEmpty() ? "..." : dmText);
+          event.getUser().openPrivateChannel().queue(dm -> {
+            for (int i = 0; i < body.length() && i < MAX_DISCORD_LENGTH * MAX_CHUNKS;
+                i += MAX_DISCORD_LENGTH) {
+              dm.sendMessage(body.substring(i, Math.min(body.length(), i + MAX_DISCORD_LENGTH)))
+                  .setSuppressEmbeds(true).queue();
+            }
+          }, err -> logger.error("[slash-member9] DM fallback failed", err));
+          return;
+        }
+
         boolean sentSomething = false;
         if (result.hasText() && !result.text().isBlank()) {
           String textToSend = ASK_PATTERN.matcher(result.text()).replaceAll("").trim();
@@ -607,6 +626,22 @@ public class CommandListener extends ListenerAdapter {
         event.getHook().sendMessage("rahtid - something broke: " + e.getMessage()).queue();
       }
     });
+  }
+
+  /** Milliseconds between a Discord snowflake's creation and {@code nowMs}. */
+  static long interactionAgeMs(final long snowflake, final long nowMs) {
+    return nowMs - net.dv8tion.jda.api.utils.TimeUtil.getTimeCreated(snowflake)
+        .toInstant().toEpochMilli();
+  }
+
+  /** True once the defer ack has finished with an error (e.g. 10062 Unknown interaction). */
+  static boolean ackFailed(final java.util.concurrent.Future<?> ack) {
+    try {
+      ack.get(10, TimeUnit.SECONDS);
+      return false;
+    } catch (final Exception e) {
+      return true;
+    }
   }
 
   

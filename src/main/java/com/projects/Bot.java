@@ -101,6 +101,7 @@ public final class Bot {
       ApexSessionManager.start(jda);
       com.projects.overwatch.OverwatchTracker.start(jda);
       LetterboxdTracker.start(jda);
+      com.projects.pepito.PepitoTracker.start(jda);
       LeagueMatchTracker.start(jda);
       com.projects.rivals.RivalsMatchTracker.start(jda);
       // Trackers are up; hand them anything already in progress (no start event ever fires

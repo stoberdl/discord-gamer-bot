@@ -25,6 +25,7 @@ add a doc for it here and a row to the index below.
 | [rivals.md](rivals.md) | Marvel Rivals tracking, scoreboard, win odds, global stats, scrapers | `rivals/**`, `listeners/RivalsCommandListener`, `scripts/*rivals*` |
 | [league.md](league.md) | League match tracking, cards, digests, impact score, analyzer | `league/**`, `scripts/analyze_league_player.py` |
 | [letterboxd.md](letterboxd.md) | Letterboxd rating cards + ratings data file | `letterboxd/**`, `scripts/scrape-letterboxd.js`, `scripts/render-card.js` |
+| [pepito.md](pepito.md) | Pépito cat-door status + photo posts | `pepito/**` |
 
 ## Doc format
 

@@ -1,7 +1,9 @@
 package com.projects.listeners;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.projects.ai.ChatSessionStore;
 import org.junit.jupiter.api.Test;
@@ -27,5 +29,20 @@ class SlashTannerResumeTest {
   @Test
   void unknownChannelStartsFresh() {
     assertNull(CommandListener.slashResumeSession("never-used-" + System.nanoTime()));
+  }
+
+  @Test
+  void interactionAgeComesFromTheSnowflake() {
+    final long created = 1_800_000_000_000L;
+    final long snowflake = (created - 1420070400000L) << 22;
+    assertEquals(4200, CommandListener.interactionAgeMs(snowflake, created + 4200));
+  }
+
+  @Test
+  void failedAckIsDetectedSoTheAnswerFallsBackToDm() {
+    assertTrue(CommandListener.ackFailed(java.util.concurrent.CompletableFuture.failedFuture(
+        new IllegalStateException("10062: Unknown interaction"))));
+    assertFalse(CommandListener.ackFailed(
+        java.util.concurrent.CompletableFuture.completedFuture("ok")));
   }
 }
