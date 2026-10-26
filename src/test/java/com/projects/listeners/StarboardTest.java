@@ -65,6 +65,15 @@ class StarboardTest {
     Starboard.resetForTest();
     assertFalse(Starboard.claim("123"), "reloaded from disk");
   }
+
+  
+  @Test
+  void forwardedIdsSurviveReloadInOrder() {
+    Starboard.claim("111");
+    Starboard.claim("222");
+    Starboard.resetForTest();
+    assertEquals(java.util.List.of("111", "222"), Starboard.forwardedIds());
+  }
   
   @Test
   void parsesOldHeaderJumpLink() {

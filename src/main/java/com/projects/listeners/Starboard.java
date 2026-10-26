@@ -127,22 +127,54 @@ public final class Starboard {
     } catch (final Exception e) {
       logger.warn("[STARBOARD] repost wipe stopped in #{}: {}", board.getName(), e.getMessage());
     }
+    final java.util.TreeMap<Long, String> wanted = new java.util.TreeMap<>();
+    for (final String id : forwardedIds()) {
+      wanted.put(Long.parseLong(id), null);
+    }
+    targets.values().forEach(ids -> wanted.put(Long.parseLong(ids[1]), ids[0]));
     int posted = 0;
-    for (final String[] ids : targets.values()) {
+    for (final java.util.Map.Entry<Long, String> want : wanted.entrySet()) {
+      final String msgId = String.valueOf(want.getKey());
       try {
-        final TextChannel src = guild.getTextChannelById(ids[0]);
-        if (src == null) {
+        final Message orig = findMessage(guild, want.getValue(), msgId, board);
+        if (orig == null) {
+          logger.warn("[STARBOARD] original {} not found in any channel", msgId);
           continue;
         }
-        final Message orig = src.retrieveMessageById(ids[1]).complete();
         sendCard(board, orig, Math.max(THRESHOLD, starCount(orig.getReactions())), true);
         posted++;
       } catch (final Exception e) {
-        logger.warn("[STARBOARD] could not repost {}: {}", ids[1], e.getMessage());
+        logger.warn("[STARBOARD] could not repost {}: {}", msgId, e.getMessage());
       }
     }
     logger.info("[STARBOARD] wiped {} board posts, reposted {} cards in #{}", deleted, posted,
         board.getName());
+  }
+
+  static synchronized List<String> forwardedIds() {
+    load();
+    return new ArrayList<>(forwarded);
+  }
+
+  /** The original by id: its known channel first, else every readable text channel in turn. */
+  private static Message findMessage(final Guild guild, final String channelId,
+      final String messageId, final TextChannel board) {
+    final List<TextChannel> order = new ArrayList<>();
+    if (channelId != null && guild.getTextChannelById(channelId) != null) {
+      order.add(guild.getTextChannelById(channelId));
+    }
+    order.addAll(guild.getTextChannels());
+    for (final TextChannel ch : order) {
+      if (ch.getIdLong() == board.getIdLong()) {
+        continue;
+      }
+      try {
+        return ch.retrieveMessageById(messageId).complete();
+      } catch (final Exception ignored) {
+        // not in this channel
+      }
+    }
+    return null;
   }
 
   /**
@@ -376,7 +408,7 @@ public final class Starboard {
             Files.readString(storePath, StandardCharsets.UTF_8)).getAsJsonObject();
         backfillDone = root.has("backfillDone") && root.get("backfillDone").getAsBoolean();
         examplePosted = root.has("examplePosted") && root.get("examplePosted").getAsBoolean();
-        reposted = root.has("reposted") && root.get("reposted").getAsBoolean();
+        reposted = root.has("reposted2") && root.get("reposted2").getAsBoolean();
         if (root.has("forwarded")) {
           root.getAsJsonArray("forwarded").forEach(e -> forwarded.add(e.getAsString()));
         }
@@ -392,7 +424,7 @@ public final class Starboard {
       final JsonObject root = new JsonObject();
       root.addProperty("backfillDone", backfillDone);
       root.addProperty("examplePosted", examplePosted);
-      root.addProperty("reposted", reposted);
+      root.addProperty("reposted2", reposted);
       final JsonArray ids = new JsonArray();
       forwarded.forEach(ids::add);
       root.add("forwarded", ids);

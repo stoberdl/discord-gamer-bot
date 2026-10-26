@@ -381,8 +381,12 @@ A failure posts a follow-up message.
 auto-created in the CORE category if missing. On first startup a one-time backfill walks the
 full history of every readable text channel, oldest hit posted first. State (forwarded ids,
 `backfillDone`) is `data/starboard.json`; delete it to re-run the backfill.
+One-time board repost (`Starboard.repostAll`, flag `reposted2` in `data/starboard.json`): on boot
 it deletes every bot post in the board (old headers, forwards, in-place repainted cards), reads
 each post's jump link (`boardTarget`: content text, else the card's author url), and resends every
+came out bugged. The first run (flag `reposted`) wiped 7 and matched 0 back, so the originals now
+come from the saved `forwarded` id list, each found by trying its known channel then every text
+channel (`findMessage`). Clear `reposted2` to run it again.
 
 
 ## Channel name lookups and the Halloween theme
