@@ -81,42 +81,67 @@ public final class Starboard {
     return m.find() ? new String[] {m.group(2), m.group(3)} : null;
   }
 
+  /** Channel id and message id out of any discord jump link in {@code text}, or null. */
+  static String[] parseJump(final String text) {
+    if (text == null) {
+      return null;
+    }
+    final java.util.regex.Matcher m = JUMP.matcher(text);
+    return m.find() ? new String[] {m.group(2), m.group(3)} : null;
+  }
+
+  /** The starred original a board post points at: old header text first, else the card embed. */
+  static String[] boardTarget(final Message m) {
+    final String[] fromText = parseJump(m.getContentRaw());
+    if (fromText != null) {
+      return fromText;
+    }
+    for (final net.dv8tion.jda.api.entities.MessageEmbed e : m.getEmbeds()) {
+      if (e.getAuthor() != null && parseJump(e.getAuthor().getUrl()) != null) {
+        return parseJump(e.getAuthor().getUrl());
+      }
+      if (parseJump(e.getUrl()) != null) {
+        return parseJump(e.getUrl());
+      }
+    }
+    return null;
+  }
+
   
-  private static void restyleOldPosts(final Guild guild, final TextChannel board) {
-    int cards = 0;
-    int dropped = 0;
+  private static void repostAll(final Guild guild, final TextChannel board) {
     final long self = guild.getJDA().getSelfUser().getIdLong();
+    final java.util.TreeMap<Long, String[]> targets = new java.util.TreeMap<>();
+    int deleted = 0;
     try {
       for (final Message m : board.getIterableHistory().cache(false)) {
         if (m.getAuthor().getIdLong() != self) {
           continue;
         }
-        if (!m.getMessageSnapshots().isEmpty()) {
-          m.delete().complete();
-          dropped++;
-          continue;
+        final String[] ids = m.getMessageSnapshots().isEmpty() ? boardTarget(m) : null;
+        if (ids != null) {
+          targets.put(Long.parseLong(ids[1]), ids);
         }
-        final String[] ids = parseOldHeader(m.getContentRaw());
-        if (ids == null) {
-          continue;
-        }
-        try {
-          final TextChannel src = guild.getTextChannelById(ids[0]);
-          if (src == null) {
-            continue;
-          }
-          final Message orig = src.retrieveMessageById(ids[1]).complete();
-          m.editMessageEmbeds(card(orig, Math.max(THRESHOLD, starCount(orig.getReactions()))))
-              .setContent("").setAllowedMentions(List.of()).complete();
-          cards++;
-        } catch (final Exception e) {
-          logger.warn("[STARBOARD] could not repaint {}: {}", m.getId(), e.getMessage());
-        }
+        m.delete().complete();
+        deleted++;
       }
     } catch (final Exception e) {
-      logger.warn("[STARBOARD] repaint stopped in #{}: {}", board.getName(), e.getMessage());
+      logger.warn("[STARBOARD] repost wipe stopped in #{}: {}", board.getName(), e.getMessage());
     }
-    logger.info("[text kept private]", cards, dropped,
+    int posted = 0;
+    for (final String[] ids : targets.values()) {
+      try {
+        final TextChannel src = guild.getTextChannelById(ids[0]);
+        if (src == null) {
+          continue;
+        }
+        final Message orig = src.retrieveMessageById(ids[1]).complete();
+        sendCard(board, orig, Math.max(THRESHOLD, starCount(orig.getReactions())), true);
+        posted++;
+      } catch (final Exception e) {
+        logger.warn("[STARBOARD] could not repost {}: {}", ids[1], e.getMessage());
+      }
+    }
+    logger.info("[STARBOARD] wiped {} board posts, reposted {} cards in #{}", deleted, posted,
         board.getName());
   }
 
@@ -137,6 +162,7 @@ public final class Starboard {
     forwarded.clear();
     backfillDone = false;
     examplePosted = false;
+    reposted = false;
     loaded = false;
   }
 
@@ -160,10 +186,19 @@ public final class Starboard {
     load();
     Thread.startVirtualThread(() -> postExampleOnce(jda));
     Thread.startVirtualThread(() -> {
+      synchronized (Starboard.class) {
+        if (reposted) {
+          return;
+        }
+      }
       for (final Guild guild : jda.getGuilds()) {
         for (final TextChannel board : com.projects.util.ChannelNames.find(guild, "starboard")) {
-          restyleOldPosts(guild, board);
+          repostAll(guild, board);
         }
+      }
+      synchronized (Starboard.class) {
+        reposted = true;
+        save();
       }
     });
     if (backfillDone) {
@@ -286,6 +321,7 @@ public final class Starboard {
   static final String EXAMPLE_CHANNEL_ID = "444649911091200038";
   static final String EXAMPLE_MESSAGE_ID = "1564066027929600042";
   private static boolean examplePosted;
+  private static boolean reposted;
 
   private static void postExampleOnce(final JDA jda) {
     synchronized (Starboard.class) {
@@ -340,6 +376,7 @@ public final class Starboard {
             Files.readString(storePath, StandardCharsets.UTF_8)).getAsJsonObject();
         backfillDone = root.has("backfillDone") && root.get("backfillDone").getAsBoolean();
         examplePosted = root.has("examplePosted") && root.get("examplePosted").getAsBoolean();
+        reposted = root.has("reposted") && root.get("reposted").getAsBoolean();
         if (root.has("forwarded")) {
           root.getAsJsonArray("forwarded").forEach(e -> forwarded.add(e.getAsString()));
         }
@@ -355,6 +392,7 @@ public final class Starboard {
       final JsonObject root = new JsonObject();
       root.addProperty("backfillDone", backfillDone);
       root.addProperty("examplePosted", examplePosted);
+      root.addProperty("reposted", reposted);
       final JsonArray ids = new JsonArray();
       forwarded.forEach(ids::add);
       root.add("forwarded", ids);

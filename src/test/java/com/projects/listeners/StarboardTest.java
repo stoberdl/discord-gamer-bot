@@ -103,5 +103,14 @@ class StarboardTest {
     assertTrue(e.getFooter().getText().contains("3"));
     assertTrue(e.getFields().get(0).getValue().contains("<#42>"));
     assertFalse(e.toData().toString().contains("<@"));
+
+    final net.dv8tion.jda.api.entities.Message post =
+        mock(net.dv8tion.jda.api.entities.Message.class);
+    when(post.getContentRaw()).thenReturn("");
+    when(post.getEmbeds()).thenReturn(List.of(e));
+    final String[] ids = Starboard.boardTarget(post);
+    assertEquals("42", ids[0]);
+    assertEquals("7", ids[1]);
+    org.junit.jupiter.api.Assertions.assertNull(Starboard.parseJump("no link here"));
   }
 }
