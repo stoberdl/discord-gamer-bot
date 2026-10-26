@@ -61,8 +61,58 @@ public final class Starboard {
 
   
   static String header(final Message message, final int stars) {
-    return STAR + " **" + stars + "** - <@" + message.getAuthor().getId() + "> in <#"
+    final net.dv8tion.jda.api.entities.Member member = message.getMember();
+    final String name =
+        member != null ? member.getEffectiveName() : message.getAuthor().getEffectiveName();
+    return STAR + " **" + stars + "** - " + name + " in <#"
         + message.getChannel().getId() + "> - " + message.getJumpUrl();
+  }
+
+  private static final java.util.regex.Pattern MENTION =
+      java.util.regex.Pattern.compile("<@!?(\\d+)>");
+
+  
+  static String unmention(final String content,
+      final java.util.function.Function<String, String> nameOf) {
+    final java.util.regex.Matcher m = MENTION.matcher(content);
+    final StringBuilder out = new StringBuilder();
+    while (m.find()) {
+      final String name = nameOf.apply(m.group(1));
+      m.appendReplacement(out,
+          java.util.regex.Matcher.quoteReplacement(name != null ? name : "someone"));
+    }
+    m.appendTail(out);
+    return out.toString();
+  }
+
+  
+  private static void fixOldHeaders(final Guild guild, final TextChannel board) {
+    int fixed = 0;
+    try {
+      for (final Message m : board.getIterableHistory().cache(false)) {
+        final String content = m.getContentRaw();
+        if (m.getAuthor().getIdLong() != guild.getJDA().getSelfUser().getIdLong()
+            || !content.startsWith(STAR) || !MENTION.matcher(content).find()) {
+          continue;
+        }
+        final String updated = unmention(content, id -> {
+          final net.dv8tion.jda.api.entities.Member mem = guild.getMemberById(id);
+          if (mem != null) {
+            return mem.getEffectiveName();
+          }
+          try {
+            return guild.getJDA().retrieveUserById(id).complete().getEffectiveName();
+          } catch (final Exception e) {
+            return null;
+          }
+        });
+        m.editMessage(updated).setAllowedMentions(List.of()).complete();
+        fixed++;
+      }
+    } catch (final Exception e) {
+      logger.warn("[STARBOARD] header fix stopped in #{}: {}", board.getName(), e.getMessage());
+    }
+    logger.info("[STARBOARD] rewrote {} old @ headers in #{}", fixed, board.getName());
   }
 
   /**
@@ -102,6 +152,13 @@ public final class Starboard {
   /** Startup hook: makes sure the channel exists and runs the history backfill once. */
   public static void start(final JDA jda) {
     load();
+    Thread.startVirtualThread(() -> {
+      for (final Guild guild : jda.getGuilds()) {
+        for (final TextChannel board : com.projects.util.ChannelNames.find(guild, "starboard")) {
+          fixOldHeaders(guild, board);
+        }
+      }
+    });
     if (backfillDone) {
       return;
     }
