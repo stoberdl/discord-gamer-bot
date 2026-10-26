@@ -84,6 +84,11 @@ public final class ReactionListener extends ListenerAdapter {
     if (!event.isFromGuild()
         || event.getUserIdLong() == event.getJDA().getSelfUser().getIdLong()) {
       return;    }
+    if (Starboard.isStar(event.getEmoji().getName())) {
+      event.retrieveMessage().queue(Starboard::onStar,
+          err -> logger.debug("[STARBOARD] could not retrieve message: {}", err.getMessage()));
+      return;
+    }
     if (PersonaStore.KILL_EMOJI.equals(event.getEmoji().getName())) {
       if (PersonaStore.killVotesEnabled()) {
         handleKillVoteWithdrawn(event);

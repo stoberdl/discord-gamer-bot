@@ -122,4 +122,16 @@ class StarboardTest {
     assertEquals("7", ids[1]);
     org.junit.jupiter.api.Assertions.assertNull(Starboard.parseJump("no link here"));
   }
+
+  @Test
+  void readsStarCountBackOffCard() {
+    final net.dv8tion.jda.api.entities.MessageEmbed e = new net.dv8tion.jda.api.EmbedBuilder()
+        .setDescription("x").setFooter(Starboard.STAR + " 5 stars").build();
+    assertEquals(5, Starboard.cardStars(e));
+    assertEquals(-1, Starboard.cardStars(
+        new net.dv8tion.jda.api.EmbedBuilder().setDescription("x").build()));
+    assertFalse(Starboard.isForwarded("99"));
+    Starboard.claim("99");
+    assertTrue(Starboard.isForwarded("99"));
+  }
 }

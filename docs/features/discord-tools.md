@@ -381,6 +381,7 @@ A failure posts a follow-up message.
 auto-created in the CORE category if missing. On first startup a one-time backfill walks the
 full history of every readable text channel, oldest hit posted first. State (forwarded ids,
 `backfillDone`) is `data/starboard.json`; delete it to re-run the backfill.
+Live counts: every ⭐ add or remove on an already-posted message re-reads the original and edits its board card footer (`Starboard.refresh`, card found by its jump link); each boot also runs `syncCounts` over the whole board to catch stars added while offline.
 One-time board repost (`Starboard.repostAll`, flag `reposted2` in `data/starboard.json`): on boot
 it deletes every bot post in the board (old headers, forwards, in-place repainted cards), reads
 each post's jump link (`boardTarget`: content text, else the card's author url), and resends every

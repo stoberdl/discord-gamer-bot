@@ -198,19 +198,90 @@ public final class Starboard {
     loaded = false;
   }
 
+  static synchronized boolean isForwarded(final String messageId) {
+    load();
+    return forwarded.contains(messageId);
+  }
+
   
   static void onStar(final Message message) {
     if (!message.isFromGuild() || com.projects.util.ChannelNames.matches(message.getChannel().getName(), "starboard")) {
       return;
     }
     final int stars = starCount(message.getReactions());
-    if (stars < THRESHOLD) {
+    final boolean known = isForwarded(message.getId());
+    if (!known && stars < THRESHOLD) {
       return;
     }
     final TextChannel board = ensureChannel(message.getGuild());
-    if (board != null && claim(message.getId())) {
-      post(board, message, stars, false);
+    if (board == null) {
+      return;
     }
+    if (!known && claim(message.getId())) {
+      post(board, message, stars, false);
+    } else if (known) {
+      Thread.startVirtualThread(() -> refresh(board, message));
+    }
+  }
+
+  /** Re-reads the original (latest count wins if stars land fast) and edits its board card. */
+  private static void refresh(final TextChannel board, final Message stale) {
+    try {
+      final Message orig = stale.getChannel().retrieveMessageById(stale.getId()).complete();
+      final long self = board.getJDA().getSelfUser().getIdLong();
+      for (final Message post : board.getIterableHistory().cache(false)) {
+        final String[] ids = post.getAuthor().getIdLong() == self ? boardTarget(post) : null;
+        if (ids != null && ids[1].equals(orig.getId())) {
+          editCount(post, orig);
+          return;
+        }
+      }
+      logger.warn("[STARBOARD] no board card found for {}", orig.getId());
+    } catch (final Exception e) {
+      logger.warn("[STARBOARD] could not refresh {}: {}", stale.getId(), e.getMessage());
+    }
+  }
+
+  /** Edits a board card to the original's current star count; no-op if it already matches. */
+  private static void editCount(final Message post, final Message orig) {
+    final int stars = starCount(orig.getReactions());
+    if (post.getEmbeds().isEmpty() || cardStars(post.getEmbeds().get(0)) == stars) {
+      return;
+    }
+    post.editMessageEmbeds(card(orig, stars)).setAllowedMentions(List.of()).complete();
+    logger.info("[STARBOARD] {} now {} stars", orig.getId(), stars);
+  }
+
+  /** Star count printed in a card's footer, or -1 if it has none. */
+  static int cardStars(final net.dv8tion.jda.api.entities.MessageEmbed embed) {
+    if (embed == null || embed.getFooter() == null || embed.getFooter().getText() == null) {
+      return -1;
+    }
+    final java.util.regex.Matcher m =
+        java.util.regex.Pattern.compile("(\\d+) stars?").matcher(embed.getFooter().getText());
+    return m.find() ? Integer.parseInt(m.group(1)) : -1;
+  }
+
+  /** Startup pass: every card on the board gets its count re-read, catching stars added offline. */
+  private static void syncCounts(final Guild guild, final TextChannel board) {
+    final long self = guild.getJDA().getSelfUser().getIdLong();
+    int checked = 0;
+    try {
+      for (final Message post : board.getIterableHistory().cache(false)) {
+        final String[] ids = post.getAuthor().getIdLong() == self ? boardTarget(post) : null;
+        if (ids == null) {
+          continue;
+        }
+        final Message orig = findMessage(guild, ids[0], ids[1], board);
+        if (orig != null) {
+          editCount(post, orig);
+          checked++;
+        }
+      }
+    } catch (final Exception e) {
+      logger.warn("[STARBOARD] count sync stopped in #{}: {}", board.getName(), e.getMessage());
+    }
+    logger.info("[STARBOARD] synced counts on {} cards in #{}", checked, board.getName());
   }
 
   /** Startup hook: makes sure the channel exists and runs the history backfill once. */
@@ -218,14 +289,16 @@ public final class Starboard {
     load();
     Thread.startVirtualThread(() -> postExampleOnce(jda));
     Thread.startVirtualThread(() -> {
+      final boolean needRepost;
       synchronized (Starboard.class) {
-        if (reposted) {
-          return;
-        }
+        needRepost = !reposted;
       }
       for (final Guild guild : jda.getGuilds()) {
         for (final TextChannel board : com.projects.util.ChannelNames.find(guild, "starboard")) {
-          repostAll(guild, board);
+          if (needRepost) {
+            repostAll(guild, board);
+          }
+          syncCounts(guild, board);
         }
       }
       synchronized (Starboard.class) {
