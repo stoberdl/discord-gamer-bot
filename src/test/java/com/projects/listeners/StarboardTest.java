@@ -65,31 +65,15 @@ class StarboardTest {
     Starboard.resetForTest();
     assertFalse(Starboard.claim("123"), "reloaded from disk");
   }
+  
   @Test
-  void unmentionSwapsPingsForNames() {
-    final String old = "\u2b50 **3** - <@100000000000000018> in <#1495574721331200032> - x";
-    final String fixed = Starboard.unmention(old,
-        id -> id.equals("100000000000000018") ? "Player4" : null);
-    assertEquals("\u2b50 **3** - Player4 in <#1495574721331200032> - x", fixed);
-    assertEquals("a someone b", Starboard.unmention("a <@!42> b", id -> null));
-  }
-
-  @Test
-  void headerSaysNameNotMention() {
-    final net.dv8tion.jda.api.entities.Message m =
-        mock(net.dv8tion.jda.api.entities.Message.class);
-    final net.dv8tion.jda.api.entities.Member member =
-        mock(net.dv8tion.jda.api.entities.Member.class);
-    final net.dv8tion.jda.api.entities.channel.unions.MessageChannelUnion ch =
-        mock(net.dv8tion.jda.api.entities.channel.unions.MessageChannelUnion.class);
-    when(member.getEffectiveName()).thenReturn("Player4");
-    when(m.getMember()).thenReturn(member);
-    when(m.getChannel()).thenReturn(ch);
-    when(ch.getId()).thenReturn("42");
-    when(m.getJumpUrl()).thenReturn("https://x");
-    final String h = Starboard.header(m, 3);
-    assertTrue(h.contains("Player4"));
-    assertFalse(h.contains("<@"));
+  void parsesOldHeaderJumpLink() {
+    final String[] ids = Starboard.parseOldHeader(
+        "\u2b50 **3** - Player4 in <#42> - https://discord.com/channels/1/42/7");
+    assertEquals("42", ids[0]);
+    assertEquals("7", ids[1]);
+    org.junit.jupiter.api.Assertions.assertNull(Starboard.parseOldHeader("hello"));
+    org.junit.jupiter.api.Assertions.assertNull(Starboard.parseOldHeader("\u2b50 no link"));
   }
 
   
