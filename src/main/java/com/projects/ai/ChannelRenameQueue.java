@@ -95,7 +95,7 @@ public final class ChannelRenameQueue {
       for (final var entry : snapshot.entrySet()) {
         final String channelId = entry.getKey();
         final String expectedName = entry.getValue();
-        GuildChannel ch = jda.getTextChannelById(channelId);
+        GuildChannel ch = jda.getGuildChannelById(channelId);
         if (ch == null) {
           ch = jda.getVoiceChannelById(channelId);
         }
@@ -150,7 +150,7 @@ public final class ChannelRenameQueue {
       }
 
       try {
-        GuildChannel channel = jda.getTextChannelById(channelId);
+        GuildChannel channel = jda.getGuildChannelById(channelId);
         if (channel == null) {
           channel = jda.getVoiceChannelById(channelId);
         }

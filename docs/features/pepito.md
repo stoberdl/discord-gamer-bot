@@ -2,6 +2,7 @@
 
 ## Purpose
 Posts Pépito the cat's cat-door events (out / back home) with the door-cam photo, as requested by
+owner on 2026-10-26.
 
 ## Entry points
 `PepitoTracker.start(jda)` from `Bot` on startup.
@@ -17,6 +18,7 @@ downloaded and attached (falls back to the bare image link if the download fails
 baseline, nothing is posted.
 
 ## Config
+Channel defaults to 918290851430400019 (where owner asked); override with `PEPITO_CHANNEL_ID`.
 
 ## Failure handling
 Any HTTP/parse failure is logged and skipped; next poll retries. Only the latest event is visible,

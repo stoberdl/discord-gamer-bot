@@ -337,8 +337,6 @@ Queue internals: [schedulers.md](schedulers.md).
 - Longer: up to 5 chunks (`MAX_CHUNKS`), each cut at the last `\n` before 2000 when one exists after the offset.
   Only the first chunk references the trigger. Every chunk is mapped to the session; only the last gets reactions.
   Text beyond 5 chunks is dropped silently.
-  contains `PersonaStore.FOOTER_PREFIX`. On a chunked reply the persona footer sits at the end of the text, so the
-  last chunk has it.
 
 ### 4.16 Chat-triggered rebuild
 

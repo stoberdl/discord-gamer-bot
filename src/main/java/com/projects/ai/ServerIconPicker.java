@@ -32,7 +32,7 @@ public final class ServerIconPicker {
 
   /** Handles the propose_server_icons command. Returns status text for the model. */
   public static String propose(final JDA jda, final String channelId, final JsonObject cmd) {
-    final TextChannel channel = jda.getTextChannelById(channelId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
     if (channel == null) return "[channel unavailable]";
     if (!cmd.has("urls") || !cmd.get("urls").isJsonArray()) {
       return "[propose_server_icons requires 'urls': an array of 2-4 direct image urls]";

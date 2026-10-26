@@ -76,13 +76,22 @@ public class HalloweenTheme extends ListenerAdapter {
     return current.startsWith(ARCHIVE_PREFIX) ? current : ARCHIVE_PREFIX + current;
   }
 
+  static final String PEPITO_CHANNEL_ID = "918290851430400019";
+  static final String COVEN_CATEGORY_ID = "1494849945600000027";
+
+  /** Name with the archive grave prefix removed. */
+  static String ungrave(final String name) {
+    return name.startsWith(ARCHIVE_PREFIX) ? name.substring(ARCHIVE_PREFIX.length()) : name;
+  }
+
   @Override
   public void onReady(@NotNull final ReadyEvent event) {
-    if (Files.exists(DONE_FLAG)) {
-      return;
-    }
     final Guild guild = event.getJDA().getGuildById(GUILD_ID);
     if (guild == null) {
+      return;
+    }
+    rescuePepito(guild);
+    if (Files.exists(DONE_FLAG)) {
       return;
     }
     final Thread t = new Thread(() -> run(guild), "halloween-theme");
@@ -90,11 +99,35 @@ public class HalloweenTheme extends ListenerAdapter {
     t.start();
   }
 
+  private static void rescuePepito(final Guild guild) {
+    final var ch = guild.getChannelById(
+        net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel.class,
+        PEPITO_CHANNEL_ID);
+    final Category coven = guild.getCategoryById(COVEN_CATEGORY_ID);
+    if (ch == null) {
+      return;
+    }
+    final boolean graved = ch.getName().startsWith(ARCHIVE_PREFIX);
+    final boolean inGraves = ARCHIVE_CATEGORY_ID.equals(ch.getParentCategoryId());
+    if (!graved && !inGraves) {
+      return;
+    }
+    var mgr = ch.getManager().setName(ungrave(ch.getName()));
+    if (inGraves && coven != null) {
+      mgr = mgr.setParent(coven);
+    }
+    mgr.queue(ok -> logger.info("[HALLOWEEN] pepito un-graved"),
+        err -> logger.warn("[HALLOWEEN] pepito un-grave failed: {}", err.getMessage()));
+  }
+
   private static Map<String, String> plan(final Guild guild) {
     final Map<String, String> plan = new LinkedHashMap<>(NAMES);
     final Category arch = guild.getCategoryById(ARCHIVE_CATEGORY_ID);
     if (arch != null) {
       for (final GuildChannel c : arch.getChannels()) {
+        if (PEPITO_CHANNEL_ID.equals(c.getId())) {
+          continue;
+        }
         plan.putIfAbsent(c.getId(), archiveName(c.getName()));
       }
     }

@@ -22,6 +22,13 @@ class HalloweenThemeTest {
   }
 
   @Test
+  void ungraveStripsPrefixOnly() {
+    assertEquals("🐱𝔭é𝔨𝔦𝔫𝔬", HalloweenTheme.ungrave("🪦-🐱𝔭é𝔨𝔦𝔫𝔬"));
+    assertEquals("🐱𝔭é𝔨𝔦𝔫𝔬", HalloweenTheme.ungrave("🐱𝔭é𝔨𝔦𝔫𝔬"));
+    assertFalse(HalloweenTheme.NAMES.containsKey(HalloweenTheme.PEPITO_CHANNEL_ID));
+  }
+
+  @Test
   void codeLookupsStillFindRenamedChannels() {
     assertTrue(ChannelNames.matches(HalloweenTheme.NAMES.get("1512606951014400035"), "overwatch"));
     assertTrue(ChannelNames.matches(HalloweenTheme.NAMES.get("444649911091200038"), "cmd"));

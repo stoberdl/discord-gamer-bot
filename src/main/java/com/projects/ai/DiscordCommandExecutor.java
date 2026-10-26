@@ -81,7 +81,7 @@ public final class DiscordCommandExecutor {
     int lastEnd = 0;
 
     // Resolve guild once
-    final TextChannel sourceChannel = jda.getTextChannelById(channelId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel sourceChannel = com.projects.util.MsgChannels.byId(jda, channelId);
     final net.dv8tion.jda.api.entities.channel.middleman.GuildChannel anyChannel =
         channelId == null ? null : jda.getGuildChannelById(channelId);
     final Guild guild = sourceChannel != null ? sourceChannel.getGuild()
@@ -320,7 +320,7 @@ public final class DiscordCommandExecutor {
   
   private static String executeStartQuiz(final JDA jda, final String channelId,
       final JsonObject cmd, final String triggerMessageId) {
-    final TextChannel channel = jda.getTextChannelById(channelId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
     if (channel == null) return "[quiz: channel not found]";
     try {
       com.projects.quiz.QuizSet set;
@@ -349,7 +349,7 @@ public final class DiscordCommandExecutor {
   }
 
   
-  private static String fetchTriggerText(final TextChannel channel, final String triggerMessageId) {
+  private static String fetchTriggerText(final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel, final String triggerMessageId) {
     if (triggerMessageId == null || triggerMessageId.isBlank()) return null;
     try {
       return channel.retrieveMessageById(triggerMessageId).complete().getContentDisplay();
@@ -419,7 +419,7 @@ public final class DiscordCommandExecutor {
 
   private static String executeDeleteMessages(final JDA jda, final String channelId,
       final JsonObject cmd, final String triggerMessageId) {
-    final TextChannel channel = jda.getTextChannelById(channelId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
     if (channel == null) return null;
 
     int count = cmd.has("count") ? cmd.get("count").getAsInt() : 1;
@@ -459,7 +459,7 @@ public final class DiscordCommandExecutor {
 
   private static String executeDeleteUserMessages(final JDA jda, final String channelId,
       final JsonObject cmd, final String triggerMessageId) {
-    final TextChannel channel = jda.getTextChannelById(channelId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
     if (channel == null) return null;
 
     final String userId = cmd.get("user_id").getAsString();
@@ -495,14 +495,14 @@ public final class DiscordCommandExecutor {
     return null;
   }
 
-  private static String fetchLatestMessageId(final TextChannel channel) {
+  private static String fetchLatestMessageId(final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel) {
     final List<Message> history = channel.getHistory().retrievePast(1).complete();
     return history.isEmpty() ? null : history.get(0).getId();
   }
 
   private static void executePinUnpinDelete(final JDA jda, final String channelId,
       final JsonObject cmd, final String operation) {
-    final TextChannel channel = jda.getTextChannelById(channelId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
     if (channel == null) return;
     final String messageId = cmd.has("message_id")
         ? cmd.get("message_id").getAsString()
@@ -520,7 +520,7 @@ public final class DiscordCommandExecutor {
   private static String executeSendToChannel(final JDA jda, final JsonObject cmd) {
     final String targetChannelId = cmd.get("channel_id").getAsString();
     final String message = suppressUrlEmbeds(cmd.get("message").getAsString());
-    final TextChannel channel = jda.getTextChannelById(targetChannelId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, targetChannelId);
     if (channel == null) return "[Channel not found]";
     channel.sendMessage(message).setSuppressEmbeds(true).complete();
     logger.info("Sent message to channel {}", targetChannelId);
@@ -528,7 +528,7 @@ public final class DiscordCommandExecutor {
   }
 
   private static String executeReact(final JDA jda, final String channelId, final JsonObject cmd) {
-    final TextChannel channel = jda.getTextChannelById(channelId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
     if (channel == null) return null;
     final String messageId = cmd.has("message_id")
         ? cmd.get("message_id").getAsString()
@@ -551,7 +551,7 @@ public final class DiscordCommandExecutor {
 
   private static String executeRemoveReactions(final JDA jda, final String channelId,
       final JsonObject cmd) {
-    final TextChannel channel = jda.getTextChannelById(channelId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
     if (channel == null) return null;
     final String messageId = cmd.has("message_id")
         ? cmd.get("message_id").getAsString()
@@ -581,7 +581,7 @@ public final class DiscordCommandExecutor {
     final String denied = requirePermission(requester, Permission.CREATE_PUBLIC_THREADS);
     if (denied != null) return denied;
 
-    final TextChannel channel = jda.getTextChannelById(channelId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
     if (channel == null) return "[Channel not found]";
     final String name = cmd.get("name").getAsString();
 
@@ -772,7 +772,7 @@ public final class DiscordCommandExecutor {
     if (denied != null) return denied;
 
     final String targetId = cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId;
-    final TextChannel channel = jda.getTextChannelById(targetId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, targetId);
     if (channel == null) return "[Channel not found]";
     try {
       channel.getManager().setTopic(cmd.get("topic").getAsString()).complete();
@@ -807,7 +807,7 @@ public final class DiscordCommandExecutor {
     if (denied != null) return denied;
 
     final String targetId = cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId;
-    final TextChannel channel = jda.getTextChannelById(targetId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, targetId);
     if (channel == null) return "[Channel not found]";
     final boolean enabled = cmd.get("enabled").getAsBoolean();
     try {
@@ -831,7 +831,7 @@ public final class DiscordCommandExecutor {
     final Category category = guild.getCategoryById(catId);
     if (category == null) return "[Category not found]";
     try {
-      final TextChannel textCh = jda.getTextChannelById(chId);
+      final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel textCh = com.projects.util.MsgChannels.byId(jda, chId);
       if (textCh != null) {
         textCh.getManager().setParent(category).complete();
       } else {
@@ -1645,7 +1645,7 @@ public final class DiscordCommandExecutor {
     if (denied != null) return denied;
 
     final String channelId = cmd.get("channel_id").getAsString();
-    final TextChannel channel = jda.getTextChannelById(channelId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
     if (channel == null) return "[Channel not found]";
     try {
       var action = channel.createInvite();
@@ -2002,7 +2002,7 @@ public final class DiscordCommandExecutor {
       return "[add_to_ready_check requires 'user_id']";
     }
     final String userId = cmd.get("user_id").getAsString().replaceAll("\\D", "");
-    final TextChannel channel = jda.getTextChannelById(
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, 
         cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId);
     String rcId = cmd.has("id") ? cmd.get("id").getAsString() : null;
     if (rcId == null && channel != null) {
@@ -2022,7 +2022,7 @@ public final class DiscordCommandExecutor {
 
   private static String executeCancelReadyCheck(final JDA jda, final String channelId,
       final JsonObject cmd) {
-    final TextChannel channel = jda.getTextChannelById(
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, 
         cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId);
     String rcId = cmd.has("id") ? cmd.get("id").getAsString() : null;
     if (rcId == null && channel != null) {
@@ -2376,7 +2376,7 @@ public final class DiscordCommandExecutor {
   /** Edits one of R's own previous messages in place. */
   private static String executeEditMessage(final JDA jda, final String channelId,
       final JsonObject cmd) {
-    final TextChannel channel = jda.getTextChannelById(channelId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
     if (channel == null) return null;
     if (!cmd.has("message_id") || !cmd.has("content")) {
       return "[text kept private]";
@@ -2397,7 +2397,7 @@ public final class DiscordCommandExecutor {
   /** Posts a native Discord poll in the current channel. */
   private static String executeSendPoll(final JDA jda, final String channelId,
       final JsonObject cmd) {
-    final TextChannel channel = jda.getTextChannelById(channelId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
     if (channel == null) return null;
     if (!cmd.has("question") || !cmd.has("answers")
         || !cmd.get("answers").isJsonArray()) {
@@ -2427,7 +2427,7 @@ public final class DiscordCommandExecutor {
   private static String executeListPins(final JDA jda, final String channelId,
       final JsonObject cmd) {
     final String targetId = cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId;
-    final TextChannel channel = jda.getTextChannelById(targetId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, targetId);
     if (channel == null) return "[Channel not found]";
     try {
       final List<Message> pins = channel.retrievePinnedMessages().complete();
@@ -2449,7 +2449,7 @@ public final class DiscordCommandExecutor {
   /** Reports who reacted with what on a message. */
   private static String executeGetReactions(final JDA jda, final String channelId,
       final JsonObject cmd) {
-    final TextChannel channel = jda.getTextChannelById(channelId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
     if (channel == null) return null;
     if (!cmd.has("message_id")) return "[get_reactions requires 'message_id']";
     try {
@@ -2479,7 +2479,7 @@ public final class DiscordCommandExecutor {
           + "optional 'avatar_url' and 'channel_id']";
     }
     final String targetId = cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId;
-    final TextChannel channel = jda.getTextChannelById(targetId);
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, targetId);
     if (channel == null) return "[Channel not found]";
     try {
       final var hook = channel.retrieveWebhooks().complete().stream()

@@ -1845,8 +1845,6 @@ public final class MessageListener extends ListenerAdapter {
 
   
   static void seedReactions(final Message botMessage) {
-    botMessage.addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("🔄")).queue();
-    botMessage.addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("❌")).queue();
     if (com.projects.ai.PersonaStore.killVotesEnabled()
         && botMessage.getContentRaw().contains(com.projects.ai.PersonaStore.FOOTER_PREFIX)) {
       botMessage.addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode(

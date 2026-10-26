@@ -385,3 +385,5 @@ A failure posts a follow-up message.
 theme renames like `🕷️·-overwatch` or `🧪-cauldron-cmd` do not break them. `listeners/HalloweenTheme`
 is a one-shot boot job (flag `data/halloween_theme_done`) that renamed the server, icon, every
 category and channel, re-checked each name, retried misses once and reported to main.
+
+## Announcement (news) channels

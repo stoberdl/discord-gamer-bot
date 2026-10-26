@@ -202,7 +202,7 @@ public final class DiscordBridge {
       out.addProperty("content", logged);
       return out;
     }
-    final TextChannel channel = jda == null ? null : jda.getTextChannelById(scope.channelId());
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, scope.channelId());
     if (channel == null) {
       return err("message not in logs and channel unavailable for live fetch");
     }
@@ -225,7 +225,7 @@ public final class DiscordBridge {
   /** Returns the last N messages of the invoking channel (text + attachment URLs). */
   private static JsonObject channelHistory(final JsonObject req, final Scope scope) {
     final int limit = req.has("limit") ? Math.min(req.get("limit").getAsInt(), 50) : 20;
-    final TextChannel channel = jda == null ? null : jda.getTextChannelById(scope.channelId());
+    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, scope.channelId());
     if (channel == null) {
       return err("channel unavailable");
     }
@@ -266,7 +266,7 @@ public final class DiscordBridge {
       if (messageId.isEmpty()) {
         return err("get_image needs a 'message_id' or a direct 'url'");
       }
-      final TextChannel channel = jda == null ? null : jda.getTextChannelById(scope.channelId());
+      final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, scope.channelId());
       if (channel == null) {
         return err("channel unavailable");
       }
@@ -330,7 +330,7 @@ public final class DiscordBridge {
           "%%CMD" + cmd + "%%", jda, scope.channelId(), member, null);
 
       // Post any media the action produced to the invoking channel.
-      final TextChannel channel = jda.getTextChannelById(scope.channelId());
+      final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, scope.channelId());
       int posted = 0;
       if (channel != null) {
         for (final String gifUrl : result.gifUrls()) {
@@ -378,7 +378,7 @@ public final class DiscordBridge {
   /** Human-readable channel label for #logs (falls back to the raw id). */
   private static String channelLabel(final String channelId) {
     if (jda != null && channelId != null) {
-      final TextChannel c = jda.getTextChannelById(channelId);
+      final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel c = com.projects.util.MsgChannels.byId(jda, channelId);
       if (c != null) {
         return "#" + c.getName();
       }
