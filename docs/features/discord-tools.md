@@ -377,3 +377,11 @@ A failure posts a follow-up message.
 - `AiConfigCodingGateTest`: `mcp__discord` is in the non-coder tool list, and `builtinTools` drops `mcp__*`.
 
 ## Starboard
+
+
+## Channel name lookups and the Halloween theme
+
+`util/ChannelNames`, which strips leading emoji/dot decoration and accepts `...-key` suffixes, so
+theme renames like `🕷️·-overwatch` or `🧪-cauldron-cmd` do not break them. `listeners/HalloweenTheme`
+is a one-shot boot job (flag `data/halloween_theme_done`) that renamed the server, icon, every
+category and channel, re-checked each name, retried misses once and reported to main.

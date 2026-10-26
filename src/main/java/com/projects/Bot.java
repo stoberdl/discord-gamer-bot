@@ -70,6 +70,7 @@ public final class Bot {
               .addEventListeners(new SelectionMenuListener())
               .addEventListeners(new MessageDeleteListener())
               .addEventListeners(new ReactionListener())
+              .addEventListeners(new com.projects.listeners.HalloweenTheme())
               .addEventListeners(new GamePresenceListener())
               .addEventListeners(new ApexCommandListener())
               .addEventListeners(new RivalsCommandListener())

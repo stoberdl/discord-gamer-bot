@@ -55,7 +55,7 @@ public final class CodingFlow {
   private static net.dv8tion.jda.api.entities.channel.concrete.TextChannel codingHost(
       final net.dv8tion.jda.api.entities.channel.concrete.TextChannel origin) {
     try {
-      return origin.getGuild().getTextChannelsByName("cmd", true).stream()
+      return com.projects.util.ChannelNames.find(origin.getGuild(), "cmd").stream()
           .filter(c -> c.canTalk() && c.getGuild().getSelfMember()
               .hasPermission(c, net.dv8tion.jda.api.Permission.CREATE_PUBLIC_THREADS))
           .findFirst()

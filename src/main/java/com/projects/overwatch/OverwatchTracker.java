@@ -450,7 +450,8 @@ public final class OverwatchTracker {
     if (j == null) {
       return;
     }
-    final List<TextChannel> channels = j.getTextChannelsByName(CHANNEL_NAME, true);
+    final List<TextChannel> channels = j.getGuilds().stream()
+        .flatMap(g -> com.projects.util.ChannelNames.find(g, CHANNEL_NAME).stream()).toList();
     if (channels.isEmpty()) {
       logger.warn("[OW] no #{} channel found - match embed dropped", CHANNEL_NAME);
       return;

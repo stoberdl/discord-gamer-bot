@@ -82,7 +82,10 @@ public final class DiscordCommandExecutor {
 
     // Resolve guild once
     final TextChannel sourceChannel = jda.getTextChannelById(channelId);
-    final Guild guild = sourceChannel != null ? sourceChannel.getGuild() : null;
+    final net.dv8tion.jda.api.entities.channel.middleman.GuildChannel anyChannel =
+        channelId == null ? null : jda.getGuildChannelById(channelId);
+    final Guild guild = sourceChannel != null ? sourceChannel.getGuild()
+        : anyChannel != null ? anyChannel.getGuild() : null;
 
     while (matcher.find()) {
       cleanedText.append(rawResponse, lastEnd, matcher.start());

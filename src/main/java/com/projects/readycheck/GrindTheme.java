@@ -65,7 +65,7 @@ public final class GrindTheme {
     if (channel == null) {
       return null;
     }
-    return THEMES.get(channel.getName().toLowerCase());
+    return THEMES.get(com.projects.util.ChannelNames.core(channel.getName()));
   }
 
   /**

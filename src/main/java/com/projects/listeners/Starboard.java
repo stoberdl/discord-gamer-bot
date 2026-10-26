@@ -86,7 +86,7 @@ public final class Starboard {
 
   
   static void onStar(final Message message) {
-    if (!message.isFromGuild() || CHANNEL_NAME.equals(message.getChannel().getName())) {
+    if (!message.isFromGuild() || com.projects.util.ChannelNames.matches(message.getChannel().getName(), "starboard")) {
       return;
     }
     final int stars = starCount(message.getReactions());
@@ -171,7 +171,7 @@ public final class Starboard {
   }
 
   private static synchronized TextChannel ensureChannel(final Guild guild) {
-    final List<TextChannel> existing = guild.getTextChannelsByName(CHANNEL_NAME, true);
+    final List<TextChannel> existing = com.projects.util.ChannelNames.find(guild, "starboard");
     if (!existing.isEmpty()) {
       return existing.get(0);
     }
