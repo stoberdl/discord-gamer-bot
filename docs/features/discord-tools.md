@@ -377,6 +377,10 @@ A failure posts a follow-up message.
 - `AiConfigCodingGateTest`: `mcp__discord` is in the non-coder tool list, and `builtinTools` drops `mcp__*`.
 
 ## Starboard
+#cauldron-cmd on the next boot, flag `examplePosted` in the state file. The channel is
+auto-created in the CORE category if missing. On first startup a one-time backfill walks the
+full history of every readable text channel, oldest hit posted first. State (forwarded ids,
+`backfillDone`) is `data/starboard.json`; delete it to re-run the backfill.
 
 
 ## Channel name lookups and the Halloween theme

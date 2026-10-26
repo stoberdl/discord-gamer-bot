@@ -24,7 +24,14 @@ import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Starboard: any message that reaches {@link #THRESHOLD} ⭐ reactions is reposted to the
+ * {@code ·-starboard} channel as a gold embed card (username + avatar top left, see {@link #card}).
+ *
+ *
+ * <p>State lives in {@code data/starboard.json}: forwarded message ids (so nothing posts twice) and
+ * whether the backfill has finished.
+ */
 public final class Starboard {
   private static final Logger logger = LoggerFactory.getLogger(Starboard.class);
 
@@ -131,6 +138,7 @@ public final class Starboard {
   static synchronized void resetForTest() {
     forwarded.clear();
     backfillDone = false;
+    examplePosted = false;
     loaded = false;
   }
 
@@ -152,6 +160,7 @@ public final class Starboard {
   /** Startup hook: makes sure the channel exists and runs the history backfill once. */
   public static void start(final JDA jda) {
     load();
+    Thread.startVirtualThread(() -> postExampleOnce(jda));
     Thread.startVirtualThread(() -> {
       for (final Guild guild : jda.getGuilds()) {
         for (final TextChannel board : com.projects.util.ChannelNames.find(guild, "starboard")) {
@@ -206,24 +215,99 @@ public final class Starboard {
     }
   }
 
+  /** Gold bar down the left of every starboard card. */
+  static final int EMBED_COLOR = 0xF1C40F;
+
+  
+  static net.dv8tion.jda.api.entities.MessageEmbed card(final Message message, final int stars) {
+    final net.dv8tion.jda.api.entities.User author = message.getAuthor();
+    final net.dv8tion.jda.api.EmbedBuilder eb = new net.dv8tion.jda.api.EmbedBuilder()
+        .setColor(EMBED_COLOR)
+        .setAuthor(author.getName(), message.getJumpUrl(), author.getEffectiveAvatarUrl())
+        .setTimestamp(message.getTimeCreated())
+        .setFooter(STAR + " " + stars + " stars");
+    String body = message.getContentRaw();
+    if (body.length() > 4000) {
+      body = body.substring(0, 4000) + "...";
+    }
+    if (!body.isBlank()) {
+      eb.setDescription(body);
+    }
+    final String image = firstImage(message);
+    if (image != null) {
+      eb.setImage(image);
+    }
+    eb.addField("", "<#" + message.getChannel().getId() + "> - [jump to message]("
+        + message.getJumpUrl() + ")", false);
+    return eb.build();
+  }
+
+  /** First image attachment, else the first image inside one of the message's own embeds. */
+  static String firstImage(final Message message) {
+    for (final Message.Attachment a : message.getAttachments()) {
+      if (a.isImage()) {
+        return a.getUrl();
+      }
+    }
+    for (final net.dv8tion.jda.api.entities.MessageEmbed e : message.getEmbeds()) {
+      if (e.getImage() != null && e.getImage().getUrl() != null) {
+        return e.getImage().getUrl();
+      }
+      if (e.getThumbnail() != null && e.getThumbnail().getUrl() != null) {
+        return e.getThumbnail().getUrl();
+      }
+    }
+    return null;
+  }
+
   private static void post(final TextChannel board, final Message message, final int stars,
       final boolean blocking) {
-    final MessageCreateData head = new net.dv8tion.jda.api.utils.messages.MessageCreateBuilder()
-        .setContent(header(message, stars))
+    sendCard(board, message, stars, blocking);
+  }
+
+  private static void sendCard(final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel
+      target, final Message message, final int stars, final boolean blocking) {
+    final MessageCreateData data = new net.dv8tion.jda.api.utils.messages.MessageCreateBuilder()
+        .setEmbeds(card(message, stars))
         .setAllowedMentions(List.of())
-        .setSuppressEmbeds(true)
         .build();
     try {
       if (blocking) {
-        board.sendMessage(head).complete();
-        message.forwardTo(board).complete();
+        target.sendMessage(data).complete();
       } else {
-        board.sendMessage(head).queue(ok -> message.forwardTo(board).queue(null,
-            err -> logger.warn("[STARBOARD] forward failed: {}", err.getMessage())));
+        target.sendMessage(data).queue(null,
+            err -> logger.warn("[STARBOARD] post failed: {}", err.getMessage()));
       }
       logger.info("[STARBOARD] posted {} ({} stars)", message.getId(), stars);
     } catch (final Exception e) {
       logger.warn("[STARBOARD] could not post {}: {}", message.getId(), e.getMessage());
+    }
+  }
+
+  
+  static final String EXAMPLE_CHANNEL_ID = "444649911091200038";
+  static final String EXAMPLE_MESSAGE_ID = "1564066027929600042";
+  private static boolean examplePosted;
+
+  private static void postExampleOnce(final JDA jda) {
+    synchronized (Starboard.class) {
+      if (examplePosted) {
+        return;
+      }
+    }
+    final TextChannel ch = jda.getTextChannelById(EXAMPLE_CHANNEL_ID);
+    if (ch == null) {
+      return;
+    }
+    try {
+      final Message m = ch.retrieveMessageById(EXAMPLE_MESSAGE_ID).complete();
+      sendCard(ch, m, Math.max(THRESHOLD, starCount(m.getReactions())), true);
+      synchronized (Starboard.class) {
+        examplePosted = true;
+        save();
+      }
+    } catch (final Exception e) {
+      logger.warn("[STARBOARD] example post failed: {}", e.getMessage());
     }
   }
 
@@ -257,6 +341,7 @@ public final class Starboard {
         final JsonObject root = JsonParser.parseString(
             Files.readString(storePath, StandardCharsets.UTF_8)).getAsJsonObject();
         backfillDone = root.has("backfillDone") && root.get("backfillDone").getAsBoolean();
+        examplePosted = root.has("examplePosted") && root.get("examplePosted").getAsBoolean();
         if (root.has("forwarded")) {
           root.getAsJsonArray("forwarded").forEach(e -> forwarded.add(e.getAsString()));
         }
@@ -271,6 +356,7 @@ public final class Starboard {
       Files.createDirectories(storePath.getParent());
       final JsonObject root = new JsonObject();
       root.addProperty("backfillDone", backfillDone);
+      root.addProperty("examplePosted", examplePosted);
       final JsonArray ids = new JsonArray();
       forwarded.forEach(ids::add);
       root.add("forwarded", ids);

@@ -91,4 +91,33 @@ class StarboardTest {
     assertTrue(h.contains("Player4"));
     assertFalse(h.contains("<@"));
   }
+
+  
+  @Test
+  void cardUsesUsernameAvatarAndNoPing() {
+    final net.dv8tion.jda.api.entities.Message m =
+        mock(net.dv8tion.jda.api.entities.Message.class);
+    final net.dv8tion.jda.api.entities.User u = mock(net.dv8tion.jda.api.entities.User.class);
+    final net.dv8tion.jda.api.entities.channel.unions.MessageChannelUnion ch =
+        mock(net.dv8tion.jda.api.entities.channel.unions.MessageChannelUnion.class);
+    when(u.getName()).thenReturn("member3");
+    when(u.getEffectiveName()).thenReturn("Player4");
+    when(u.getEffectiveAvatarUrl()).thenReturn("https://cdn.discordapp.com/avatars/1/a.png");
+    when(m.getAuthor()).thenReturn(u);
+    when(m.getChannel()).thenReturn(ch);
+    when(ch.getId()).thenReturn("42");
+    when(m.getJumpUrl()).thenReturn("https://discord.com/channels/1/42/7");
+    when(m.getContentRaw()).thenReturn("huge play");
+    when(m.getTimeCreated()).thenReturn(java.time.OffsetDateTime.now());
+    when(m.getAttachments()).thenReturn(List.of());
+    when(m.getEmbeds()).thenReturn(List.of());
+    final net.dv8tion.jda.api.entities.MessageEmbed e = Starboard.card(m, 3);
+    assertEquals("member3", e.getAuthor().getName());
+    assertEquals("https://cdn.discordapp.com/avatars/1/a.png", e.getAuthor().getIconUrl());
+    assertEquals("huge play", e.getDescription());
+    assertEquals(Starboard.EMBED_COLOR, e.getColorRaw());
+    assertTrue(e.getFooter().getText().contains("3"));
+    assertTrue(e.getFields().get(0).getValue().contains("<#42>"));
+    assertFalse(e.toData().toString().contains("<@"));
+  }
 }
