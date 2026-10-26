@@ -108,6 +108,7 @@ public final class Bot {
       // for a game that was already running when we connected).
       GamePresenceListener.seedFromPresence(jda);
       ThreadCleanupScheduler.start(jda);
+      com.projects.listeners.Starboard.start(jda);
       com.projects.gameserver.EnshroudedStatusMonitor.start(jda);
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);

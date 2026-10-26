@@ -42,6 +42,11 @@ public final class ReactionListener extends ListenerAdapter {
       return;
     }
     final String emoji = event.getEmoji().getName();
+    if (Starboard.isStar(emoji)) {
+      event.retrieveMessage().queue(Starboard::onStar,
+          err -> logger.debug("[STARBOARD] could not retrieve message: {}", err.getMessage()));
+      return;
+    }
     final boolean isDelete = DELETE_EMOJI.equals(emoji);
     final boolean isReroll = REROLL_EMOJI.equals(emoji);
     final boolean isKill = PersonaStore.KILL_EMOJI.equals(emoji) && PersonaStore.killVotesEnabled();

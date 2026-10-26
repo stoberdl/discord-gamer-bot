@@ -376,3 +376,4 @@ A failure posts a follow-up message.
 - `PersonaRotationTest` (`:181-290`): `executeSetPersona` switching, display-name match, unknown refusal, `executeListPersonas`, cooldown (including across a restart).
 - `AiConfigCodingGateTest`: `mcp__discord` is in the non-coder tool list, and `builtinTools` drops `mcp__*`.
 
+## Starboard
