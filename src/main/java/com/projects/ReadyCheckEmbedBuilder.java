@@ -29,8 +29,7 @@ public class ReadyCheckEmbedBuilder {
       color = Color.GREEN;
     } else {
       int readyCount = getReadyCount(readyCheck);
-      int totalCount = getNonPassedCount(readyCheck);
-      status = String.format("⏳ %d/%d ready", readyCount, totalCount);
+      int totalCount = getAllUsers(readyCheck).size();      status = String.format("⏳ %d/%d ready", readyCount, totalCount);
       color = readyCheck.getStyle().color;
     }
 
@@ -207,17 +206,9 @@ public class ReadyCheckEmbedBuilder {
         .count();
   }
 
-  private static int getNonPassedCount(ReadyCheckManager.ReadyCheck readyCheck) {
-    Set<String> allUsers = getAllUsers(readyCheck);
-    return (int) allUsers.stream()
-        .filter(userId -> !readyCheck.getPassedUsers().contains(userId))
-        .count();
-  }
-
   private static boolean allNonPassedReady(ReadyCheckManager.ReadyCheck readyCheck) {
     Set<String> allUsers = getAllUsers(readyCheck);
     return allUsers.stream()
-        .filter(userId -> !readyCheck.getPassedUsers().contains(userId))
         .allMatch(userId -> readyCheck.getReadyUsers().contains(userId) || readyCheck.getMaybeUsers().contains(userId));
   }
 

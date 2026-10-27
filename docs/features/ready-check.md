@@ -2,12 +2,6 @@
 
 ## Purpose
 
-A ready check is an embed with buttons that asks a group (a role, a saved user list, or named users)
-whether they are ready to play. Members can toggle ready, say maybe, pass, or schedule a time
-embed is replaced by a "Ready Check Complete" summary that pings the ready members who aren't in
-voice. Checks are mirrored to Supabase so they survive a restart, members sitting in voice are
-auto-readied, and the AI can create, join, extend or cancel checks through CMD actions.
-
 ## Files
 
 | File | Role |

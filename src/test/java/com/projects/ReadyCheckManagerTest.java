@@ -365,11 +365,16 @@ class ReadyCheckManagerTest {
         }
 
         @Test
-        @DisplayName("Passed users are excluded from completion check")
-        void passedExcluded() {
+        @DisplayName("A pass blocks completion (owner 2026-10-26: require all to pass)")
+        void passedBlocksCompletion() {
             String id = createTestReadyCheck(USER_A, USER_B);
             ReadyCheckManager.markUserPassed(id, USER_A);
             ReadyCheckManager.markUserReady(id, USER_B);
+            // Initiator ready, USER_B ready, USER_A passed - not complete
+            assertFalse(ReadyCheckManager.checkIfAllReady(id));
+            assertTrue(ReadyCheckManager.isReadyCheckOngoing(id));
+            // passer changes mind and readies up - now it completes
+            ReadyCheckManager.markUserReady(id, USER_A);
             assertTrue(ReadyCheckManager.checkIfAllReady(id));
         }
 
@@ -385,12 +390,12 @@ class ReadyCheckManagerTest {
         }
 
         @Test
-        @DisplayName("All passed = complete (no non-passed users left unready)")
-        void allPassedIsComplete() {
+        @DisplayName("Everyone else passing does not complete the check")
+        void allPassedIsNotComplete() {
             String id = createTestReadyCheck(USER_A);
             // Initiator is ready. USER_A passes.
             ReadyCheckManager.markUserPassed(id, USER_A);
-            assertTrue(ReadyCheckManager.checkIfAllReady(id));
+            assertFalse(ReadyCheckManager.checkIfAllReady(id));
         }
 
         @Test
@@ -704,13 +709,13 @@ class ReadyCheckManagerTest {
         }
 
         @Test
-        @DisplayName("Mixed states: ready + maybe + passed = complete")
+        @DisplayName("Mixed states: ready + maybe + passed = not complete")
         void mixedStates() {
             String id = createTestReadyCheck(USER_A, USER_B, USER_C);
 
             // Initiator ready (auto)
             ReadyCheckManager.markUserMaybe(id, USER_A);            ReadyCheckManager.markUserPassed(id, USER_B);            ReadyCheckManager.markUserReady(id, USER_C);
-            assertTrue(ReadyCheckManager.checkIfAllReady(id));
+            assertFalse(ReadyCheckManager.checkIfAllReady(id));
         }
 
         @Test
@@ -723,7 +728,8 @@ class ReadyCheckManagerTest {
             ReadyCheckManager.ReadyCheck rc = ReadyCheckManager.getActiveReadyCheck(id);
             assertFalse(rc.getReadyUsers().contains(USER_A));
             assertTrue(rc.getPassedUsers().contains(USER_A));
-            assertTrue(ReadyCheckManager.checkIfAllReady(id));
+            // A pass holds the check open
+            assertFalse(ReadyCheckManager.checkIfAllReady(id));
         }
 
         @Test

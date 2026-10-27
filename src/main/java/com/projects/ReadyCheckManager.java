@@ -686,7 +686,6 @@ public final class ReadyCheckManager {
     private static boolean allNonPassedReady(final ReadyCheck readyCheck) {
         final Set<String> allUsers = getAllUsers(readyCheck);
         return allUsers.stream()
-                .filter(userId -> !readyCheck.getPassedUsers().contains(userId))
                 .allMatch(userId -> readyCheck.getReadyUsers().contains(userId) || readyCheck.getMaybeUsers().contains(userId));
     }
 
