@@ -257,6 +257,7 @@ Typing stops and the temp file is deleted, but the user gets no reply.
 - R's own messages count only when they have no embeds, are non-empty, and immediately follow a `User` line. They
   become `Assistant: ...` (500 chars). Other bots' messages are dropped.
 
+
 ### 4.9 Usage-maxed queueing and the `:patrick:` marker
 
 - `queueMentionForRetry` (`:1651-1660`): `ClaudeUsageMonitor.enqueueRetry(msgId, () -> processQueuedMention(...))`,

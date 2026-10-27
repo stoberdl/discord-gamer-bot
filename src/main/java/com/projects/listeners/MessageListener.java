@@ -1202,6 +1202,8 @@ public final class MessageListener extends ListenerAdapter {
           }
         }
 
+        conversationContext = com.projects.ai.WordleHintGuard.inject(conversationContext, prompt);
+
         // Append attachment URL metadata to the prompt if present. Resumed sessions are
         // multi-user (anyone in the channel can continue one), so tag who's speaking.
         String finalPrompt = attachmentMeta.length() > 0
@@ -1641,6 +1643,8 @@ public final class MessageListener extends ListenerAdapter {
                 ? world : conversationContext + "\n\n" + world;
           }
         }
+
+        conversationContext = com.projects.ai.WordleHintGuard.inject(conversationContext, promptText);
 
         // Let Claude know this message was queued (bot offline, or usage limit was maxed)
         final String queueNote = "Note: This message was sent earlier while you were unavailable "
