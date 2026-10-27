@@ -32,5 +32,7 @@ class WordleHintGuardTest {
     final String out = WordleHintGuard.inject("ctx", "wordle hint");
     assertTrue(out.startsWith("ctx\n\n"));
     assertTrue(out.contains("NEVER name any letter"));
+    assertTrue(out.contains("nytimes.com/svc/wordle/v2/"));
+    assertTrue(out.contains("never give up"));
   }
 }

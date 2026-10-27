@@ -12,6 +12,10 @@ public final class WordleHintGuard {
       + "[text kept private]"
       + "[text kept private]"
       + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
+      + "[text kept private]"
       + "[text kept private]";
 
   private WordleHintGuard() {}
