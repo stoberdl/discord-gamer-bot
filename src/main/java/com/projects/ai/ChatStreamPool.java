@@ -340,7 +340,8 @@ public final class ChatStreamPool {
           "PATH", com.projects.botconfig.AppPaths.PROJECT_DIR + "/scripts"
               + (path == null ? "" : ":" + path));
       final ClaudeStreamSession s = ClaudeStreamSession.spawn(
-          "chat:" + (resumeSessionId == null ? "new" : resumeSessionId), cmd, env, model);
+          "chat:" + (resumeSessionId == null ? "new" : resumeSessionId), cmd, env, model,
+          ClaudeCliRunner.isLockedDown(tools) ? ClaudeCliRunner::scrubSecrets : null);
       final Live live = new Live(s, key, tokenFile);
       ALL.add(live);
       if (resumeSessionId != null) {

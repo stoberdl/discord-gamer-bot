@@ -216,9 +216,14 @@ public final class ClaudeStreamSession implements AutoCloseable {
    * {@code env} is added to the process environment.
    */
   public static ClaudeStreamSession spawn(final String key, final List<String> cmd,
-      final java.util.Map<String, String> env, final String model) throws java.io.IOException {
+      final java.util.Map<String, String> env, final String model,
+      final java.util.function.Consumer<java.util.Map<String, String>> scrub)
+      throws java.io.IOException {
     final ProcessBuilder pb = new ProcessBuilder(cmd);
     pb.directory(new File(AppPaths.PROJECT_DIR));
+    if (scrub != null) {
+      scrub.accept(pb.environment());
+    }
     pb.environment().putAll(env);
     final Process p = pb.start();
     final ClaudeStreamSession s = new ClaudeStreamSession(key, p, model);

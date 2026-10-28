@@ -2241,25 +2241,60 @@ public final class DiscordCommandExecutor {
   
   public static ImageDownload downloadImage(final String url) {
     try {
-      final java.net.URI uri = java.net.URI.create(url);
-      ImageDownload result =
-          attemptImageDownload(uri, "Mozilla/5.0 (compatible; GamerBot/1.0)", null);
-      if (result.file() == null && result.error() != null && result.error().startsWith("HTTP 403")) {
-        result = attemptImageDownload(uri,
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                + "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-            uri.getScheme() + "://" + uri.getHost() + "/");
+      java.net.URI uri = java.net.URI.create(url);
+      // Redirects are followed by hand so every hop is checked: any chatter can name the URL, and
+      // the JVM runs outside the sandbox (e.g. the LAN lights API mints tokens on a GET).
+      for (int hop = 0; hop < 5; hop++) {
+        final String blocked = privateTarget(uri);
+        if (blocked != null) {
+          return new ImageDownload(null, blocked);
+        }
+        ImageDownload result =
+            attemptImageDownload(uri, "Mozilla/5.0 (compatible; GamerBot/1.0)", null);
+        if (result.file() == null && result.error() != null && result.error().startsWith("HTTP 403")) {
+          result = attemptImageDownload(uri,
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                  + "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+              uri.getScheme() + "://" + uri.getHost() + "/");
+        }
+        if (result.file() == null && result.error() != null && result.error().startsWith(REDIRECT)) {
+          uri = uri.resolve(result.error().substring(REDIRECT.length()));
+          continue;
+        }
+        return result;
       }
-      return result;
+      return new ImageDownload(null, "too many redirects");
     } catch (final Exception e) {
       return new ImageDownload(null, e.getMessage());
     }
   }
 
+  private static final String REDIRECT = "REDIRECT ";
+
+  /** Null when {@code uri} is a public http(s) host, else why it's refused (SSRF guard). */
+  static String privateTarget(final java.net.URI uri) {
+    final String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
+    if (!scheme.equals("http") && !scheme.equals("https") || uri.getHost() == null) {
+      return "only public http(s) URLs";
+    }
+    try {
+      for (final java.net.InetAddress a : java.net.InetAddress.getAllByName(uri.getHost())) {
+        if (a.isLoopbackAddress() || a.isSiteLocalAddress() || a.isLinkLocalAddress()
+            || a.isAnyLocalAddress() || a.isMulticastAddress()
+            || (a instanceof java.net.Inet6Address && (a.getAddress()[0] & 0xfe) == 0xfc)) {
+          return "refused: " + uri.getHost() + " is a private/internal address";
+        }
+      }
+    } catch (final java.net.UnknownHostException e) {
+      return "unknown host " + uri.getHost();
+    }
+    return null;
+  }
+
   private static ImageDownload attemptImageDownload(final java.net.URI uri, final String userAgent,
       final String referer) throws Exception {
     final java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
-        .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+        .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
         .connectTimeout(Duration.ofSeconds(10))
         .build();
     final java.net.http.HttpRequest.Builder rb = java.net.http.HttpRequest.newBuilder()
@@ -2271,6 +2306,9 @@ public final class DiscordCommandExecutor {
     if (referer != null) rb.header("Referer", referer);
     final java.net.http.HttpResponse<byte[]> resp =
         client.send(rb.build(), java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+    if (resp.statusCode() >= 300 && resp.statusCode() < 400) {
+      return new ImageDownload(null, REDIRECT + resp.headers().firstValue("location").orElse("/"));
+    }
     if (resp.statusCode() >= 400) {
       return new ImageDownload(null, "HTTP " + resp.statusCode() + " from " + uri.getHost());
     }

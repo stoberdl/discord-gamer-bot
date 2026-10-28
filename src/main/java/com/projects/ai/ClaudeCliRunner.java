@@ -487,6 +487,80 @@ public final class ClaudeCliRunner {
     }
   }
 
+  
+  static final String LOCKDOWN_SETTINGS;
+
+  /** The owner's interactive Claude Code temp dir: /tmp/claude-<uid>/-home-ds. */
+  static final String OWNER_CLAUDE_TMP = "/tmp/claude-"
+      + new com.sun.security.auth.module.UnixSystem().getUid() + "/"
+      + System.getProperty("user.home").replace('/', '-');
+
+  static {
+    final String home = System.getProperty("user.home");
+    // Read rules also cover Grep/Glob and the sandbox's read view (Glob(...) rules are ignored).
+    // ~/.claude/** holds the owner's transcripts, which have contained pasted API keys.
+    final String[] secrets = {
+        "/" + PROJECT_DIR + "/.env", "/" + PROJECT_DIR + "/.env.*", "/" + home + "/.gamer-bot/**",
+        "/" + home + "/.ssh/**", "/" + home + "/.claude/**", "/" + home + "/.claude.json*",
+        "/" + home + "/.lightd.env", "/" + home + "/.config/**", "/" + home + "/.docker/**",
+        "/" + home + "/.gnupg/**", "/" + home + "/.bash_history", "/" + home + "/.cache/**",
+        "/" + home + "/.local/share/**"};
+    final StringBuilder deny = new StringBuilder();
+    for (final String p : secrets) {
+      deny.append(deny.length() == 0 ? "" : ",").append("\"Read(").append(p).append(")\"");
+    }
+    // Edit denies bound the sandbox's writable paths: nothing in home, and not the owner's own
+    // Claude Code temp dirs (shared /tmp/claude-<uid>), whose scripts the owner's agent runs.
+    deny.append(",\"Edit(/").append(home).append("/**)\"");
+    // Exact path: a '*' inside a directory name is not honoured by the sandbox (measured).
+    deny.append(",\"Edit(/").append(OWNER_CLAUDE_TMP).append("/**)\"");
+    deny.append(",\"Read(/").append(OWNER_CLAUDE_TMP).append("/**)\"");
+    // failIfUnavailable: if bubblewrap can't start, refuse instead of running Bash unsandboxed.
+    LOCKDOWN_SETTINGS = "{\"sandbox\":{\"enabled\":true,\"autoAllowBashIfSandboxed\":true,"
+        + "\"allowUnsandboxedCommands\":false,\"failIfUnavailable\":true},"
+        + "\"permissions\":{\"deny\":[" + deny + "]}}";
+  }
+
+  
+  static final String AUTOMATION_SETTINGS;
+
+  static {
+    final String home = System.getProperty("user.home");
+    final String[] fenced = {
+        "/" + PROJECT_DIR + "/src/**", "/" + PROJECT_DIR + "/scripts/**",
+        "/" + PROJECT_DIR + "/rules/**", "/" + PROJECT_DIR + "/.git/**",
+        "/" + PROJECT_DIR + "/pom.xml", "/" + PROJECT_DIR + "/mcp.json",
+        "/" + PROJECT_DIR + "/CLAUDE.md", "/" + PROJECT_DIR + "/.env*",
+        "/" + home + "/.claude/**", "/" + home + "/.claude.json*", "/" + home + "/.gamer-bot/**",
+        "/" + home + "/.ssh/**", "/" + home + "/.config/**", "/" + home + "/.bashrc",
+        "/" + home + "/.profile", "/" + home + "/.local/**"};
+    final StringBuilder deny = new StringBuilder();
+    for (final String p : fenced) {
+      for (final String tool : new String[] {"Edit", "Write"}) {
+        deny.append(deny.length() == 0 ? "" : ",").append('"').append(tool).append('(')
+            .append(p).append(")\"");
+      }
+    }
+    deny.append(",\"Read(/").append(PROJECT_DIR).append("/.env)\"");
+    AUTOMATION_SETTINGS = "{\"permissions\":{\"deny\":[" + deny + "]}}";
+  }
+
+  
+  static boolean isLockedDown(final String allowedTools) {
+    return !java.util.Arrays.asList(allowedTools.split(",")).contains("Edit");
+  }
+
+  /**
+   * Strips the bot's own secrets (.env is loaded into the JVM env and every child inherits it) from
+   * a locked-down claude process. CLAUDE_CODE_OAUTH_TOKEN stays: claude needs it and already hides
+   * it from its Bash tool (verified).
+   */
+  static void scrubSecrets(final java.util.Map<String, String> env) {
+    env.keySet().removeIf(k -> !k.equals("CLAUDE_CODE_OAUTH_TOKEN")
+        && k.matches("(?i).*(TOKEN|_KEY|KEY_|SECRET|PASSWORD|SUPABASE).*")
+        && !k.startsWith("DISCORD_BRIDGE"));
+  }
+
   /** Ends a turn whose output already went out live: the model's sign-off for "no reply". */
   public static final String DONE_MARKER = "%%DONE%%";
 
@@ -611,6 +685,9 @@ public final class ClaudeCliRunner {
       }
       final ProcessBuilder pb = new ProcessBuilder(command);
       pb.directory(new File(PROJECT_DIR));
+      if (allowedTools != null && isLockedDown(allowedTools)) {
+        scrubSecrets(pb.environment());
+      }
       if (bridgeToken != null && DiscordBridge.baseUrl() != null) {
         pb.environment().put("DISCORD_BRIDGE_URL", DiscordBridge.baseUrl());
         pb.environment().put("DISCORD_BRIDGE_TOKEN", bridgeToken);
@@ -1001,6 +1078,8 @@ public final class ClaudeCliRunner {
       + "you posted. Non-owners: max 5 sends a turn, only where the asker can post, no @everyone. "
       + "If you already posted everything you meant to say, end your turn with exactly %%DONE%% "
       + "and no other text - then no extra reply is sent under the trigger message.\n"
+      + "If the Bash `discord` helper fails (connection refused: your Bash is sandboxed), use the "
+      + "discord MCP tool instead - same subs, same JSON.\n"
       + "PREFER `discord run` over emitting %%CMD blocks when the outcome matters: it executes NOW and "
       + "tells you whether it worked, so you can verify and retry within the same turn. %%CMD blocks "
       + "only run after your turn ends and you never see the result. The same confirmation rules for "
@@ -1559,6 +1638,14 @@ public final class ClaudeCliRunner {
       }
     }
     cmd.add("--dangerously-skip-permissions");
+    if (jsonOutput && allowedTools != null && isLockedDown(allowedTools)) {
+      cmd.add("--settings");
+      cmd.add(LOCKDOWN_SETTINGS);
+    } else if (!jsonOutput && (allowedTools == null || allowedTools.contains("Edit")
+        || allowedTools.contains("Write"))) {
+      cmd.add("--settings");
+      cmd.add(AUTOMATION_SETTINGS);
+    }
     // --resume goes early so it is never the flag immediately before a positional prompt.
     if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
       cmd.add("--resume");
@@ -1627,7 +1714,11 @@ public final class ClaudeCliRunner {
       cmd.add("--tools");
       cmd.add(com.projects.botconfig.AiConfig.builtinTools(allowedTools));
       cmd.add("--allowedTools");
-      cmd.add(allowedTools);
+      cmd.add(allowedTools);    } else if (!jsonOutput) {
+      // No list used to mean the FULL built-in set (Edit/Write/Bash/Agent) for jobs like the
+      // League analyzer that read player-controlled data. Read-only research tools instead.
+      cmd.add("--tools");
+      cmd.add("WebSearch,WebFetch,Read,Glob,Grep");
     }
     // Message is piped via stdin in executeInternal (avoids OS arg-length limits)
     return cmd;

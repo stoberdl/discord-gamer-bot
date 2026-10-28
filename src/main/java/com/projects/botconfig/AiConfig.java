@@ -39,7 +39,40 @@ public final class AiConfig {
    *
    */
   public static boolean canUseShell(final String userId) {
-    return userId != null && TOOLS_FULL_USERS.contains(userId);
+    return userId != null && TOOLS_FULL_USERS.contains(userId)
+        && (canCode(userId) || sandboxWorks());
+  }
+
+  private static volatile Boolean sandboxOk;
+
+  /**
+   * Non-owner Bash only runs inside Claude Code's bubblewrap sandbox. If bubblewrap can't create
+   * a user namespace (AppArmor profile lost after an upgrade) or socat is missing, the CLI would
+   * refuse or run unsandboxed, so non-owners simply don't get Bash until it works again.
+   * Checked once per JVM (every rebuild/restart).
+   */
+  static boolean sandboxWorks() {
+    Boolean ok = sandboxOk;
+    if (ok == null) {
+      ok = runsOk("bwrap", "--unshare-user", "--ro-bind", "/", "/", "true")
+          && runsOk("socat", "-V");
+      if (!ok) {
+        logger.warn("[LOCKDOWN] Bash sandbox unavailable (bwrap userns or socat) - non-owner "
+            + "Bash disabled until fixed: see docs/features/claude-cli.md 'Lockdown'");
+      }
+      sandboxOk = ok;
+    }
+    return ok;
+  }
+
+  private static boolean runsOk(final String... cmd) {
+    try {
+      final Process p = new ProcessBuilder(cmd).redirectErrorStream(true)
+          .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+      return p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS) && p.exitValue() == 0;
+    } catch (final Exception e) {
+      return false;
+    }
   }
 
   

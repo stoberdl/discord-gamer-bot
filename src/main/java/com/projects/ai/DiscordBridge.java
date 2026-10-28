@@ -338,7 +338,12 @@ public final class DiscordBridge {
       return err("command values may not contain '%%'");
     }
     final String act = cmd.has("action") ? cmd.get("action").getAsString() : "";
-    if (!scope.fullTools() && !OPEN_ACTIONS.contains(act)) {
+    // Owner: everything. AI_TOOLS_FULL: every Discord action too ("full perms except writing
+    // code" - rebuild/start_coding_session stay owner-only inside the executor via canCode).
+    // Everyone else: the post actions only.
+    final boolean crew = scope.fullTools()
+        || com.projects.botconfig.AiConfig.canUseShell(scope.userId());
+    if (!crew && !OPEN_ACTIONS.contains(act)) {
       return err("'" + act + "' needs full-tools permission; open to everyone: " + OPEN_ACTIONS);
     }
     if ("send_to_channel".equals(act)) {

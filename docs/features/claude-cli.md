@@ -227,3 +227,31 @@ starboard, league/rivals/apex/letterboxd/pepito pollers) stays.
 - Live posts and the final reply share the 5-send budget (`parseAndExecute(..., priorSends)`).
 - Known: a background Bash loop started in one turn would act as the next speaker's token
   (Bash tiers only, which are already root-equivalent).
+
+## Lockdown for everyone but the owner (2026-10-28)
+
+- Locked-down turns get `--settings LOCKDOWN_SETTINGS`: Bash sandbox on (bubblewrap;
+  `allowUnsandboxedCommands:false`) + deny rules on Read/Grep/Glob for `.env`, `.env.*`,
+  `~/.gamer-bot/**`, `~/.ssh/**`, `~/.claude/.credentials.json`, `~/.claude.json`,
+  `/proc/*/environ`, and `Edit(~/**)` which also makes Bash read-only outside the temp dir.
+- `scrubSecrets` removes the bot's `.env` secrets (`*TOKEN*`, `*KEY*`, `SUPABASE*`...) from the
+  child env, keeping `CLAUDE_CODE_OAUTH_TOKEN` (claude hides it from Bash itself) and
+  `DISCORD_BRIDGE_*`. Applied to one-shot turns and `ChatStreamPool` spawns.
+- Host requirements: `socat` installed and `/etc/apparmor.d/bwrap` (profile granting `userns` to
+  /usr/bin/bwrap, needed because `kernel.apparmor_restrict_unprivileged_userns=1`). Without them
+  the CLI prints "Sandbox disabled" and Bash runs UNSANDBOXED - check after OS upgrades.
+- Verified on the host: `.env`/claude-auth/credentials unreadable from Bash and Read; repo writes
+  "Read-only file system"; sudo refused (no-new-privileges); bot secrets absent from `env`; tools
+  work in `$TMPDIR`; repo readable.
+- Bridge `run_command`: AI_TOOLS_FULL users may run every action (rebuild and coding sessions
+  stay owner-only in the executor); others only `OPEN_ACTIONS`.
+- Lockdown applies to chat turns only (`jsonOutput`). Background jobs with Edit/Write (nightly
+  compaction, persona refine) get `AUTOMATION_SETTINGS`: Edit/Write denied on src, scripts, rules,
+  .git, pom, mcp.json, CLAUDE.md, .env, ~/.claude, ~/.gamer-bot, ~/.ssh, ~/.config, shell rc
+  files, ~/.local (prompt injection via chat logs can't reach code/config). Jobs with no tool
+  list now get read-only tools instead of the full set.
+- `downloadImage` (get_image, send_image, avatars) follows redirects by hand and refuses
+  loopback/private/link-local hosts on every hop (`privateTarget`).
+- Sandboxed Bash can't reach the loopback bridge; the prompt tells the model to use the discord
+  MCP tool when the helper is refused.
+  owner's transcripts should be rotated.
