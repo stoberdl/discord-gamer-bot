@@ -575,6 +575,7 @@ public final class ClaudeCliRunner {
   static String finalText(final String result, final int posted) {
     // Only a trailing marker: a blind replace could eat the closing %% of a %%CMD{..}%%DONE%%.
     String text = result == null ? "" : result.strip();
+    final boolean signedOff = text.endsWith(DONE_MARKER);
     final int cmdStart = text.lastIndexOf("%%CMD{");
     if (text.endsWith("}" + DONE_MARKER) && cmdStart >= 0
         && text.indexOf("%%", cmdStart + 6) == text.length() - DONE_MARKER.length()) {
@@ -584,7 +585,7 @@ public final class ClaudeCliRunner {
       text = text.substring(0, text.length() - DONE_MARKER.length());
     }
     text = text.strip();
-    return text.isEmpty() && posted == 0 ? "No response." : text;
+    return text.isEmpty() && posted == 0 && !signedOff ? "No response." : text;
   }
 
   /**

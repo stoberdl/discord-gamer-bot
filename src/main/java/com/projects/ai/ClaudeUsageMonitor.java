@@ -172,9 +172,9 @@ public final class ClaudeUsageMonitor {
       }
       // Red (DND) when a limit is maxed - red reads as "error/issue" at a glance. Green otherwise.
       final boolean maxed = usage.sessionMaxed() || usage.weeklyMaxed();
-      jda.getPresence().setPresence(
-          maxed ? OnlineStatus.DO_NOT_DISTURB : OnlineStatus.ONLINE,
-          Activity.customStatus(status.toString()));
+      // Via TaskStatus: a running chat turn's task text takes priority, throttled together.
+      TaskStatus.setUsage(jda, maxed ? OnlineStatus.DO_NOT_DISTURB : OnlineStatus.ONLINE,
+          status.toString());
     } catch (final Exception e) {
       logger.debug("Failed to set usage status: {}", e.getMessage());
     }

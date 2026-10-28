@@ -116,7 +116,8 @@ class PostGuardTest {
     assertEquals("", ClaudeCliRunner.finalText("%%DONE%%", 2));
     assertEquals("", ClaudeCliRunner.finalText("  ", 1));
     assertEquals("No response.", ClaudeCliRunner.finalText("", 0));
-    assertEquals("No response.", ClaudeCliRunner.finalText("%%DONE%%", 0));
+    // %%DONE%% with nothing posted = the user asked for silence: no "No response." message.
+    assertEquals("", ClaudeCliRunner.finalText("%%DONE%%", 0));
     assertEquals("hi", ClaudeCliRunner.finalText("hi\n%%DONE%%", 1));
     assertEquals("hi", ClaudeCliRunner.finalText("hi", 0));
     // A CMD glued to the marker (sharing its %%) keeps its closing %%.

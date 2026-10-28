@@ -88,6 +88,8 @@ public final class Bot {
       registerSlashCommands();
       reportBuildFailure();
       reportTestFailure();
+      // Read before report() deletes the build status file it needs.
+      final com.projects.ai.RebuildResume.Pending resume = com.projects.ai.RebuildResume.take();
       RebuildSummaryReporter.report(jda);
       com.projects.coding.CodingRequirementVerifier.report(jda);
       NightlyCompactionScheduler.start(jda);
@@ -95,6 +97,9 @@ public final class Bot {
       com.projects.ai.PersonaMood.start();
       ReminderScheduler.start(jda);
       StartupMessageQueue.processOnStartup(jda);
+      if (resume != null) {
+        com.projects.listeners.MessageListener.resumeAfterRebuild(jda, resume);
+      }
       ApexSessionManager.start(jda);
       LetterboxdTracker.start(jda);
       com.projects.pepito.PepitoTracker.start(jda);

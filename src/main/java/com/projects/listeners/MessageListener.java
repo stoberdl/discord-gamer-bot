@@ -1204,6 +1204,10 @@ public final class MessageListener extends ListenerAdapter {
         final String preEditFingerprint = com.projects.ai.ChatRebuildTrigger.snapshot(userId);
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
             "mention", event.getChannel().getId(), userId);
+        if (event.isFromGuild()) {
+          com.projects.ai.TaskStatus.begin(event.getJDA(), event.getMessageId(),
+              com.projects.ai.TaskStatus.label(requesterName, mentionText));
+        }
         final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
             finalPrompt, finalModel, allowedTools, conversationContext, userId, resumeSessionId,
             finalFlairOverride ? ClaudeCliRunner.FLAIR_OVERRIDE_PROMPT : null,
@@ -1308,10 +1312,15 @@ public final class MessageListener extends ListenerAdapter {
         // Queued last, so the agent's reply goes out before the JVM exits. No thread is
         // spawned: the edit, the reply and the rebuild notice all stay in this channel.
         if (rebuildNow) {
+          if (com.projects.botconfig.AiConfig.canCode(userId)) {
+            com.projects.ai.RebuildResume.save(event.getChannel().getId(), event.getMessageId(),
+                userId, newSessionId, finalModel, mentionText, 0);
+          }
           com.projects.ai.ChatRebuildTrigger.fireAfterReply(
               event.getChannel(), userId, requesterName + ": " + mentionText);
         }
       } finally {
+        com.projects.ai.TaskStatus.end(event.getMessageId());
         typingStop.set(true);
         if (tempImageFile != null && tempImageFile.exists()) {
           tempImageFile.delete();
@@ -1733,6 +1742,10 @@ public final class MessageListener extends ListenerAdapter {
             !result.hasText() || result.text().isBlank());
         if (com.projects.ai.ChatRebuildTrigger.shouldRebuild(result.rebuildRequested(),
             preEditFingerprint, com.projects.ai.ChatRebuildTrigger.snapshot(userId))) {
+          if (com.projects.botconfig.AiConfig.canCode(userId)) {
+            com.projects.ai.RebuildResume.save(channel.getId(), originalMessage.getId(), userId,
+                sessionId, model, promptText, 0);
+          }
           com.projects.ai.ChatRebuildTrigger.fireAfterReply(channel, userId,
               userName + ": " + promptText);
         }
@@ -1887,6 +1900,91 @@ public final class MessageListener extends ListenerAdapter {
         seedReactions(last);
       }
     }, e -> {});
+  }
+
+  /**
+   * Continues the conversation whose turn triggered the last rebuild: same session, told the
+   * outcome, asked to verify and finish, answering as a reply under the original request. See
+   * {@link com.projects.ai.RebuildResume}.
+   */
+  public static void resumeAfterRebuild(final net.dv8tion.jda.api.JDA jda,
+      final com.projects.ai.RebuildResume.Pending p) {
+    Thread.startVirtualThread(() -> {
+      final String key = "resume:" + p.messageId();
+      try {
+        final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel =
+            com.projects.util.MsgChannels.messageChannel(jda, p.channelId());
+        if (channel == null) {
+          logger.warn("[RESUME] channel {} not found", p.channelId());
+          return;
+        }
+        final net.dv8tion.jda.api.entities.Guild guild =
+            channel instanceof net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel g
+                ? g.getGuild() : null;
+        Member member = null;
+        if (guild != null) {
+          try {
+            member = guild.retrieveMemberById(p.userId()).complete();
+          } catch (final Exception ignored) {
+            // left the server: run without a member
+          }
+          com.projects.ai.TaskStatus.begin(jda, key,
+              com.projects.ai.TaskStatus.label("verifying", p.request()));
+        }
+        logger.info("[RESUME] continuing session {} in {} after rebuild (chain {})",
+            p.sessionId(), p.channelId(), p.chain());
+        final String pre = com.projects.ai.ChatRebuildTrigger.snapshot(p.userId());
+        com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
+            "rebuild-resume", p.channelId(), p.userId());
+        final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
+            com.projects.ai.RebuildResume.prompt(p), p.model(),
+            AiConfig.getChatToolsFlag(p.userId()), null, p.userId(), p.sessionId(), null,
+            p.channelId(), guild != null ? guild.getId() : null);
+        final var result = DiscordCommandExecutor.parseAndExecute(turn.text(), jda,
+            p.channelId(), member, p.messageId(), p.userId(), turn.postedIds().size());
+        if (result.hasEmbeds()) {
+          channel.sendMessageEmbeds(result.embeds()).queue();
+        }
+        final boolean silent = !result.hasText() || result.text().isBlank();
+        if (!silent) {
+          final String text = com.projects.ai.PersonaStore.appendPersonaFooter(result.text(),
+              turn.sessionId());
+          ConversationLogger.logResponse(text, p.model());
+          for (int off = 0, n = 0; off < text.length() && n < MAX_CHUNKS; n++) {
+            final int end = Math.min(off + MAX_DISCORD_LENGTH, text.length());
+            final boolean last = end >= text.length() || n + 1 >= MAX_CHUNKS;
+            var action = channel.sendMessage(text.substring(off, end)).setSuppressEmbeds(true);
+            if (n == 0) {
+              action = action.setMessageReference(p.messageId()).mentionRepliedUser(false)
+                  .failOnInvalidReply(false);
+            }
+            action.queue(m -> {
+              com.projects.ai.ChatSessionStore.put(m.getId(), turn.sessionId());
+              com.projects.ai.PostGuard.record(m.getId(), p.userId());
+              if (last) {
+                seedReactions(m);
+              }
+            });
+            off = end;
+          }
+        }
+        adoptLivePosts(channel, turn.postedIds(), turn.sessionId(), silent);
+        if (turn.sessionId() != null) {
+          com.projects.ai.ChatSessionStore.putChannelSession(p.channelId(), turn.sessionId());
+        }
+        if (com.projects.ai.ChatRebuildTrigger.shouldRebuild(result.rebuildRequested(), pre,
+            com.projects.ai.ChatRebuildTrigger.snapshot(p.userId()))) {
+          com.projects.ai.RebuildResume.save(p.channelId(), p.messageId(), p.userId(),
+              turn.sessionId(), p.model(), p.request(), p.chain());
+          com.projects.ai.ChatRebuildTrigger.fireAfterReply(channel, p.userId(),
+              "resume: " + p.request());
+        }
+      } catch (final Exception e) {
+        logger.warn("[RESUME] failed: {}", e.toString());
+      } finally {
+        com.projects.ai.TaskStatus.end(key);
+      }
+    });
   }
 
   static void seedReactions(final Message botMessage) {
