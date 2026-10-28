@@ -1258,7 +1258,9 @@ public final class MessageListener extends ListenerAdapter {
             if (askJson.has("question")) {
               question = askJson.get("question").getAsString().trim();
             }
-          } catch (final Exception ignored) {}
+          } catch (final Exception e) {
+            logger.warn("Malformed ASK block, dropping question: {}", e.toString());
+          }
           if (question != null && !question.isEmpty()) {
             ConversationLogger.logResponse("[ask] " + question, finalModel);
             final var askEmbed = new net.dv8tion.jda.api.EmbedBuilder()
@@ -1392,6 +1394,7 @@ public final class MessageListener extends ListenerAdapter {
           com.projects.ReadyCheckManager.setManualAvatar(raw);
           event.getChannel().sendMessage("done").queue();
         } catch (final Exception e) {
+          logger.warn("Manual avatar set failed", e);
           event.getChannel().sendMessage("failed to set pfp: " + e.getMessage()).queue();
         } finally {
           if (raw != null && raw.exists()) raw.delete();
@@ -1946,7 +1949,8 @@ public final class MessageListener extends ListenerAdapter {
             final var dm = jda.retrieveUserById(p.userId()).complete().openPrivateChannel()
                 .complete();
             channel = dm.getId().equals(p.channelId()) ? dm : null;
-          } catch (final Exception ignored) {
+          } catch (final Exception e) {
+            logger.warn("Could not reopen DM for user {}: {}", p.userId(), e.toString());
             // fall through
           }
         }

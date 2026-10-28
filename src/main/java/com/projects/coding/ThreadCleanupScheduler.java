@@ -77,6 +77,7 @@ public final class ThreadCleanupScheduler {
           }
         }
       } catch (final Exception e) {
+        logger.debug("Thread cleanup: skipping channel {}: {}", channel.getName(), e.toString());
       }
     }
 

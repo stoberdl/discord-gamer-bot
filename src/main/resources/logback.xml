@@ -1,0 +1,47 @@
+<!--
+  owner, 2026-10-28 ~19:10 EST: "r make sure we have ample logging for all code"
+  Before this file existed logback ran its default config: everything at DEBUG to the console
+  only, so the journal drowned in JDA/OkHttp gateway noise and kept just minutes of history,
+  and there was no log file on disk at all. Now:
+    - our own code (com.projects) logs at DEBUG, libraries at INFO, the noisy wire loggers at WARN
+    - console (journal) keeps the same pattern as before
+    - logs/bot.log rolls daily, gzipped, 14 days / 1GB cap, so a hang from yesterday is still readable
+  The Discord #logs mirror is installed programmatically (DiscordLogAppender) and has its own
+  INFO+ filter, so DEBUG lines here never reach Discord.
+-->
+<configuration>
+  <property name="PATTERN" value="%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} -- %msg%n"/>
+
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><pattern>${PATTERN}</pattern></encoder>
+  </appender>
+
+  <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>logs/bot.log</file>
+    <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+      <fileNamePattern>logs/bot.%d{yyyy-MM-dd}.log.gz</fileNamePattern>
+      <maxHistory>14</maxHistory>
+      <totalSizeCap>1GB</totalSizeCap>
+    </rollingPolicy>
+    <encoder><pattern>${PATTERN}</pattern></encoder>
+  </appender>
+
+  <appender name="ASYNC_FILE" class="ch.qos.logback.classic.AsyncAppender">
+    <appender-ref ref="FILE"/>
+    <queueSize>8192</queueSize>
+    <discardingThreshold>0</discardingThreshold>
+    <neverBlock>true</neverBlock>
+  </appender>
+
+  <logger name="com.projects" level="DEBUG"/>
+  <logger name="net.dv8tion.jda.internal.requests" level="WARN"/>
+  <logger name="net.dv8tion.jda.api.requests" level="WARN"/>
+  <logger name="okhttp3" level="WARN"/>
+  <logger name="io.netty" level="WARN"/>
+  <logger name="com.microsoft.playwright" level="WARN"/>
+
+  <root level="INFO">
+    <appender-ref ref="CONSOLE"/>
+    <appender-ref ref="ASYNC_FILE"/>
+  </root>
+</configuration>

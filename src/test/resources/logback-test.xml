@@ -1,0 +1,8 @@
+<!-- Tests log to the console only, so a test run never touches the live rolling log file. -->
+<configuration>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><pattern>%d{HH:mm:ss.SSS} %-5level %logger{36} -- %msg%n</pattern></encoder>
+  </appender>
+  <logger name="com.projects" level="DEBUG"/>
+  <root level="WARN"><appender-ref ref="CONSOLE"/></root>
+</configuration>

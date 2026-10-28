@@ -1,5 +1,7 @@
 package com.projects.gameserver;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -17,6 +19,7 @@ import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
  *
  */
 public final class EnshroudedGameContext {
+  private static final Logger logger = LoggerFactory.getLogger(EnshroudedGameContext.class);
   private static final long FRESH_MS = 30_000;
   // A briefing older than this is worse than none: who's online and where would be wrong.
   private static final long STALE_MS = 10 * 60_000;
@@ -74,6 +77,7 @@ public final class EnshroudedGameContext {
       return sb.length() == 0 ? "" : "\nWho's who (use the in-game name as player= for \"me\"/"
           + "\"near me\"):" + sb;
     } catch (final Exception e) {
+      logger.warn("Enshrouded who's-who section failed: {}", e.toString());
       return "";
     }
   }

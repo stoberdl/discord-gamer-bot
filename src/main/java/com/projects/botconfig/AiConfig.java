@@ -71,6 +71,7 @@ public final class AiConfig {
           .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
       return p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS) && p.exitValue() == 0;
     } catch (final Exception e) {
+      logger.debug("Probe {} failed: {}", String.join(" ", cmd), e.toString());
       return false;
     }
   }

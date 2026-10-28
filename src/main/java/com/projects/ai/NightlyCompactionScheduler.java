@@ -56,7 +56,9 @@ public final class NightlyCompactionScheduler {
   private static void debugLog(final String msg) {
     try (PrintWriter pw = new PrintWriter(new FileWriter(DEBUG_LOG, true))) {
       pw.println("[" + LocalDateTime.now(EST).format(DEBUG_FMT) + "] [COMPACTION] " + msg);
-    } catch (final IOException ignored) {}
+    } catch (final IOException e) {
+      logger.warn("Could not append to {}: {}", DEBUG_LOG, e.toString());
+    }
   }
 
   private static JDA jda;

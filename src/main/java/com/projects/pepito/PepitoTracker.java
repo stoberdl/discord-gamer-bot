@@ -156,6 +156,7 @@ public final class PepitoTracker {
     try {
       return Long.parseLong(Files.readString(STATE_FILE, StandardCharsets.UTF_8).trim());
     } catch (final Exception e) {
+      logger.debug("Pepito: no readable state file ({}), starting fresh", e.toString());
       return -1;
     }
   }

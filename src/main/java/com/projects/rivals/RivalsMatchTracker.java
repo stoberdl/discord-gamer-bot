@@ -250,7 +250,8 @@ public final class RivalsMatchTracker {
       try {
         final Optional<JsonObject> result = runScraper(uid, update, null, false, 20);
         if (update) {
-          lastCycleEndMs = System.currentTimeMillis();        }
+          lastCycleEndMs = System.currentTimeMillis(); // counts as a site touch
+        }
         if (result.isEmpty()) {
           onFail.accept("rivalsmeta scrape failed or timed out - try again in a bit");
           return;
@@ -428,7 +429,8 @@ public final class RivalsMatchTracker {
     final Long due = nextRunDueMs.get(uid);
     final long wanted = System.currentTimeMillis() + delayMinutes * 60_000L;
     if (due != null && due <= wanted) {
-      return;    }
+      return; // already scheduled at least that soon
+    }
     scheduleNext(uid, delayMinutes);
   }
 
@@ -497,7 +499,8 @@ public final class RivalsMatchTracker {
   /** The state machine behind {@link #onMemberRivalsStart}. Package-private for tests. */
   static synchronized void presenceStart(final String discordId, final String display) {
     if (!playersInGame.add(discordId)) {
-      return;    }
+      return; // already counted - Discord re-delivers presence on reconnect
+    }
     cancelFinalSweep();
     logger.info("Rivals presence: {} started Marvel Rivals - live cadence (~{}min)",
         display, SESSION_POLL_MINUTES);
@@ -523,7 +526,8 @@ public final class RivalsMatchTracker {
   /** The state machine behind {@link #onMemberRivalsStop}. Package-private for tests. */
   static synchronized void presenceStop(final String discordId, final String display) {
     if (!playersInGame.remove(discordId)) {
-      return;    }
+      return; // never counted as in-game (unlinked, or a stop without a start)
+    }
     logger.info("Rivals presence: {} stopped Marvel Rivals ({} still in game)",
         display, playersInGame.size());
     if (playersInGame.isEmpty()) {
@@ -575,7 +579,8 @@ public final class RivalsMatchTracker {
     finalSweep = null;
     finalSweepPending = false;
     if (isPresenceLive()) {
-      return;    }
+      return; // someone came back before the grace ran out
+    }
     final List<RivalsRoster.Entry> roster = RivalsRoster.all();
     for (int i = 0; i < roster.size(); i++) {
       nudgeSooner(roster.get(i).uid, 1 + i * MIN_GAP_MINUTES);
@@ -758,7 +763,8 @@ public final class RivalsMatchTracker {
         continue;
       }
       if (IGNORED_MODES.contains(optInt(m, "game_mode_id", 0))) {
-        st.seenMatchUids.add(matchUid);        continue;
+        st.seenMatchUids.add(matchUid); // never announced, don't re-consider
+        continue;
       }
       final long played = optLong(m, "timestamp", 0);
       if (played > 0 && played < announceCutoff) {
@@ -917,7 +923,8 @@ public final class RivalsMatchTracker {
     }
     final JsonObject cached = RivalsSessionPager.loadBoard(matchUid);
     if (cached != null) {
-      backfillRosterUids(cached);      return cached;
+      backfillRosterUids(cached); // boards cached before the fix have null uids
+      return cached;
     }
     try {
       final JsonObject board = runScraper(uid, false, null, false, null, matchUid).orElse(null);
@@ -1092,7 +1099,8 @@ public final class RivalsMatchTracker {
       }
     }
     if (isTracked) {
-      return null;    }
+      return null; // cycle populates it; nothing cached yet means skip this once
+    }
     final Optional<JsonObject> profile = runScraper(uid, false, null, false, 1);
     final JsonObject block = profile.isPresent() && profile.get().has("odds")
         ? profile.get().getAsJsonObject("odds") : null;
@@ -1123,7 +1131,8 @@ public final class RivalsMatchTracker {
       it.next();
       it.remove();
     }
-    saveState();    return true;
+    saveState(); // persisted: a restart must not repost boards already sent
+    return true;
   }
 
   /** Finalises the crew session message and drops back to the idle cadence. */
@@ -1223,6 +1232,7 @@ public final class RivalsMatchTracker {
         try (var r = p.errorReader(StandardCharsets.UTF_8)) {
           r.lines().forEach(l -> err.append(l).append('\n'));
         } catch (final IOException e) {
+          logger.debug("Rivals tracker: stderr read ended: {}", e.toString());
         }
       });
 

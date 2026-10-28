@@ -337,6 +337,10 @@ public final class DiscordCommandExecutor {
           }
         }
 
+        if (isFailureResult(resultText)) {
+          logger.warn("Discord command failed: action={}, channel={}, result={}", action,
+              channelId, resultText);
+        }
         if (resultText != null) {
           cleanedText.append(resultText);
         }
@@ -358,6 +362,12 @@ public final class DiscordCommandExecutor {
     final String finalText = suppressUrlEmbeds(substituted);
     return new Result(finalText, embeds, imagePaths, gifUrls, codingSessionStarted,
         rebuildRequested, postedIds);
+  }
+
+  /** True for the "[Failed ...]" / "[Invalid ...]" / "[⚠️ ...]" strings execute* returns on error. */
+  static boolean isFailureResult(final String resultText) {
+    return resultText != null && (resultText.startsWith("[Failed")
+        || resultText.startsWith("[Invalid") || resultText.startsWith("[⚠️"));
   }
 
   // ========== URL EMBED SUPPRESSION ==========

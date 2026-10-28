@@ -177,7 +177,8 @@ public final class RivalsSessionPager {
       if (!known) {
         crew.add(summary);
         if (board != null) {
-          cacheBoard(uid, board);        }
+          cacheBoard(uid, board); // a later arrival may carry a board the first lacked
+        }
         lastMatchMs = System.currentTimeMillis();
         save();
       }
@@ -291,7 +292,8 @@ public final class RivalsSessionPager {
       // Button labels do NOT render markdown, so the current match cannot be
       // bolded - it is marked with brackets plus Discord's own dimming of a
       // disabled button, which together read as "you are here".
-      final int n = i + 1;      final Button b = Button.of(
+      final int n = i + 1; // match n == page n
+      final Button b = Button.of(
               win ? ButtonStyle.SUCCESS : ButtonStyle.DANGER,
               PAGE_PREFIX + sessionId + "_" + n,
               n == page ? "[" + n + "]" : Integer.toString(n),
@@ -365,13 +367,14 @@ public final class RivalsSessionPager {
           try {
             return Files.getLastModifiedTime(p).toMillis() < cutoff;
           } catch (final IOException e) {
+            logger.debug("Rivals pager: could not stat cache file {}: {}", p, e.toString());
             return false;
           }
         }).forEach(p -> {
           try {
             Files.delete(p);
           } catch (final IOException e) {
-            // best effort
+            logger.warn("Rivals pager: could not delete stale cache file {}: {}", p, e.toString());
           }
         });
       }

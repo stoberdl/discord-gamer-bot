@@ -58,7 +58,8 @@ public final class LeagueTools {
     }
     final int hash = id.indexOf('#');
     if (hash < 0) {
-      return id;    }
+      return id; // already a puuid
+    }
     return RiotApiClient.getPuuid(id.substring(0, hash).trim(), id.substring(hash + 1).trim())
         .orElse(null);
   }
@@ -143,7 +144,8 @@ public final class LeagueTools {
               + " (" + str(p, "championName") + ")");
         }
         out.add("players", players);
-      } catch (final RuntimeException ignored) {
+      } catch (final RuntimeException e) {
+        logger.debug("lol match summary skipped: {}", e.toString());
         // summary is best-effort; the full file is what matters
       }
     }
@@ -224,6 +226,7 @@ public final class LeagueTools {
       out.addProperty("note", "current-patch kit/stats JSON - Read or grep this file");
       return out;
     } catch (final Exception e) {
+      logger.warn("lol champion fetch failed: {}", e.toString());
       return err("champion fetch failed: " + e.getMessage());
     }
   }

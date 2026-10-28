@@ -463,6 +463,7 @@ public final class LetterboxdTracker {
         try (var r = p.errorReader(StandardCharsets.UTF_8)) {
           r.lines().forEach(l -> err.append(l).append('\n'));
         } catch (final IOException e) {
+          logger.debug("Letterboxd: stderr read ended: {}", e.toString());
         }
       });
 
@@ -651,6 +652,7 @@ public final class LetterboxdTracker {
           JsonParser.parseString(Files.readString(RATINGS_FILE)).getAsJsonObject();
       return o.has("logged_films") ? o.get("logged_films").getAsInt() : -1;
     } catch (final IOException | RuntimeException e) {
+      logger.warn("Letterboxd: could not read logged_films from {}: {}", RATINGS_FILE, e.toString());
       return -1;
     }
   }
@@ -671,6 +673,7 @@ public final class LetterboxdTracker {
       final Instant updated = Instant.parse(o.get("updated_at").getAsString());
       return updated.isBefore(Instant.now().minus(Duration.ofDays(RATINGS_MAX_AGE_DAYS)));
     } catch (final IOException | RuntimeException e) {
+      logger.warn("Letterboxd: ratings file unreadable, treating as stale: {}", e.toString());
       return true;
     }
   }
@@ -775,8 +778,8 @@ public final class LetterboxdTracker {
       Thread.startVirtualThread(() -> {
         try (var r = p.errorReader(StandardCharsets.UTF_8)) {
           r.lines().forEach(l -> logger.warn("Letterboxd card render: {}", l));
-        } catch (final IOException ignored) {
-          // best effort
+        } catch (final IOException ioe) {
+          logger.debug("Letterboxd card render: stderr read ended: {}", ioe.toString());
         }
       });
 

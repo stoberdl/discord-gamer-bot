@@ -155,6 +155,7 @@ public final class BotSlashExecutor {
 
       channel.sendMessage(line1 + perUser + "\n\n" + line2).queue();
     } catch (final Exception e) {
+      logger.warn("Usage slash command failed", e);
       channel.sendMessage("❌ Couldn't fetch usage data: `" + e.getMessage() + "`").queue();
     }
   }

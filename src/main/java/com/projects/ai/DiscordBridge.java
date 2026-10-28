@@ -144,10 +144,11 @@ public final class DiscordBridge {
           scope.guildId() == null ? "(dm, redacted)" : argsSummary(req), resultSummary(out));
       respond(ex, 200, out);
     } catch (final Exception e) {
-      logger.warn("[BRIDGE] handler error: {}", e.getMessage());
+      logger.warn("[BRIDGE] handler error", e);
       try {
         respond(ex, 500, err(String.valueOf(e.getMessage())));
       } catch (final IOException ignored) {
+        logger.debug("[BRIDGE] client gone before error reply could be sent");
       }
     }
   }

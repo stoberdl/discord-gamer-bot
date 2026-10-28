@@ -237,6 +237,7 @@ public final class StartupMessageQueue {
       }
       return Instant.parse(Files.readString(HEARTBEAT, StandardCharsets.UTF_8).trim());
     } catch (final Exception e) {
+      logger.warn("Could not read heartbeat {}: {}", HEARTBEAT, e.toString());
       return null;
     }
   }

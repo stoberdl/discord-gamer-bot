@@ -1,5 +1,7 @@
 package com.projects.gameserver;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -16,6 +18,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 
 public final class EnshroudedApi {
+  private static final Logger logger = LoggerFactory.getLogger(EnshroudedApi.class);
   static final String DEFAULT_URL = "http://192.168.1.86:8791";
   private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
   private static final Duration ACTION_TIMEOUT = Duration.ofSeconds(120);
@@ -132,6 +135,7 @@ public final class EnshroudedApi {
           HTTP.send(b.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
       return new Reply(resp.statusCode(), resp.body() == null ? "" : resp.body());
     } catch (final IOException e) {
+      logger.warn("Enshrouded API {} {} failed: {}", method, path, e.toString());
       return new Reply(0, e.getClass().getSimpleName()
           + (e.getMessage() == null ? "" : ": " + e.getMessage()));
     } catch (final InterruptedException e) {

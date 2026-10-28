@@ -460,7 +460,8 @@ public final class ChatStreamPool {
           return Long.parseLong(line.replaceAll("\\D+", ""));
         }
       }
-    } catch (final IOException | NumberFormatException ignored) {
+    } catch (final IOException | NumberFormatException e) {
+      logger.debug("Could not read MemAvailable: {}", e.toString());
       // fall through
     }
     return -1;

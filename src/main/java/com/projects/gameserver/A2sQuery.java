@@ -1,5 +1,7 @@
 package com.projects.gameserver;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -19,8 +21,11 @@ import java.util.Optional;
  * make the tunnel look twice as slow as it is.
  */
 public final class A2sQuery {
+  private static final Logger logger = LoggerFactory.getLogger(A2sQuery.class);
   private static final byte[] PAYLOAD = "Source Engine Query\0".getBytes(StandardCharsets.UTF_8);
-  private static final byte HEADER_INFO = 0x49;  private static final byte HEADER_CHALLENGE = 0x41;  private static final int TIMEOUT_MS = 3000;
+  private static final byte HEADER_INFO = 0x49; // 'I'
+  private static final byte HEADER_CHALLENGE = 0x41; // 'A'
+  private static final int TIMEOUT_MS = 3000;
 
   private A2sQuery() {}
 
@@ -52,6 +57,7 @@ public final class A2sQuery {
       final long rtt = (System.nanoTime() - started) / 1_000_000L;
       return parseInfo(response).map(info -> new Result(info, rtt));
     } catch (final IOException | RuntimeException e) {
+      logger.debug("A2S query to {}:{} failed: {}", host, port, e.toString());
       return Optional.empty();
     }
   }
@@ -60,7 +66,8 @@ public final class A2sQuery {
     final int extra = challenge == null ? 0 : challenge.length;
     final ByteBuffer buf = ByteBuffer.allocate(5 + PAYLOAD.length + extra);
     buf.putInt(0xFFFFFFFF);
-    buf.put((byte) 0x54);    buf.put(PAYLOAD);
+    buf.put((byte) 0x54); // 'T' - A2S_INFO
+    buf.put(PAYLOAD);
     if (challenge != null) {
       buf.put(challenge);
     }
@@ -87,12 +94,20 @@ public final class A2sQuery {
     try {
       final ByteBuffer buf = ByteBuffer.wrap(datagram).order(ByteOrder.LITTLE_ENDIAN);
       buf.position(5);
-      buf.get();      final String name = readString(buf);
-      readString(buf);      readString(buf);      final String game = readString(buf);
-      buf.getShort();      final int players = Byte.toUnsignedInt(buf.get());
+      buf.get(); // protocol
+      final String name = readString(buf);
+      readString(buf); // map
+      readString(buf); // folder
+      final String game = readString(buf);
+      buf.getShort(); // app id
+      final int players = Byte.toUnsignedInt(buf.get());
       final int maxPlayers = Byte.toUnsignedInt(buf.get());
-      buf.get();      buf.get();      buf.get();      final boolean passworded = buf.get() != 0;
-      buf.get();      final String version = readString(buf);
+      buf.get(); // bots
+      buf.get(); // server type
+      buf.get(); // environment
+      final boolean passworded = buf.get() != 0;
+      buf.get(); // vac
+      final String version = readString(buf);
       return Optional.of(new Info(name, game, players, maxPlayers, version, passworded));
     } catch (final RuntimeException e) {
       return Optional.empty();

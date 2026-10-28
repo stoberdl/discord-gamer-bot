@@ -276,7 +276,9 @@ public final class DailyMessageScheduler {
       try (PrintWriter pw = new PrintWriter(new FileWriter(logFile, true))) {
         pw.println(line);
       }
-    } catch (final Exception ignored) {}
+    } catch (final Exception e) {
+      logger.warn("Could not append to {}: {}", DEBUG_LOG, e.toString());
+    }
   }
 
   private static boolean todayFlagExists() {
@@ -288,7 +290,9 @@ public final class DailyMessageScheduler {
       final File flag = new File("logs/daily_sent_" + LocalDate.now(EST) + ".flag");
       flag.getParentFile().mkdirs();
       Files.createFile(flag.toPath());
-    } catch (final Exception ignored) {}
+    } catch (final Exception e) {
+      logger.warn("[text kept private]", e.toString());
+    }
   }
 
   private static void runDailyMessage(final JDA jda, final String channelId) {

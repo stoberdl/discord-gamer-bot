@@ -334,7 +334,9 @@ public final class ClaudeCliRunner {
         }
         UserTokenStore.addUsage(userId, tokens, cost);
       }
-    } catch (final Exception ignored) {}
+    } catch (final Exception e) {
+      logger.warn("Failed to record token usage for user {}: {}", userId, e.toString());
+    }
   }
 
   /** Runs a process, returns trimmed stdout, or null on timeout/failure. */
@@ -354,7 +356,10 @@ public final class ClaudeCliRunner {
             if (!stdout.isEmpty()) stdout.append("\n");
             stdout.append(line);
           }
-        } catch (final Exception ignored) {}
+        } catch (final Exception e) {
+          // Usually just the child exiting mid-pipe; DEBUG so a real I/O fault is still traceable.
+          logger.debug("claude stdout read ended: {}", e.toString());
+        }
       });
       final Thread errReader = Thread.startVirtualThread(() -> {
         try (BufferedReader br = new BufferedReader(
@@ -364,7 +369,10 @@ public final class ClaudeCliRunner {
             if (!stderr.isEmpty()) stderr.append("\n");
             stderr.append(line);
           }
-        } catch (final Exception ignored) {}
+        } catch (final Exception e) {
+          // Usually just the child exiting mid-pipe; DEBUG so a real I/O fault is still traceable.
+          logger.debug("claude stderr read ended: {}", e.toString());
+        }
       });
       final boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
       if (!finished) {
@@ -766,7 +774,10 @@ public final class ClaudeCliRunner {
         try (var os = process.getOutputStream()) {
           os.write(message.getBytes(StandardCharsets.UTF_8));
           os.flush();
-        } catch (final Exception ignored) {}
+        } catch (final Exception e) {
+          // Usually just the child exiting mid-pipe; DEBUG so a real I/O fault is still traceable.
+          logger.debug("claude stdin write ended: {}", e.toString());
+        }
       });
 
       final StringBuilder stdout = new StringBuilder();
@@ -780,7 +791,10 @@ public final class ClaudeCliRunner {
             if (!stdout.isEmpty()) stdout.append("\n");
             stdout.append(line);
           }
-        } catch (final Exception ignored) {}
+        } catch (final Exception e) {
+          // Usually just the child exiting mid-pipe; DEBUG so a real I/O fault is still traceable.
+          logger.debug("claude stdout read ended: {}", e.toString());
+        }
       });
       final Thread stderrThread = Thread.startVirtualThread(() -> {
         try (BufferedReader reader = new BufferedReader(
@@ -790,7 +804,10 @@ public final class ClaudeCliRunner {
             if (!stderr.isEmpty()) stderr.append("\n");
             stderr.append(line);
           }
-        } catch (final Exception ignored) {}
+        } catch (final Exception e) {
+          // Usually just the child exiting mid-pipe; DEBUG so a real I/O fault is still traceable.
+          logger.debug("claude stderr read ended: {}", e.toString());
+        }
       });
 
       final boolean finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -898,7 +915,10 @@ public final class ClaudeCliRunner {
         try (var os = process.getOutputStream()) {
           os.write(message.getBytes(StandardCharsets.UTF_8));
           os.flush();
-        } catch (final Exception ignored) {}
+        } catch (final Exception e) {
+          // Usually just the child exiting mid-pipe; DEBUG so a real I/O fault is still traceable.
+          logger.debug("claude stdin write ended: {}", e.toString());
+        }
       });
 
       final StringBuilder stdout = new StringBuilder();
@@ -914,7 +934,10 @@ public final class ClaudeCliRunner {
             }
             stdout.append(line);
           }
-        } catch (final Exception ignored) {}
+        } catch (final Exception e) {
+          // Usually just the child exiting mid-pipe; DEBUG so a real I/O fault is still traceable.
+          logger.debug("claude stdout read ended: {}", e.toString());
+        }
       });
 
       final Thread stderrThread = Thread.startVirtualThread(() -> {
@@ -927,7 +950,10 @@ public final class ClaudeCliRunner {
             }
             stderr.append(line);
           }
-        } catch (final Exception ignored) {}
+        } catch (final Exception e) {
+          // Usually just the child exiting mid-pipe; DEBUG so a real I/O fault is still traceable.
+          logger.debug("claude stderr read ended: {}", e.toString());
+        }
       });
 
       final boolean finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -1509,7 +1535,10 @@ public final class ClaudeCliRunner {
             if (!stdout.isEmpty()) stdout.append("\n");
             stdout.append(line);
           }
-        } catch (final Exception ignored) {}
+        } catch (final Exception e) {
+          // Usually just the child exiting mid-pipe; DEBUG so a real I/O fault is still traceable.
+          logger.debug("claude stdout read ended: {}", e.toString());
+        }
       });
 
       final boolean finished = process.waitFor(30, TimeUnit.SECONDS);
@@ -1570,7 +1599,10 @@ public final class ClaudeCliRunner {
             if (!stdout.isEmpty()) stdout.append("\n");
             stdout.append(line);
           }
-        } catch (final Exception ignored) {}
+        } catch (final Exception e) {
+          // Usually just the child exiting mid-pipe; DEBUG so a real I/O fault is still traceable.
+          logger.debug("claude stdout read ended: {}", e.toString());
+        }
       });
 
       final boolean finished = process.waitFor(60, TimeUnit.SECONDS);
@@ -1630,7 +1662,10 @@ public final class ClaudeCliRunner {
         try (var os = process.getOutputStream()) {
           os.write(prompt.getBytes(StandardCharsets.UTF_8));
           os.flush();
-        } catch (final Exception ignored) {}
+        } catch (final Exception e) {
+          // Usually just the child exiting mid-pipe; DEBUG so a real I/O fault is still traceable.
+          logger.debug("claude stdin write ended: {}", e.toString());
+        }
       });
       final StringBuilder stdout = new StringBuilder();
       final Thread stdoutThread = Thread.startVirtualThread(() -> {
@@ -1641,7 +1676,10 @@ public final class ClaudeCliRunner {
             if (!stdout.isEmpty()) stdout.append("\n");
             stdout.append(line);
           }
-        } catch (final Exception ignored) {}
+        } catch (final Exception e) {
+          // Usually just the child exiting mid-pipe; DEBUG so a real I/O fault is still traceable.
+          logger.debug("claude stdout read ended: {}", e.toString());
+        }
       });
 
       if (!process.waitFor(180, TimeUnit.SECONDS)) {

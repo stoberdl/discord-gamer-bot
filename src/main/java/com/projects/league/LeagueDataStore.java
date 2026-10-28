@@ -142,7 +142,9 @@ public final class LeagueDataStore {
               .atZone(ZoneId.of("America/New_York"))
               .toLocalDate().format(DATE_FMT);
         }
-      } catch (final RuntimeException ignored) {}
+      } catch (final RuntimeException e) {
+        logger.debug("League store: no usable gameCreation, using fallback date: {}", e.toString());
+      }
 
       // Build combined JSON with match data + timeline
       final JsonObject combined = new JsonObject();
@@ -171,6 +173,7 @@ public final class LeagueDataStore {
         return files.anyMatch(f -> f.getFileName().toString().contains(matchId));
       }
     } catch (final IOException e) {
+      logger.warn("League store: could not list matches for {}#{}: {}", gameName, tagLine, e.toString());
       return false;
     }
   }
@@ -245,7 +248,8 @@ public final class LeagueDataStore {
 
       for (final String matchId : matchIds) {
         if (matchExists(summoner.gameName(), summoner.tagLine(), matchId)) {
-          continue;        }
+          continue; // skip already saved
+        }
 
         final Optional<String> matchData = RiotApiClient.getMatchData(matchId);
         RiotApiClient.pause();

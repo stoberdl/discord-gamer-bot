@@ -641,6 +641,7 @@ public class CommandListener extends ListenerAdapter {
       ack.get(10, TimeUnit.SECONDS);
       return false;
     } catch (final Exception e) {
+      logger.warn("Slash command defer ack failed: {}", e.toString());
       return true;
     }
   }
