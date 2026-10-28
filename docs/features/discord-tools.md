@@ -4,6 +4,7 @@
 
 Lets the AI (the `claude` CLI process answering chats) make the bot *do* things in Discord: post
 media, manage messages, channels, roles, members, server settings, events, invites, reminders, ready
+checks, personas, and trigger rebuilds. There are two transports. In the first, the
 model writes `%%CMD{json}%%` blocks in its reply text, and the bot runs them after the turn
 (fire-and-forget). In the second, the model calls a loopback HTTP bridge while it runs (`scripts/discord` from Bash, or the `discord`
 MCP tool). That gives it read-only lookups and, for the owner only, runs the same command set
@@ -29,6 +30,7 @@ live and reads the result back.
 | `src/test/java/com/projects/ai/PersonaRotationTest.java` | Calls `executeSetPersona`/`executeListPersonas` directly (`:181-290`). |
 | `src/test/java/com/projects/botconfig/AiConfigCodingGateTest.java` | Asserts `mcp__discord` is in every tier's chat tools (`:28-36`). |
 
+Owned elsewhere, only hooked in here: `league/LeagueTools`, `gameserver/EnshroudedTools` (bridge
 internals (`ReadyCheckManager`) are in [ready-check.md](ready-check.md). Reminders
 (`ReminderScheduler`) are in [schedulers.md](schedulers.md). Personas (`PersonaRotation`,
 
@@ -71,6 +73,7 @@ internals (`ReadyCheckManager`) are in [ready-check.md](ready-check.md). Reminde
    `suppressUrlEmbeds` (`:316-318`). This wraps bare `https?://` in `<...>` (`:387-390`, regex `:57`).
 8. Returns `Result(text, embeds, imagePaths, gifUrls, codingSessionStarted, rebuildRequested)`
    (`:2740-2746`). **The caller** posts the media. The executor only posts directly for actions
+   that send their own messages (send_to_channel, polls, webhook, ready check, run_slash and others).
 
 All actions run synchronously on the caller's thread with blocking `.complete()`. Each runs before
 the reply text is sent.
@@ -205,6 +208,7 @@ records that draining on the calling thread caused an 8.5-minute hang. `waitFor(
 `killProcessTree` (descendants first, then node) and return null. 120s must stay above
 render-card.js `HARD_TIMEOUT_MS = 100000` (`scripts/render-card.js:826`) so the script's own
 watchdog normally fires first (`:60-63`). A non-zero exit, empty stdout, or a missing file gives null. The
+`stdout.trim()` output is taken as the PNG path.
 
 ### 4.7 `run_slash` → `BotSlashExecutor.execute` (`BotSlashExecutor.java:31-55`)
 
@@ -269,6 +273,7 @@ A start time at or before now sets `ACTIVE` immediately (queued). Otherwise it s
 | `fetch_message` | any | `ConversationLogger.findMessageById` first (`source:"log"`, any channel). Otherwise a live retrieve in the **scope channel** only (`source:"live"`, author, content, attachments). | `:199-229` |
 | `channel_history` | any | Last N (default 20, max 50) messages of the scope channel, oldest first, with id/author/content/attachments. | `:232-261` |
 | `run_command` | `scope.fullTools` (= `canCode`, owner only) | Needs a `command` object and a live JDA. Resolves the Member via `guild.retrieveMemberById(userId).complete()` (null guild means null member, which skips the perm gates). Runs `parseAndExecute("%%CMD"+cmd+"%%", jda, scopeChannel, member, null)`. Posts gifs, embeds and images to the scope channel itself and returns `{"result": text or "(no status text)", "posted_media": n}`. | `:316-369` |
+| `league` | any | `LeagueTools.handle(req)`, read-only. | `:133` |
 | `enshrouded` | **any** (intentional) | `EnshroudedTools.handle(req)`: status/start/stop/restart/update/log/settings/set. | `:139-143` |
 | other | — | `unknown action '…'. available: …` | `:144-146` |
 
@@ -277,12 +282,14 @@ A start time at or before now sets `ACTIVE` immediately (queued). Otherwise it s
 Exits 3 with `discord bridge is not available in this context (no token)` if either env var is missing
 (`:30-33`). It maps subcommands in embedded Python (`:38-90`): `search "<q>" [limit]`, `fetch <id>`,
 `history [limit]`, `get-image <id|url>` (an `http` prefix means url), `run '<json>'` → `run_command`,
+`lol|ens <op> ['<json>']` (the JSON is merged into the top level), and `raw <action> '<json>'`
 (any bridge action). An unknown sub exits 2. POST has a 120s timeout. An HTTP error prints the body to
 stderr and exits 1 (`:100-105`). Connection errors and bad `int()`/`json.loads` input produce an
 uncaught Python traceback.
 
 ### 4.13 `scripts/discord-mcp.js` (MCP, no Bash needed)
 
+- `READ_SUBS = search, fetch, history, get-image, lol, ens` (`:14`). There is **no `run` or `raw`**,
   so non-owners cannot run commands live (and the bridge would refuse anyway).
 - `buildPayload` (`:17-52`) mirrors the Bash helper. JSON args are parsed with `JSON.parse`. An unknown sub throws.
 - `callBridge` (`:54-64`): with no env it returns the "not available" string (not an error). It uses `fetch` with
@@ -392,6 +399,7 @@ channel (`findMessage`). Clear `reposted2` to run it again.
 
 ## Channel name lookups and the Halloween theme
 
+Code that finds a channel by name (`cmd`, `starboard`, GRIND themes) goes through
 `util/ChannelNames`, which strips leading emoji/dot decoration and accepts `...-key` suffixes, so
 theme renames like `🕷️·-overwatch` or `🧪-cauldron-cmd` do not break them. `listeners/HalloweenTheme`
 is a one-shot boot job (flag `data/halloween_theme_done`) that renamed the server, icon, every

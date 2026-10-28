@@ -2,9 +2,6 @@ package com.projects.listeners;
 
 import com.projects.ReadyCheckEmbedBuilder;
 import com.projects.ReadyCheckManager;
-import com.projects.cluck.CluckCluckBoomEmbedBuilder;
-import com.projects.cluck.CluckCluckBoomGame;
-import com.projects.cluck.CluckCluckBoomManager;
 import com.projects.coding.CodingFlow;
 import com.projects.coding.CodingSession;
 import com.projects.coding.CodingSessionManager;
@@ -36,10 +33,7 @@ public final class ButtonListener extends ListenerAdapter {
   private static final String PASS_PREFIX = "pass_";
   private static final String SAVE_READY_PREFIX = "save_ready_";
   private static final String RANDOM_GAME_PREFIX = "random_game_";
-  private static final String QUIZ_TITLE_PREFIX = "quiztitle_";
-  private static final String CLUCK_PREFIX = "cluck_";
   private static final String CODING_PREFIX = "code:";
-  private static final String QUIZ_PREFIX = "quiz_";
 
   private static final String[] RANDOM_GAMES = {
     "🏆 Apex Legends",
@@ -95,11 +89,7 @@ public final class ButtonListener extends ListenerAdapter {
   public void onButtonInteraction(final ButtonInteractionEvent event) {
     final String buttonId = event.getComponentId();
     try {
-      if (buttonId.startsWith(QUIZ_PREFIX)) {
-        handleQuizButton(event, buttonId);
-      } else if (buttonId.startsWith(CLUCK_PREFIX)) {
-        handleCluckTile(event, buttonId);
-      } else if (buttonId.startsWith(TOGGLE_READY_PREFIX)) {
+      if (buttonId.startsWith(TOGGLE_READY_PREFIX)) {
         handleToggleReadyButton(event, extractReadyCheckId(buttonId, TOGGLE_READY_PREFIX));
       } else if (buttonId.startsWith(MAYBE_PREFIX)) {
         handleMaybeButton(event, extractReadyCheckId(buttonId, MAYBE_PREFIX));
@@ -117,8 +107,6 @@ public final class ButtonListener extends ListenerAdapter {
         handleEmojiPageButton(event, buttonId);
       } else if (buttonId.startsWith(CODING_PREFIX)) {
         handleCodingButton(event, buttonId);
-      } else if (buttonId.startsWith(com.projects.overwatch.OverwatchTracker.PICK_PREFIX)) {
-        com.projects.overwatch.OverwatchTracker.handlePickButton(event);
       } else if (buttonId.startsWith(com.projects.ai.ServerIconPicker.PICK_PREFIX)) {
         com.projects.ai.ServerIconPicker.handle(event);
       }
@@ -157,201 +145,6 @@ public final class ButtonListener extends ListenerAdapter {
                   .queue();
             },
             err -> logger.error("[listemoji] failed to fetch application emojis for paging", err));
-  }
-
-  
-  private void handleQuizButton(final ButtonInteractionEvent event, final String buttonId) {
-    final String[] parts = buttonId.split("_");
-    if (parts.length < 3) {
-      event.deferEdit().queue();
-      return;
-    }
-    final String quizId = parts[1];
-
-    if (parts.length == 3) {
-      if ("s".equals(parts[2])) {
-        handleQuizStart(event, quizId);
-      } else if ("t".equals(parts[2])) {
-        handleQuizSetTitle(event, quizId);
-      } else {
-        event.deferEdit().queue();
-      }
-      return;
-    }
-
-    final String ownerId = parts[2];
-    final String token = parts[3];
-    if (!event.getUser().getId().equals(ownerId)) {
-      event.reply("[text kept private]")
-          .setEphemeral(true).queue();
-      return;
-    }
-
-    final com.projects.quiz.QuizSession session =
-        com.projects.quiz.QuizManager.session(quizId, ownerId);
-    if (session == null) {
-      event.reply("[text kept private]").setEphemeral(true).queue();
-      return;
-    }
-    final String name = playerName(event);
-
-    if ("n".equals(token)) {
-      session.advance();
-      if (session.isFinished()) {
-        finishQuiz(event, quizId, ownerId, session, name);
-      } else {
-        event.editMessageEmbeds(com.projects.quiz.QuizEmbedBuilder.question(session, name))
-            .setComponents(ActionRow.of(
-                com.projects.quiz.QuizEmbedBuilder.answerButtons(quizId, ownerId, session)))
-            .queue();
-      }
-      return;
-    }
-
-    if ("r".equals(token)) {
-      finishQuiz(event, quizId, ownerId, session, name);
-      return;
-    }
-
-    if (token.startsWith("a")) {
-      final int choice;
-      try {
-        choice = Integer.parseInt(token.substring(1));
-      } catch (final NumberFormatException e) {
-        event.deferEdit().queue();
-        return;
-      }
-      if (choice < 0 || choice >= session.current().options().size()) {
-        event.deferEdit().queue();
-        return;
-      }
-      final boolean correct = session.submit(choice);
-      event.editMessageEmbeds(com.projects.quiz.QuizEmbedBuilder.feedback(session, correct, name))
-          .setComponents(
-              ActionRow.of(com.projects.quiz.QuizEmbedBuilder.feedbackButtons(quizId, ownerId, session)),
-              ActionRow.of(com.projects.quiz.QuizEmbedBuilder.continueButton(quizId, ownerId, session)))
-          .queue();
-      return;
-    }
-
-    event.deferEdit().queue();
-  }
-
-  private void handleQuizStart(final ButtonInteractionEvent event, final String quizId) {
-    final String ownerId = event.getUser().getId();
-    final com.projects.quiz.QuizSession started =
-        com.projects.quiz.QuizManager.startSession(quizId, ownerId);
-    if (started == null) {
-      event.reply("[text kept private]").setEphemeral(true).queue();
-      return;
-    }
-    final String name = playerName(event);
-    event.replyEmbeds(com.projects.quiz.QuizEmbedBuilder.question(started, name))
-        .addComponents(ActionRow.of(
-            com.projects.quiz.QuizEmbedBuilder.answerButtons(quizId, ownerId, started)))
-        .queue();
-  }
-
-  
-  private void handleQuizSetTitle(final ButtonInteractionEvent event, final String quizId) {
-    final com.projects.quiz.QuizSet set = com.projects.quiz.QuizManager.get(quizId);
-    if (set == null) {
-      event.reply("[text kept private]").setEphemeral(true).queue();
-      return;
-    }
-    final TextInput.Builder inputBuilder =
-        TextInput.create("title", "Certification title", TextInputStyle.SHORT)
-            .setPlaceholder("[text kept private]")
-            .setRequiredRange(1, 60);
-    final String seed = set.certNoun();
-    if (seed != null && !seed.isBlank() && seed.length() <= 60) {
-      inputBuilder.setValue(seed);
-    }
-    final Modal modal = Modal.create(QUIZ_TITLE_PREFIX + quizId, "Set certification title")
-        .addActionRow(inputBuilder.build())
-        .build();
-    event.replyModal(modal).queue();
-  }
-
-  private void finishQuiz(final ButtonInteractionEvent event, final String quizId,
-      final String ownerId, final com.projects.quiz.QuizSession session, final String name) {
-    event.editMessageEmbeds(com.projects.quiz.QuizEmbedBuilder.results(session, name))
-        .setComponents()
-        .queue();
-    com.projects.quiz.QuizManager.endSession(quizId, ownerId);
-
-    if (com.projects.quiz.QuizCertificate.isEligible(session)) {
-      mintCertificate(event, session, name);
-    }
-  }
-
-  
-  private void mintCertificate(final ButtonInteractionEvent event,
-      final com.projects.quiz.QuizSession session, final String name) {
-    final String avatarUrl = event.getUser().getEffectiveAvatarUrl() + "?size=256";
-    final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel =
-        event.getChannel();
-    Thread.startVirtualThread(() -> {
-      try {
-        final String path = com.projects.ai.DiscordCommandExecutor.renderCard(
-            com.projects.quiz.QuizCertificate.payload(name, avatarUrl, session));
-        if (path == null) {
-          return;
-        }
-        final java.io.File file = new java.io.File(path);
-        if (!file.exists()) {
-          return;
-        }
-        channel.sendMessage("🎓 **" + name + "** earned a certificate!")
-            .addFiles(net.dv8tion.jda.api.utils.FileUpload.fromData(file, "certificate.png"))
-            .queue(msg -> file.delete(), err -> file.delete());
-      } catch (final Exception e) {
-        logger.warn("quiz certificate render failed: {}", e.getMessage());
-      }
-    });
-  }
-
-  private static String playerName(final ButtonInteractionEvent event) {
-    return event.getMember() != null
-        ? event.getMember().getEffectiveName() : event.getUser().getName();
-  }
-
-  private void handleCluckTile(final ButtonInteractionEvent event, final String buttonId) {
-    final String[] parts = buttonId.split("_");
-    if (parts.length != 4) {
-      event.deferEdit().queue();
-      return;
-    }
-    final String gameId = parts[1];
-    final int row;
-    final int col;
-    try {
-      row = Integer.parseInt(parts[2]);
-      col = Integer.parseInt(parts[3]);
-    } catch (final NumberFormatException e) {
-      event.deferEdit().queue();
-      return;
-    }
-
-    final CluckCluckBoomGame game = CluckCluckBoomManager.getGame(gameId);
-    if (game == null) {
-      event.reply("[text kept private]").setEphemeral(true).queue();
-      return;
-    }
-
-    final String playerName = event.getMember() != null
-        ? event.getMember().getEffectiveName() : event.getUser().getName();
-
-    game.reveal(row, col);
-    final String status = CluckCluckBoomEmbedBuilder.getStatusText(game, playerName);
-
-    if (game.isGameOver()) {
-      CluckCluckBoomManager.removeGame(gameId);
-    }
-
-    event.editMessage(status)
-        .setComponents(CluckCluckBoomEmbedBuilder.buildGrid(game))
-        .queue();
   }
 
   private String extractReadyCheckId(final String buttonId, final String prefix) {

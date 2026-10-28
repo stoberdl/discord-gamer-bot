@@ -268,8 +268,6 @@ public final class DiscordCommandExecutor {
             }
           }
 
-          case "start_quiz" -> resultText = executeStartQuiz(jda, channelId, cmd, triggerMessageId);
-
           // === EMOJI & STICKER MANAGEMENT ===
           case "create_emoji" -> resultText = executeCreateEmoji(guild, cmd, requestingUser);
           case "delete_emoji" -> resultText = executeDeleteEmoji(guild, cmd, requestingUser);
@@ -314,50 +312,6 @@ public final class DiscordCommandExecutor {
     final String finalText = suppressUrlEmbeds(substituted);
     return new Result(finalText, embeds, imagePaths, gifUrls, codingSessionStarted,
         rebuildRequested);
-  }
-
-
-  
-  private static String executeStartQuiz(final JDA jda, final String channelId,
-      final JsonObject cmd, final String triggerMessageId) {
-    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
-    if (channel == null) return "[quiz: channel not found]";
-    try {
-      com.projects.quiz.QuizSet set;
-      if (cmd.has("preset")) {
-        set = com.projects.quiz.QuizLoader.loadPreset(cmd.get("preset").getAsString());
-      } else if (cmd.has("quiz") && cmd.get("quiz").isJsonObject()) {
-        set = com.projects.quiz.QuizLoader.parse(cmd.getAsJsonObject("quiz"));
-      } else {
-        return "[text kept private]";
-      }
-      final String certNoun = com.projects.quiz.QuizCertificate.certNounFromRequest(
-          fetchTriggerText(channel, triggerMessageId));
-      set = set.withCertNoun(certNoun);
-      final String quizId = com.projects.quiz.QuizManager.register(set);
-      channel.sendMessageEmbeds(com.projects.quiz.QuizEmbedBuilder.cover(set))
-          .setComponents(net.dv8tion.jda.api.interactions.components.ActionRow.of(
-              com.projects.quiz.QuizEmbedBuilder.startButton(quizId),
-              com.projects.quiz.QuizEmbedBuilder.setTitleButton(quizId)))
-          .complete();
-      logger.info("[text kept private]",
-          set.title(), set.size(), quizId, channelId);
-      return null;
-    } catch (final com.projects.quiz.QuizFormatException e) {
-      return "[quiz error: " + e.getMessage() + "]";
-    }
-  }
-
-  
-  private static String fetchTriggerText(final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel, final String triggerMessageId) {
-    if (triggerMessageId == null || triggerMessageId.isBlank()) return null;
-    try {
-      return channel.retrieveMessageById(triggerMessageId).complete().getContentDisplay();
-    } catch (final Exception e) {
-      logger.warn("[text kept private]",
-          triggerMessageId, e.toString());
-      return null;
-    }
   }
 
   // ========== URL EMBED SUPPRESSION ==========
@@ -2056,7 +2010,11 @@ public final class DiscordCommandExecutor {
     return new File(System.getProperty("user.dir"), "scripts/render-card.js").getAbsolutePath();
   }
 
-  
+  /**
+   * Renders a card via {@code render-card.js} and returns the temp PNG path (or
+   * null on failure). Public so other features can
+   * reuse the exact same, already-hardened render pipeline.
+   */
   public static String renderCard(final JsonObject cmd) {
     return executeSendCard(cmd);
   }

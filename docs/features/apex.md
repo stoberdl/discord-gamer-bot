@@ -1,5 +1,6 @@
-# Apex Legends sessions, Overwatch tracker, Destiny 2 tools
+# Apex Legends sessions
 
+Paths are relative to
 `src/main/java/com/projects/` unless they start with `scripts/`, `data/`, `logs/` or `src/`.
 
 Neighbours: presence routing and debounce live in [minigames-presence.md](minigames-presence.md);
@@ -31,14 +32,6 @@ the button dispatcher is shared with [ready-check.md](ready-check.md); Rivals an
 | `data/apex_legend_emojis.json` | `{"name:<lowercased legend>": "<:apex_<slug>:<id>>", ...}` (28 entries at time of writing). Read-only at runtime |
 | `src/test/java/com/projects/apex/ApexLegendEmojiTest.java` | Lookup normalisation + shipped-file schema check |
 
-### Overwatch
-| File | Role |
-|---|---|
-
-### Destiny
-| File | Role |
-|---|---|
-
 ### Wiring outside the scope (read, not owned)
 | File:line | What it does for this feature |
 |---|---|
@@ -48,6 +41,7 @@ the button dispatcher is shared with [ready-check.md](ready-check.md); Rivals an
 | `listeners/PresenceDebounce.java:28,50-69` | Starts delivered synchronously, stops held 90 s |
 | `botconfig/AiConfig.java:85-87` | `isFullToolsUser`, the base of the Apex trigger set |
 
+`DiscordCommandExecutor` / `BotSlashExecutor` have **no** Apex actions; the AI cannot
 run the `/apex*` commands.
 
 ## 3. Entry points
@@ -266,39 +260,6 @@ catch.
      uploaded as `apex_<slug>`. Discord 429s are honoured (`retry_after`). An icon failure skips
      that legend; an **upload** failure exits without writing the mapping (:180-181).
   6. Writes `data/apex_legend_emojis.json` with indent 1.
-
-### B. Overwatch
-
-#### B1. Startup (`OverwatchTracker.start`, :90-108)
-
-#### B2. Roster (`roster/track/untrack`, :114-172, all `synchronized` on the class)
-
-#### B3. Poll (`poll` :300-320, `pollPlayer` :323-353)
-
-#### B4. Embed (`postEmbed`, :456-501)
-
-#### B5. AI ops (`OverwatchTools.handle`, :50-68)
-
-
-#### B6. Account picker (`postPicker` :198-257, `handlePickButton` :260-288)
-
-#### B7. OverFast / Blizzard client (`OverFastClient`)
-
-### C. Destiny 2
-
-#### C1. Dispatch (`DestinyTools.handle`, :47-64)
-
-#### C2. Name resolution (`resolveMembership`, :71-123; `searchByNamePrefix`, :130-162)
-
-#### C3. `player` (:165-197)
-
-#### C4. `loadout` (:200-281)
-
-#### C5. `raids` (:284-332)
-
-#### C6. Bungie client (`BungieApiClient.callRaw`, :88-118)
-
----
 
 ## 5. State & persistence
 

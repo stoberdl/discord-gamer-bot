@@ -13,9 +13,7 @@
 #   discord run '<command-json>'        run any Discord action (react, pin, roles, moderation...)
 #   discord lol <op> ['<json-args>']    live League lookups (Riot API / ddragon / lolalytics)
 #                                       ops: account rank matches match timeline build item champion active mastery
-#   discord destiny <op> ['<json-args>'] live Destiny 2 lookups (Bungie API)
 #                                       ops: player loadout raids
-#   discord ow <op> ['<json-args>']     live Overwatch 2 lookups (OverFast, public profiles)
 #                                       ops: player stats check
 #                                  (read-only; write ops land in a later phase)
 #   discord ens <op> ['<json-args>']    Enshrouded server control; op game {path,query} = world data
@@ -66,16 +64,6 @@ elif sub == "lol":
     payload["op"] = args[0] if args else ""
     if len(args) > 1:
         payload.update(json.loads(args[1]))
-elif sub == "destiny":
-    payload["action"] = "destiny"
-    payload["op"] = args[0] if args else ""
-    if len(args) > 1:
-        payload.update(json.loads(args[1]))
-elif sub == "ow":
-    payload["action"] = "overwatch"
-    payload["op"] = args[0] if args else ""
-    if len(args) > 1:
-        payload.update(json.loads(args[1]))
 elif sub == "ens":
     payload["action"] = "enshrouded"
     payload["op"] = args[0] if args else ""
@@ -86,7 +74,7 @@ elif sub == "raw":
     if len(args) > 1:
         payload.update(json.loads(args[1]))
 else:
-    sys.stderr.write("unknown subcommand '%s' (search|fetch|history|get-image|run|lol|destiny|ow|ens|raw)\n" % sub)
+    sys.stderr.write("unknown subcommand '%s' (search|fetch|history|get-image|run|lol|ens|raw)\n" % sub)
     sys.exit(2)
 
 req = urllib.request.Request(

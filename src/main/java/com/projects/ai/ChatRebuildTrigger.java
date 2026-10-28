@@ -39,7 +39,7 @@ public final class ChatRebuildTrigger {
 
   
   static final List<String> SOURCE_PATHS =
-      List.of("src", "scripts", "docs", "pom.xml", "data/quizzes");
+      List.of("src", "scripts", "docs", "pom.xml");
 
   private static final int GIT_TIMEOUT_SEC = 20;
 

@@ -188,13 +188,7 @@ logs `save reminder got status N` → -1. An exception → -1.
 
 ### 4.7 One-off reminders: startup reload
 
-### 4.8 Recurring reminders: tick (`RecurringReminderScheduler.java:127-187`)
-
-
-### 4.9 Recurring reminders: random words (`:230-294`)
-
-
-### 4.10 Startup message queue (`StartupMessageQueue.java`)
+### 4.8 Startup message queue (`StartupMessageQueue.java`)
 
 1. `processOnStartup` (`:61-74`): `startHeartbeat()` creates a new single-thread daemon executor
    that writes `Instant.now()` to `PROJECT_DIR/data/last_alive.txt` every 60 s, **first write at
@@ -229,10 +223,7 @@ logs `save reminder got status N` → -1. An exception → -1.
      with a 4 s `Thread.sleep` between them (`:119-123`). `processQueuedMention` spawns its own
      virtual thread, so the 4 s only staggers starts.
 
-### 4.11 World Cup scheduler (`WorldCupScheduler.java`)
-
-
-### 4.12 Game of the Day (`GameOfTheDayProvider.java`)
+### 4.9 Game of the Day (`GameOfTheDayProvider.java`)
 
 `getRandom()` (`:530-532`) is a uniform pick from `GAMES` (476 `Game(name, url)` records,
 `:17-525`) using a shared `java.util.Random`. It keeps no history and no per-day stability, so it
@@ -241,7 +232,7 @@ is "random game", not "game of the day". Callers: the daily-message footer (disa
 callers post `🎮 **Random Game:** [name](url)` with embeds suppressed. `getGameCount()`
 (`:535-537`) has no callers in `src/`.
 
-### 4.13 Server icon picker (`ServerIconPicker.java`)
+### 4.10 Server icon picker (`ServerIconPicker.java`)
 
 **Propose** (`:34-71`), from the `propose_server_icons` CMD (`DCE:187`; no permission gate when
 posting):
@@ -273,7 +264,7 @@ posting):
 It is stateless: the URL is read back from the clicked message, so proposals survive restarts
 (`:22-24`).
 
-### 4.14 Channel rename queue (`ChannelRenameQueue.java`)
+### 4.11 Channel rename queue (`ChannelRenameQueue.java`)
 
 1. **Enqueue** (`:53-58`, synchronized), from `DCE:120-126` (`rename_channel` /
    `rename_voice_channel`; `channel_id` defaults to the source channel, and a missing `name` is a
@@ -317,6 +308,8 @@ It is stateless: the URL is read back from the clicked message, so proposals sur
 | `GameOfTheDayProvider.RNG` | Static `Random` | Thread-safe | n/a |
 
 Paths: compaction and the heartbeat use `AppPaths.PROJECT_DIR` (env `PROJECT_DIR`, else
+`user.dir`). The daily message (`logs/...`) uses a **relative**
+it resolves to the same place today.
 
 ## 6. Timing & concurrency
 

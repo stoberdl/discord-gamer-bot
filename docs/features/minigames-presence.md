@@ -1,4 +1,4 @@
-# Minigames, game presence, and small listeners
+# Game presence and small listeners
 
 ## 1. Purpose
 
@@ -30,10 +30,13 @@
 | `CommandListener` `/ready` `/rdungeon` `/rraid`, `SelectionMenuListener`, `ModalListener` `ready_at_`, `ButtonListener` ready buttons and `random_game_` | [ready-check.md](ready-check.md) |
 | `CommandListener` `/usage` | [claude-cli.md](claude-cli.md) |
 | `CommandListener` `/rg`, `ButtonListener` server-icon picker | [schedulers.md](schedulers.md) |
+| `/addword` / `FlairWordList` | [chat-routing.md](chat-routing.md), [discord-tools.md](discord-tools.md) |
+| `ApexCommandListener` | [apex.md](apex.md) |
 | `RivalsCommandListener`, rivals pager buttons | [rivals.md](rivals.md) |
 
 What each game does on a presence start/stop (`ApexSessionManager.onMemberApex*`,
 `RivalsMatchTracker.onMemberRivals*`) is documented in
+[apex.md](apex.md) and [rivals.md](rivals.md). This doc only
 covers the routing.
 
 ## 3. Entry points
@@ -48,38 +51,7 @@ covers the routing.
 
 ## 4. Paths
 
-### 4.1 Launching a quiz (`start_quiz`)
-
-
-
-### 4.2 Parsing and validation (`QuizLoader`)
-
-
-
-
-
-### 4.3 Starting a run (cover Start button)
-
-
-
-### 4.4 Answering, Next, Results (run buttons)
-
-
-
-
-
-### 4.5 Set Title (cover button + modal)
-
-
-### 4.6 Deriving the cert noun from the request (`certNounFromRequest`)
-
-
-### 4.7 Cluck Cluck Boom
-
-
-
-
-### 4.8 Presence routing (`GamePresenceListener`)
+### 4.1 Presence routing (`GamePresenceListener`)
 
 The `GAMES` table (`GamePresenceListener.java:59-71`):
 
@@ -115,8 +87,9 @@ a null activity.
 
 The listener writes nothing and posts nothing itself. Every Discord post and file write comes from
 the per-game handlers (see [rivals.md](rivals.md) and
+[apex.md](apex.md)).
 
-### 4.9 `/listemoji` and paging
+### 4.2 `/listemoji` and paging
 
 1. `/listemoji` (`CommandListener.java:476-493`): `deferReply()` (public), then
    `jda.retrieveApplicationEmojis()`.
@@ -138,7 +111,7 @@ the per-game handlers (see [rivals.md](rivals.md) and
      `editOriginalEmbeds` plus the new buttons.
    - A fetch error is only logged, and the message stays as it was.
 
-### 4.10 `gen_ai_score_emojis.py`
+### 4.3 `gen_ai_score_emojis.py`
 
 Run it by hand: `python3 scripts/gen_ai_score_emojis.py` with `DISCORD_BOT_TOKEN` in the
 environment, or it exits with "DISCORD_BOT_TOKEN not set - source .env first" (`:148-150`).
@@ -177,6 +150,7 @@ Nothing in this feature writes to Supabase or `logs/`, apart from normal logging
 
 - **Presence**:
   - Starts run synchronously on the JDA event thread. A slow tracker start blocks gateway event
+    processing (Apex notes this; see [apex.md](apex.md)).
   - Stops wait `STOP_DEBOUNCE_MS` = 90,000 ms (`PresenceDebounce.java:28`) on one shared static
     single-thread daemon scheduler named `presence-debounce` (`:30-36`), so every delayed stop
     handler runs on that one thread, one at a time.

@@ -13,9 +13,6 @@ import com.projects.ai.JailbreakFilter;
 import com.projects.ai.OpSecFilter;
 import com.projects.ai.ServerContextBuilder;
 import com.projects.botconfig.AiConfig;
-import com.projects.cluck.CluckCluckBoomEmbedBuilder;
-import com.projects.cluck.CluckCluckBoomGame;
-import com.projects.cluck.CluckCluckBoomManager;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -280,11 +277,6 @@ public final class MessageListener extends ListenerAdapter {
       }
     }
 
-    if (messageContent.equalsIgnoreCase("cluck") || messageContent.equalsIgnoreCase("!cluck")) {
-      handleCluck(event);
-      return;
-    }
-
     // "re" - stop every claude the bot is running. Matched EXACTLY so it stays clear of "ree"
     // (rebuild) below, which starts with the same two letters.
     if (messageContent.equalsIgnoreCase("re")) {
@@ -422,17 +414,6 @@ public final class MessageListener extends ListenerAdapter {
         },
         error -> logger.warn("[OPSEC] failed to delete risky message {}: {}",
             event.getMessageId(), error.getMessage()));
-  }
-
-  private void handleCluck(final MessageReceivedEvent event) {
-    final String playerId = event.getAuthor().getId();
-    final String playerName = event.getMember() != null
-        ? event.getMember().getEffectiveName() : event.getAuthor().getName();
-    final CluckCluckBoomGame game = CluckCluckBoomManager.startGame(playerId);
-    final String status = CluckCluckBoomEmbedBuilder.getStatusText(game, playerName);
-    event.getChannel().sendMessage(status)
-        .setComponents(CluckCluckBoomEmbedBuilder.buildGrid(game))
-        .queue();
   }
 
 

@@ -333,8 +333,7 @@ public final class DailyMessageScheduler {
       final GameOfTheDayProvider.Game game = GameOfTheDayProvider.getRandom();
       final String gameFooter = "\n\n─────────────────────\n🎮 **Game of the Day:** [" + game.name() + "](" + game.url() + ")";
 
-      final String wcMatchups = WorldCupScheduler.getTodayMatchups();
-      final String fullFooter = wcMatchups != null ? gameFooter + wcMatchups : gameFooter;
+      final String fullFooter = gameFooter;
 
       final String base = response.length() > 1600 ? response.substring(0, 1600) + "..." : response;
       final String toSend = base + fullFooter;

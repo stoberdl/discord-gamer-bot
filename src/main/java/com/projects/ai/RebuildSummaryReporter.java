@@ -68,7 +68,6 @@ public final class RebuildSummaryReporter {
       ":(exclude)data/rivals_hero_emojis.json",
       ":(exclude)data/rivals_rank_emojis.json",
       ":(exclude)data/ai_score_emojis.json",
-      "[text kept private]",
       ":(exclude)*.png",
       ":(exclude)*.jpg",
       ":(exclude)*.flag",

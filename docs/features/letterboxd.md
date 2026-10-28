@@ -20,6 +20,7 @@
 ## 3. Entry points
 
 - **Startup**: `Bot.java:107` calls `LetterboxdTracker.start(jda)` after `jda.awaitReady()`,
+  between `ApexSessionManager.start` and `LeagueMatchTracker.start`. `start` (`LetterboxdTracker.java:171`)
   stores the JDA, logs the cadence, and schedules the first `pollAndReschedule` 30s later (`:75`, `:177`).
 - **Self-rescheduling poll**: `pollAndReschedule` (`:186`) runs every 120 ±20 min (`:73-74`, `:229-232`),
   deferring to 08:00 + 0-20 min jitter during quiet hours (`:198-211`).

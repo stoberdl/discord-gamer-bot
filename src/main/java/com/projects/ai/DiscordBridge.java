@@ -130,14 +130,10 @@ public final class DiscordBridge {
       case "run_command" -> runCommand(req, scope);
       // Read-only Riot/ddragon/lolalytics lookups - safe for any scope, no key exposure.
       case "league" -> com.projects.league.LeagueTools.handle(req);
-      case "destiny" -> com.projects.destiny.DestinyTools.handle(req);
-      // Read-only OverFast lookups (public OW2 profiles, keyless). Channel id lets the track
-      // op post its first-time account-picker embed where the conversation is happening.
-      case "overwatch" -> com.projects.overwatch.OverwatchTools.handle(req, scope.channelId());
       case "enshrouded" -> com.projects.gameserver.EnshroudedTools.handle(req);
       default -> err("unknown action '" + action
           + "'. available: search_messages, fetch_message, channel_history, get_image, "
-          + "[text kept private]");
+          + "run_command, league, enshrouded");
     };
   }
 

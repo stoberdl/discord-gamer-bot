@@ -22,10 +22,13 @@ add a doc for it here and a row to the index below.
 | [ready-check.md](ready-check.md) | Ready checks: `/ready`, `r`/`r in X`/`r at X`, buttons, modals, saved configs, voice auto-ready, Supabase recovery | `Bot`, `ReadyCheck*`, `readycheck/**`, Button/Modal/SelectionMenu/Command listeners |
 | [claude-cli.md](claude-cli.md) | Running the `claude` CLI: command building, tool lists, models, concurrency, limits, usage/quota | `ai/ClaudeCliRunner`, `ClaudeSessionLimitManager`, `ClaudeUsageMonitor`, `CcquotaTracker` |
 | [discord-tools.md](discord-tools.md) | The AI's Discord tool surface: commands the model can run, permission gates, the MCP bridge | `ai/DiscordCommandExecutor`, `BotSlashExecutor`, `DiscordBridge`, `scripts/discord-mcp.js` |
+| [schedulers.md](schedulers.md) | Timed jobs: daily messages, nightly compaction, reminders, game of the day, startup queue, icon/rename | `ai/*Scheduler`, `Reminder*`, `GameOfTheDayProvider`, `StartupMessageQueue`, ... |
 | [rivals.md](rivals.md) | Marvel Rivals tracking, scoreboard, win odds, global stats, scrapers | `rivals/**`, `listeners/RivalsCommandListener`, `scripts/*rivals*` |
 | [league.md](league.md) | League match tracking, cards, digests, impact score, analyzer | `league/**`, `scripts/analyze_league_player.py` |
+| [apex.md](apex.md) | Apex sessions | `apex/**`, `listeners/ApexCommandListener` |
 | [letterboxd.md](letterboxd.md) | Letterboxd rating cards + ratings data file | `letterboxd/**`, `scripts/scrape-letterboxd.js`, `scripts/render-card.js` |
 | [pepito.md](pepito.md) | Pépito cat-door status + photo posts | `pepito/**` |
+| [minigames-presence.md](minigames-presence.md) | Game presence, `/listemoji`, misc listeners | `GamePresenceListener`, `PresenceDebounce`, ... |
 
 ## Doc format
 

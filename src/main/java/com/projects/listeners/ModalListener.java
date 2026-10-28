@@ -15,7 +15,6 @@ public final class ModalListener extends ListenerAdapter {
   private static final Logger logger = LoggerFactory.getLogger(ModalListener.class);
   private static final String READY_AT_PREFIX = "ready_at_";
   private static final String CODING_PREFIX = "code:";
-  private static final String QUIZ_TITLE_PREFIX = "quiztitle_";
 
   @Override
   public void onModalInteraction(final ModalInteractionEvent event) {
@@ -25,28 +24,7 @@ public final class ModalListener extends ListenerAdapter {
       handleReadyAtModal(event, modalId);
     } else if (modalId.startsWith(CODING_PREFIX)) {
       handleCodingModal(event, modalId);
-    } else if (modalId.startsWith(QUIZ_TITLE_PREFIX)) {
-      handleQuizTitleModal(event, modalId);
     }
-  }
-
-  
-  private void handleQuizTitleModal(final ModalInteractionEvent event, final String modalId) {
-    final String quizId = modalId.substring(QUIZ_TITLE_PREFIX.length());
-    final String raw = event.getValue("title") != null
-        ? event.getValue("title").getAsString() : "";
-    final String certNoun = com.projects.quiz.QuizCertificate.validateTitleInput(raw);
-    if (certNoun == null) {
-      event.reply("[text kept private]").setEphemeral(true).queue();
-      return;
-    }
-    final com.projects.quiz.QuizSet updated =
-        com.projects.quiz.QuizManager.updateCertNoun(quizId, certNoun);
-    if (updated == null) {
-      event.reply("[text kept private]").setEphemeral(true).queue();
-      return;
-    }
-    event.editMessageEmbeds(com.projects.quiz.QuizEmbedBuilder.cover(updated)).queue();
   }
 
   

@@ -37,6 +37,7 @@ if the turn changed code.
 
 Neighbouring docs: [ready-check.md](ready-check.md) (the `r` ready-check branch, `handleRMessage`
 usage/limits), [discord-tools.md](discord-tools.md) (`DiscordCommandExecutor.parseAndExecute`, CMDs,
+`host-rebuild.sh`), [schedulers.md](schedulers.md) (`StartupMessageQueue`, `ChannelRenameQueue`).
 
 ## 3. Entry points
 
@@ -344,6 +345,7 @@ Queue internals: [schedulers.md](schedulers.md).
 `ChatRebuildTrigger.java`.
 
 - `snapshot(user)` (`:63-79`): null unless `AiConfig.canCode(user)`. It runs `git -C PROJECT_DIR diff HEAD --
+  src scripts docs pom.xml` and `git ls-files --others --exclude-standard -- <same>`, with a 20 s
   timeout each. Null if both fail; otherwise the SHA-256 of `diff + "\n--\n" + untracked`. Hashing the diff body
   catches a second edit to an already-dirty file.
 - `shouldRebuild(cmd, before, after)` = `cmd || (both non-null && different)`.
@@ -408,6 +410,7 @@ pre-restart R message falls through the ladder: the session lookup at row 7 fail
   whichever finishes last wins `putChannelSession`. Serialisation, if any, lives in the runner
   ([claude-cli.md](claude-cli.md)).
 - `ChatRebuildTrigger` diffs the whole working tree. Any concurrent writer to `src/`, `scripts/`, `docs/`,
+  or `pom.xml` during an owner's chat turn (another chat turn, a coding session, a human in an
   editor) triggers a rebuild of that turn.
 
 ## 7. External dependencies
