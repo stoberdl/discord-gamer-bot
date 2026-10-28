@@ -121,19 +121,29 @@ public final class MessageListener extends ListenerAdapter {
    * the channel where the DM was initiated, as a quoted reply to the original triggering message.
    */
   private boolean handleDmReply(final MessageReceivedEvent event) {
+    return relayDmReply(event.getJDA(), event.getMessage());
+  }
+
+  /**
+   * Relays a DM reply to where the DM was started, as a reply to the original message. Also used
+   * by the startup catch-up for DM replies that arrived while the bot was down.
+   */
+  public static boolean relayDmReply(final net.dv8tion.jda.api.JDA jda, final Message dm) {
     final com.projects.ai.DmReplyStore.Origin origin =
-        com.projects.ai.DmReplyStore.take(event.getAuthor().getId());
+        com.projects.ai.DmReplyStore.take(dm.getAuthor().getId());
     if (origin == null) {
       return false;
     }
-    final TextChannel channel = event.getJDA().getTextChannelById(origin.channelId());
+    // Any channel type (thread, voice-text, news), not just plain text channels.
+    final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel =
+        com.projects.util.MsgChannels.messageChannel(jda, origin.channelId());
     if (channel == null) {
       return false;
     }
-    final String replyText = getEffectiveContent(event.getMessage());
+    final String replyText = getEffectiveContent(dm);
     final String quoted = replyText.isBlank() ? "> (no text)"
         : replyText.lines().map(line -> "> " + line).collect(java.util.stream.Collectors.joining("\n"));
-    final String body = "📬 **" + event.getAuthor().getName() + "** replied to their DM:\n" + quoted;
+    final String body = "📬 **" + dm.getAuthor().getName() + "** replied to their DM:\n" + quoted;
     channel.retrieveMessageById(origin.messageId()).queue(
         original -> original.reply(body).queue(),
         err -> channel.sendMessage(body).queue());

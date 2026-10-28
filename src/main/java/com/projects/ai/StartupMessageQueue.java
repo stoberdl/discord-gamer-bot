@@ -84,6 +84,8 @@ public final class StartupMessageQueue {
       }
     }
 
+    relayMissedDmReplies(jda, after);
+
     if (missed.isEmpty()) {
       logger.info("[QUEUE] No missed messages since {}", after);
       return;
@@ -119,7 +121,29 @@ public final class StartupMessageQueue {
     }
   }
 
-  
+  /** DM replies to R that arrived while the bot was down: relay them like a live reply would. */
+  private static void relayMissedDmReplies(final JDA jda, final OffsetDateTime after) {
+    for (final String userId : DmReplyStore.pendingUsers()) {
+      try {
+        final var dm = jda.retrieveUserById(userId).complete().openPrivateChannel().complete();
+        final List<Message> recent = dm.getHistory().retrievePast(10).complete();
+        // Oldest first: the first reply from them after the bot went down is the answer.
+        for (int i = recent.size() - 1; i >= 0; i--) {
+          final Message m = recent.get(i);
+          if (m.getAuthor().getId().equals(userId) && m.getTimeCreated().isAfter(after)) {
+            if (MessageListener.relayDmReply(jda, m)) {
+              logger.info("[QUEUE] relayed missed DM reply from {}", m.getAuthor().getName());
+            }
+            break;
+          }
+        }
+      } catch (final Exception e) {
+        logger.warn("[QUEUE] could not check DMs of {}: {}", userId, e.getMessage());
+      }
+    }
+  }
+
+  /** Triggering messages in one channel, newer than {@code after} and not yet replied to by R. */
   private static List<Message> missedIn(
       final JDA jda, final TextChannel channel, final OffsetDateTime after) {
     final List<Message> history = channel.getHistory().retrievePast(HISTORY_LIMIT).complete();
@@ -129,11 +153,10 @@ public final class StartupMessageQueue {
     }
     final String selfId = jda.getSelfUser().getId();
 
-    OffsetDateTime botLast = null;
+    final java.util.Set<String> answered = new java.util.HashSet<>();
     for (final Message msg : history) {
-      if (msg.getAuthor().getId().equals(selfId)) {
-        botLast = msg.getTimeCreated();
-        break;
+      if (msg.getAuthor().getId().equals(selfId) && msg.getMessageReference() != null) {
+        answered.add(msg.getMessageReference().getMessageId());
       }
     }
 
@@ -149,7 +172,7 @@ public final class StartupMessageQueue {
         found.add(msg);
         continue;
       }
-      if (botLast != null && !msg.getTimeCreated().isAfter(botLast)) {
+      if (answered.contains(msg.getId())) {
         continue;
       }
       final Message ref = msg.getReferencedMessage();

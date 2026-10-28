@@ -508,3 +508,10 @@ returns. Only silence between tool calls counts as hung; a stuck tool is still b
   (`describe`: 🔎 searching the web, 📂 reading files, ✏️ editing code, 🧪 running tests, 📜 checking
   logs, 💬 posting in Discord...). Shown as `<session%>% <statement> (<elapsed>)`, e.g.
   `73% 🧪 running tests (2m)`, re-applied every 15 s while any turn runs so the timer moves.
+- **Queued replies & DM relays (same evening)**: the startup catch-up (`StartupMessageQueue`)
+  now treats a missed message as handled only if R REPLIED to it (message reference), not merely
+  "R spoke after it" - the old floor skipped unanswered messages whenever R posted anything else.
+  It also relays DM replies that arrived while the bot was down (`relayMissedDmReplies`, users
+  from `DmReplyStore.pendingUsers()`). `MessageListener.relayDmReply` resolves the origin with
+  `MsgChannels.messageChannel`, so threads / voice-text / news channels work. Not covered: a
+  message whose turn was killed by `re` while the bot stayed online (no restart, no catch-up).

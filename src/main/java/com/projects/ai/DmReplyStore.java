@@ -44,6 +44,11 @@ public final class DmReplyStore {
     save(data);
   }
 
+  /** Users R DM'd whose reply hasn't been relayed yet (for the startup catch-up). */
+  public static synchronized java.util.Set<String> pendingUsers() {
+    return new java.util.HashSet<>(load().keySet());
+  }
+
   /** Returns and removes the stored origin for {@code userId}, or {@code null} if none. */
   public static synchronized Origin take(final String userId) {
     final Map<String, Origin> data = load();
