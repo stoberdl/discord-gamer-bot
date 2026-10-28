@@ -452,19 +452,30 @@ public final class ReadyCheckManager {
     }
 
     private static void scheduleRecovery() {
+        // Unit tests load this class with the real .env: never let them touch live Supabase rows.
+        if (runningUnderTests()) {
+            recoveryComplete = true;
+            return;
+        }
         ReadyCheckScheduler.getScheduler().schedule(() -> {
+            if (globalJDA == null) {
+                recoveryComplete = true;
+                return;
+            }
             if (globalJDA != null) {
                 List<ReadyCheck> recoveredChecks = SupabasePersistence.loadActiveReadyChecks();
                 int restored = 0;
                 int pruned = 0;
                 for (ReadyCheck check : recoveredChecks) {
-                    if (System.currentTimeMillis() - check.getCreatedTime() > LIFETIME_MS) {
+                    if (System.currentTimeMillis() > expiresAt(check)) {
                         expire(check);
                     } else {
                         verifyAndRecoverCheck(check);
                     }
                 }
                 logger.info("Started recovery verification for {} active ready checks from database", recoveredChecks.size());
+                ReadyCheckScheduler.getScheduler().schedule(() -> recoveryComplete = true,
+                        8, TimeUnit.SECONDS);
             }
         }, 10, TimeUnit.SECONDS);
     }
@@ -488,8 +499,32 @@ public final class ReadyCheckManager {
     public static void expireOld() {
         final long now = System.currentTimeMillis();
         List.copyOf(activeReadyChecks.values()).stream()
-                .filter(c -> now - c.getCreatedTime() > LIFETIME_MS)
+                .filter(c -> now > expiresAt(c))
                 .forEach(ReadyCheckManager::expire);
+    }
+
+    
+    static long expiresAt(final ReadyCheck c) {
+        long end = c.getCreatedTime() + LIFETIME_MS;
+        for (final ScheduledUser s : c.getScheduledUsers().values()) {
+            end = Math.max(end, s.readyTimestamp() + TimeUnit.HOURS.toMillis(1));
+        }
+        return end;
+    }
+
+    private static boolean runningUnderTests() {
+        try {
+            Class.forName("org.junit.jupiter.api.Test");
+            return true;        } catch (final ClassNotFoundException e) {
+            return false;
+        }
+    }
+
+    /** False until restart recovery has restored the saved checks (clicks wait for it). */
+    private static volatile boolean recoveryComplete = false;
+
+    public static boolean isRecoveryComplete() {
+        return recoveryComplete;
     }
 
     private static void verifyAndRecoverCheck(final ReadyCheck check) {

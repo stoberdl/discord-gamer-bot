@@ -25,6 +25,26 @@ public final class ReadyCheckRescue {
   private static final Map<String, Long> LAST = new ConcurrentHashMap<>();
   static final Pattern THUMBS_UP = Pattern.compile("^\\s*👍[\\x{1F3FB}-\\x{1F3FF}]?\\s*$");
 
+  /** What the person was trying to do. */
+  public enum Action {
+    READY("ready"), MAYBE("maybe"), PASS("passed"), READY_AT("ready at a later time");
+
+    final String words;
+
+    Action(final String words) {
+      this.words = words;
+    }
+
+    /** The action a ready-check button press means. */
+    static Action ofButton(final String buttonId) {
+      return buttonId.startsWith("maybe_") ? MAYBE : buttonId.startsWith("pass_") ? PASS
+          : buttonId.startsWith("ready_at_") ? READY_AT : READY;
+    }
+  }
+
+  /** Who is waiting on a rescue of each dead ready-check message: user id -> action. */
+  private static final Map<String, Map<String, Action>> PENDING = new ConcurrentHashMap<>();
+
   private ReadyCheckRescue() {}
 
   
@@ -42,13 +62,7 @@ public final class ReadyCheckRescue {
     final String userId = reply.getAuthor().getId();
     for (final ReadyCheckManager.ReadyCheck check : ReadyCheckManager.getActiveReadyChecks().values()) {
       if (target.getId().equals(check.getMessageId())) {
-        ReadyCheckManager.ensureUserInReadyCheck(check.getId(), userId);
-        ReadyCheckManager.markUserReady(check.getId(), userId);
-        if (ReadyCheckManager.checkIfAllReady(check.getId())) {
-          ReadyCheckManager.notifyAllReady(check.getId(), reply.getJDA());
-        } else {
-          ReadyCheckManager.updateReadyCheckEmbed(check.getId(), reply.getJDA());
-        }
+        apply(check.getId(), userId, Action.READY, reply.getJDA());
         reply.addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("✅"))
             .queue(null, e -> { });
         logger.info("[text kept private]", reply.getAuthor().getName(),
@@ -57,47 +71,74 @@ public final class ReadyCheckRescue {
       }
     }
     if (looksLikeReadyCheck(target)) {
-      request(reply.getJDA(), reply.getChannel(), target, reply.getAuthor(),
-          "[text kept private]"
+      request(reply.getJDA(), reply.getChannel(), target, reply.getAuthor(), reply.getMember(),
+          Action.READY, "[text kept private]"
               + "[text kept private]");
       return true;
     }
     return false;
   }
 
-  
+  /**
+   * Only a message that still carries ready-check buttons. Completed / cancelled summaries
+   * ("✅ Ready Check Complete") have none, so a 👍 on them never starts a new check.
+   */
   static boolean looksLikeReadyCheck(final Message m) {
-    for (final MessageEmbed e : m.getEmbeds()) {
-      if (e.getTitle() != null && e.getTitle().toLowerCase().contains("ready")) {
-        return true;
-      }
-    }
     return m.getButtons().stream().anyMatch(b -> b.getId() != null
         && (b.getId().startsWith("toggle_ready_") || b.getId().startsWith("ready_at_")));
   }
 
+  /** Applies one person's choice to a live check, as the buttons would. */
+  static void apply(final String checkId, final String userId, final Action action, final JDA jda) {
+    ReadyCheckManager.ensureUserInReadyCheck(checkId, userId);
+    switch (action) {
+      case MAYBE -> ReadyCheckManager.markUserMaybe(checkId, userId);
+      case PASS -> ReadyCheckManager.markUserPassed(checkId, userId);
+      case READY_AT -> {  }
+      case READY -> {
+        final ReadyCheckManager.ReadyCheck c = ReadyCheckManager.getActiveReadyCheck(checkId);
+        if (c != null) {
+          c.getMaybeUsers().remove(userId);
+        }
+        ReadyCheckManager.markUserReady(checkId, userId);
+      }
+    }
+    if (ReadyCheckManager.checkIfAllReady(checkId)) {
+      ReadyCheckManager.notifyAllReady(checkId, jda);
+    } else {
+      ReadyCheckManager.updateReadyCheckEmbed(checkId, jda);
+    }
+  }
+
   
   public static void request(final JDA jda, final MessageChannel channel, final Message rcMessage,
-      final User user, final String problem) {
+      final User user, final Member member, final Action action, final String problem) {
     final String key = rcMessage != null ? rcMessage.getId() : channel.getId();
-    final long now = System.currentTimeMillis();
-    final Long last = LAST.get(key);
-    if (last != null && now - last < COOLDOWN_MS) {
-      return;
+    synchronized (ReadyCheckRescue.class) {
+      final Map<String, Action> running = PENDING.get(key);
+      if (running != null) {
+        running.put(user.getId(), action);        return;
+      }
+      final Long last = LAST.get(key);
+      if (last != null && System.currentTimeMillis() - last < COOLDOWN_MS) {
+        return;      }
+      final Map<String, Action> waiting = new ConcurrentHashMap<>();
+      waiting.put(user.getId(), action);
+      PENDING.put(key, waiting);
+      LAST.put(key, System.currentTimeMillis());
     }
-    LAST.put(key, now);
     logger.warn("[RC-RESCUE] {} in #{}: {}", user.getName(), channel.getName(), problem);
     Thread.startVirtualThread(() -> {
       try {
         final String guildId = channel instanceof GuildMessageChannel g ? g.getGuild().getId() : null;
-        Member member = null;
-        if (channel instanceof GuildMessageChannel g) {
+        Member asker = member;
+        if (asker == null && channel instanceof GuildMessageChannel g) {
           try {
-            member = g.getGuild().retrieveMemberById(user.getId()).complete();
+            asker = g.getGuild().retrieveMemberById(user.getId()).complete();
           } catch (final Exception ignored) {
           }
         }
-        final String prompt = prompt(user, rcMessage, problem);
+        final String prompt = prompt(user, action, rcMessage, problem);
         final String model = guildId != null && AiConfig.isOpusGuild(guildId) ? "opus-medium" : "sonnet";
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.PROGRAMMATIC,
             "ready-check-rescue", channel.getId(), user.getId());
@@ -110,33 +151,53 @@ public final class ReadyCheckRescue {
           com.projects.ai.DiscordBridge.setTrigger(null);
         }
         final var result = DiscordCommandExecutor.parseAndExecute(turn.text(), jda, channel.getId(),
-            member, rcMessage != null ? rcMessage.getId() : null, user.getId(),
+            asker, rcMessage != null ? rcMessage.getId() : null, user.getId(),
             turn.postedIds().size());
         if (result.hasEmbeds()) {
           channel.sendMessageEmbeds(result.embeds()).queue();
         }
-        if (result.hasText() && !result.text().isBlank()
-            && !com.projects.ai.FallbackGif.isFallback(result.text())) {
-          var action = channel.sendMessage(result.text().length() > 2000
+        final String liveId = guildId == null ? null
+            : ReadyCheckManager.findActiveReadyCheckInChannel(guildId, channel.getId());
+        final Map<String, Action> todo = PENDING.remove(key);
+        if (liveId != null && todo != null) {
+          todo.forEach((uid, act) -> apply(liveId, uid, act, jda));
+        }
+        final ReadyCheckManager.ReadyCheck live = liveId == null ? null
+            : ReadyCheckManager.getActiveReadyCheck(liveId);
+        if (rcMessage != null && live != null && !rcMessage.getId().equals(live.getMessageId())) {
+          rcMessage.delete().queue(null, e -> { });
+        }
+        final boolean said = result.hasText() && !result.text().isBlank()
+            && !com.projects.ai.FallbackGif.isFallback(result.text());
+        if (said) {
+          var post = channel.sendMessage(result.text().length() > 2000
               ? result.text().substring(0, 2000) : result.text()).setSuppressEmbeds(true);
-          if (rcMessage != null) {
-            action = action.setMessageReference(rcMessage.getId()).mentionRepliedUser(false)
+          if (rcMessage != null && live == null) {
+            post = post.setMessageReference(rcMessage.getId()).mentionRepliedUser(false)
                 .failOnInvalidReply(false);
           }
-          action.queue(m -> com.projects.ai.ChatSessionStore.put(m.getId(), turn.sessionId()));
+          post.queue(m -> com.projects.ai.ChatSessionStore.put(m.getId(), turn.sessionId()));
+        } else if (live == null) {
+          channel.sendMessage("⚠️ couldn't bring that ready check back automatically - start a new "
+              + "one with `r` or /ready").queue();
         }
       } catch (final Exception e) {
         logger.error("[RC-RESCUE] failed: {}", e.toString());
+        PENDING.remove(key);
+        channel.sendMessage("⚠️ couldn't bring that ready check back automatically - start a new "
+            + "one with `r` or /ready").queue(null, err -> { });
       }
     });
   }
 
   
-  static String prompt(final User user, final Message rcMessage, final String problem) {
+  static String prompt(final User user, final Action action, final Message rcMessage,
+      final String problem) {
     final StringBuilder sb = new StringBuilder();
     sb.append("[system: READY CHECK PROBLEM - fix it now, do not explain the bug or ask questions.] ")
         .append(user.getName()).append(" (<@").append(user.getId()).append(">) ")
-        .append("wants to be READY, but: ").append(problem).append(".\n");
+        .append("wants to be ").append(action.words.toUpperCase()).append(" on a ready check, but: ")
+        .append(problem).append(".\n");
     if (rcMessage != null) {
       sb.append("[text kept private]").append(rcMessage.getId()).append(". It shows:\n");
       for (final MessageEmbed e : rcMessage.getEmbeds()) {
@@ -156,9 +217,9 @@ public final class ReadyCheckRescue {
     }
     sb.append("[text kept private]"
         + "[text kept private]"
-        + "[text kept private]").append(user.getName())
-        .append("[text kept private]"
-            + "[text kept private]");
+        + "[text kept private]").append(user.getName()).append(' ')
+        .append(action.words).append(", and confirm in ONE short line. If a live check already "
+            + "exists in this channel, add them to it instead of making a new one.");
     return sb.toString();
   }
 }

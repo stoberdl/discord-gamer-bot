@@ -92,12 +92,19 @@ public final class ButtonListener extends ListenerAdapter {
     try {
       // A ready-check button on a check the bot no longer holds used to do nothing at all.
       if (rcId != null && ReadyCheckManager.getActiveReadyCheck(rcId) == null) {
-        event.reply("[text kept private]")
-            .setEphemeral(true).queue(null, err -> {});
+        if (!ReadyCheckManager.isRecoveryComplete()) {
+          // Just restarted: saved checks are still loading - not dead, don't rescue (duplicates).
+          event.reply("[text kept private]")
+              .setEphemeral(true).queue(null, err -> {});
+          return;
+        }
+        final ReadyCheckRescue.Action action = ReadyCheckRescue.Action.ofButton(buttonId);
+        event.reply("[text kept private]"
+            + action.words).setEphemeral(true).queue(null, err -> {});
         ReadyCheckRescue.request(event.getJDA(), event.getChannel(), event.getMessage(),
-            event.getUser(), "they pressed '" + event.getButton().getLabel()
-                + "[text kept private]"
-                + "restart, or it broke)");
+            event.getUser(), event.getMember(), action, "they pressed '"
+                + event.getButton().getLabel() + "[text kept private]"
+                + "[text kept private]");
         return;
       }
       if (buttonId.startsWith(TOGGLE_READY_PREFIX)) {
@@ -125,8 +132,15 @@ public final class ButtonListener extends ListenerAdapter {
       logger.error("Unhandled exception in button interaction for buttonId={}", buttonId, e);
       if (rcId != null) {
         ReadyCheckRescue.request(event.getJDA(), event.getChannel(), event.getMessage(),
-            event.getUser(), "the ready check's '" + event.getButton().getLabel()
-                + "' button crashed: " + e);
+            event.getUser(), event.getMember(), ReadyCheckRescue.Action.ofButton(buttonId),
+            "the ready check's '" + event.getButton().getLabel() + "' button crashed: " + e);
+        final String note = "[text kept private]";
+        if (event.isAcknowledged()) {
+          event.getHook().sendMessage(note).setEphemeral(true).queue(null, err -> {});
+        } else {
+          event.reply(note).setEphemeral(true).queue(null, err -> {});
+        }
+        return;
       }
       if (event.isAcknowledged()) {
         event.getHook().sendMessage("something broke - try again").setEphemeral(true)

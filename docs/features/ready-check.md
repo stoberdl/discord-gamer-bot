@@ -412,3 +412,10 @@ The model sees the tool descriptions at `ClaudeCliRunner.java:1076-1079`. It rea
   - someone replies 👍 (any skin tone) to a ready-check message that the bot no longer holds.
   A 👍 reply to a LIVE check readies the person directly (✅ reaction), no model call.
   One rescue per ready-check message per 2 min (`COOLDOWN_MS`).
+- Review fixes (same evening): rescue only matches messages that still have ready-check buttons
+  (a 👍 on "✅ Ready Check Complete" no longer starts a new check); the button decides the action
+  (`ReadyCheckRescue.Action`: Ready / Maybe / Pass / Ready-at, 👍 = Ready); everyone who clicks the
+  same dead message while a rescue runs is queued (`PENDING`) and applied to the live check after;
+  the bot deletes the dead message itself once a live check exists; failures post a visible
+  "couldn't bring it back" note. Clicks before restart recovery finishes (`isRecoveryComplete`,
+  ~8 s after it starts) get "press again in a few seconds" instead of a rescue (no duplicates).

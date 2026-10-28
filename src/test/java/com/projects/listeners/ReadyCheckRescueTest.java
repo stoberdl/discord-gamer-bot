@@ -35,8 +35,14 @@ class ReadyCheckRescueTest {
     final User u = mock(User.class);
     when(u.getName()).thenReturn("member3");
     when(u.getId()).thenReturn("100000000000000018");
-    final String p = ReadyCheckRescue.prompt(u, null, "[text kept private]");
+    final String p = ReadyCheckRescue.prompt(u, ReadyCheckRescue.Action.READY, null,
+        "the check was lost on a restart");
     assertTrue(p.contains("do not explain") && p.contains("mark member3 ready"));
+    assertTrue(ReadyCheckRescue.prompt(u, ReadyCheckRescue.Action.PASS, null, "x")
+        .contains("mark member3 passed"));
+    assertEquals(ReadyCheckRescue.Action.MAYBE, ReadyCheckRescue.Action.ofButton("maybe_x"));
+    assertEquals(ReadyCheckRescue.Action.PASS, ReadyCheckRescue.Action.ofButton("pass_x"));
+    assertEquals(ReadyCheckRescue.Action.READY, ReadyCheckRescue.Action.ofButton("toggle_ready_x"));
     assertTrue(p.contains("lost on a restart"));
   }
 }
