@@ -118,7 +118,12 @@ public class SupabasePersistence {
               .post(body)
               .build();
 
-      client.newCall(request).execute().close();
+      try (Response response = client.newCall(request).execute()) {
+        if (!response.isSuccessful()) {
+          logger.error("Failed to save active ready check {}: HTTP {} {}", readyCheck.getId(),
+              response.code(), response.body() == null ? "" : response.body().string());
+        }
+      }
 
     } catch (Exception e) {
       logger.error("Failed to save active ready check: {}", e.getMessage(), e);
@@ -127,15 +132,11 @@ public class SupabasePersistence {
 
   public static List<ReadyCheckManager.ReadyCheck> loadActiveReadyChecks() {
     try {
-      long fourHoursAgo = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(2);
-      String cutoffTime = java.time.Instant.ofEpochMilli(fourHoursAgo).toString();
-
+      // Every ACTIVE row: live ones (by send time) are recovered, older ones expired by the
+      // caller (message + row deleted). A 2 h cutoff here used to detach anything older on restart.
       Request request =
           new Request.Builder()
-              .url(
-                  SUPABASE_URL
-                      + "/rest/v1/ready_checks?status=eq.ACTIVE&created_at=gte."
-                      + cutoffTime)
+              .url(SUPABASE_URL + "/rest/v1/ready_checks?status=eq.ACTIVE")
               .header(API_KEY_HEADER, SUPABASE_KEY)
               .header(AUTHORIZATION_HEADER, BEARER_PREFIX + SUPABASE_KEY)
               .build();
@@ -295,8 +296,18 @@ public class SupabasePersistence {
     String roleId = (String) data.get(ROLE_ID);
     List<String> targetUsers = (List<String>) data.get("target_users");
 
-    return new ReadyCheckManager.ReadyCheck(
+    final ReadyCheckManager.ReadyCheck check = new ReadyCheckManager.ReadyCheck(
         id, guildId, channelId, initiatorId, roleId, targetUsers);
+    final Object created = data.get("created_at");
+    if (created instanceof String s && !s.isBlank()) {
+      try {
+        check.setCreatedTime(java.time.LocalDateTime.parse(s.replace(" ", "T").replaceAll("[+Z].*$", ""))
+            .toInstant(java.time.ZoneOffset.UTC).toEpochMilli());
+      } catch (final RuntimeException e) {
+        logger.warn("ready check {}: unparseable created_at {}", id, s);
+      }
+    }
+    return check;
   }
 
   private static void populateReadyCheckUsers(

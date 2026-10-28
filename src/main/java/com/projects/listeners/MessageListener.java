@@ -294,6 +294,12 @@ public final class MessageListener extends ListenerAdapter {
       }
     }
 
+    // A 👍 reply to a ready check = "I'm ready": readied directly, or R rescues a detached check.
+    if (event.isFromGuild() && event.getMessage().getReferencedMessage() != null
+        && ReadyCheckRescue.handleThumbsUpReply(event.getMessage())) {
+      return;
+    }
+
     // "re" - stop every claude the bot is running. Matched EXACTLY so it stays clear of "ree"
     // (rebuild) below, which starts with the same two letters.
     if (messageContent.equalsIgnoreCase("re")) {

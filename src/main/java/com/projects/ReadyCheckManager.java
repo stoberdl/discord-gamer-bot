@@ -28,6 +28,13 @@ public final class ReadyCheckManager {
     private static final Logger logger = LoggerFactory.getLogger(ReadyCheckManager.class);
     private static final Map<String, ReadyCheck> activeReadyChecks = new ConcurrentHashMap<>();
     private static final long EIGHT_HOURS_MS = TimeUnit.HOURS.toMillis(8);
+
+    /**
+     * A ready check lives this long from when it was SENT; restarts never shorten it (recovery
+     * used to load only checks under 2 h old, so a rebuild detached anything older), and past it
+     * the check is expired and its message deleted so nobody clicks a dead button.
+     */
+    public static final long LIFETIME_MS = EIGHT_HOURS_MS;
     private static JDA globalJDA;
     private static final Random random = new Random();
 
@@ -451,11 +458,38 @@ public final class ReadyCheckManager {
                 int restored = 0;
                 int pruned = 0;
                 for (ReadyCheck check : recoveredChecks) {
-                    verifyAndRecoverCheck(check);
+                    if (System.currentTimeMillis() - check.getCreatedTime() > LIFETIME_MS) {
+                        expire(check);
+                    } else {
+                        verifyAndRecoverCheck(check);
+                    }
                 }
                 logger.info("Started recovery verification for {} active ready checks from database", recoveredChecks.size());
             }
         }, 10, TimeUnit.SECONDS);
+    }
+
+    /** Past its lifetime: delete the Discord message and the row, drop it from memory. */
+    public static void expire(final ReadyCheck check) {
+        logger.info("Ready check {} expired ({} h after it was sent) - deleting its message",
+                check.getId(), (System.currentTimeMillis() - check.getCreatedTime()) / 3_600_000);
+        activeReadyChecks.remove(check.getId());
+        check.getScheduledUsers().values().forEach(ScheduledUser::cancel);
+        SupabasePersistence.deleteActiveReadyCheck(check.getId());
+        if (globalJDA != null && check.getMessageId() != null) {
+            final var channel = com.projects.util.MsgChannels.messageChannel(globalJDA, check.getChannelId());
+            if (channel != null) {
+                channel.deleteMessageById(check.getMessageId()).queue(null, e -> { });
+            }
+        }
+    }
+
+    /** Expires every live check older than {@link #LIFETIME_MS}; run by the minute updater. */
+    public static void expireOld() {
+        final long now = System.currentTimeMillis();
+        List.copyOf(activeReadyChecks.values()).stream()
+                .filter(c -> now - c.getCreatedTime() > LIFETIME_MS)
+                .forEach(ReadyCheckManager::expire);
     }
 
     private static void verifyAndRecoverCheck(final ReadyCheck check) {
@@ -757,7 +791,7 @@ public final class ReadyCheckManager {
         private final Map<String, Integer> userTimers;
         private final Set<String> passedUsers;
         private final Set<String> maybeUsers;
-        private final long createdTime;
+        private long createdTime;
         private final ReadyCheckStyle style;
         private String messageId;
         private String completionMessageId;
@@ -805,6 +839,8 @@ public final class ReadyCheckManager {
         public String getCompletionMessageId() { return completionMessageId; }
         public ReadyCheckStatus getStatus() { return status; }
         public long getCreatedTime() { return createdTime; }
+        /** Restores the original send time on recovery (instead of the restart time). */
+        public void setCreatedTime(final long millis) { this.createdTime = millis; }
         public String getDescription() { return description; }
         public boolean isRecovered() { return recovered; }
         public ReadyCheckStyle getStyle() { return style; }

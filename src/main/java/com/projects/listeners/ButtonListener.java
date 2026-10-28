@@ -88,7 +88,18 @@ public final class ButtonListener extends ListenerAdapter {
   @Override
   public void onButtonInteraction(final ButtonInteractionEvent event) {
     final String buttonId = event.getComponentId();
+    final String rcId = readyCheckIdOf(buttonId);
     try {
+      // A ready-check button on a check the bot no longer holds used to do nothing at all.
+      if (rcId != null && ReadyCheckManager.getActiveReadyCheck(rcId) == null) {
+        event.reply("[text kept private]")
+            .setEphemeral(true).queue(null, err -> {});
+        ReadyCheckRescue.request(event.getJDA(), event.getChannel(), event.getMessage(),
+            event.getUser(), "they pressed '" + event.getButton().getLabel()
+                + "[text kept private]"
+                + "restart, or it broke)");
+        return;
+      }
       if (buttonId.startsWith(TOGGLE_READY_PREFIX)) {
         handleToggleReadyButton(event, extractReadyCheckId(buttonId, TOGGLE_READY_PREFIX));
       } else if (buttonId.startsWith(MAYBE_PREFIX)) {
@@ -112,6 +123,11 @@ public final class ButtonListener extends ListenerAdapter {
       }
     } catch (final Exception e) {
       logger.error("Unhandled exception in button interaction for buttonId={}", buttonId, e);
+      if (rcId != null) {
+        ReadyCheckRescue.request(event.getJDA(), event.getChannel(), event.getMessage(),
+            event.getUser(), "the ready check's '" + event.getButton().getLabel()
+                + "' button crashed: " + e);
+      }
       if (event.isAcknowledged()) {
         event.getHook().sendMessage("something broke - try again").setEphemeral(true)
             .queue(null, err -> {});
@@ -145,6 +161,17 @@ public final class ButtonListener extends ListenerAdapter {
                   .queue();
             },
             err -> logger.error("[listemoji] failed to fetch application emojis for paging", err));
+  }
+
+  /** The ready-check id a Ready / Maybe / Pass / Ready-at button acts on, else null. */
+  static String readyCheckIdOf(final String buttonId) {
+    for (final String p : new String[] {TOGGLE_READY_PREFIX, MAYBE_PREFIX, PASS_PREFIX,
+        READY_AT_PREFIX}) {
+      if (buttonId.startsWith(p)) {
+        return buttonId.substring(p.length());
+      }
+    }
+    return null;
   }
 
   private String extractReadyCheckId(final String buttonId, final String prefix) {

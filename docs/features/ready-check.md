@@ -396,3 +396,19 @@ The model sees the tool descriptions at `ClaudeCliRunner.java:1076-1079`. It rea
   - `notifyAllReady` and `VoiceChannelMentionFilter`
   - `scheduleReadyAtSmart` rollover
 
+## Lifetime, restart recovery and R rescue (2026-10-28)
+
+- **Lifetime from send time**: `ReadyCheckManager.LIFETIME_MS` (8 h). Recovery now loads every
+  ACTIVE row (was: only rows under 2 h, so any older live check was detached by a restart),
+  restores `createdTime` from the row's `created_at` (UTC, was reset to the restart time), and
+  `expire()`s rows past the lifetime: Discord message deleted, row deleted. The minute updater
+  calls `expireOld()` so live checks past their lifetime are deleted too - no dead buttons left.
+- `saveActiveReadyCheck` now logs non-2xx Supabase responses (they were silently ignored).
+- **`listeners/ReadyCheckRescue`**: R is called into the channel (programmatic chat turn with the
+  user's own tool tier, told to fix the check and ready the person, not explain) when
+  - a Ready/Maybe/Pass/Ready-at button is pressed on a check the bot no longer holds (the user gets
+    an ephemeral "R is fixing it"; before, the click did nothing),
+  - a ready-check button handler throws,
+  - someone replies 👍 (any skin tone) to a ready-check message that the bot no longer holds.
+  A 👍 reply to a LIVE check readies the person directly (✅ reaction), no model call.
+  One rescue per ready-check message per 2 min (`COOLDOWN_MS`).

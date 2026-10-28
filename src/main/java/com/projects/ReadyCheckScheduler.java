@@ -140,6 +140,7 @@ public final class ReadyCheckScheduler {
   public static void startPeriodicUpdater() {
     scheduler.scheduleWithFixedDelay(() -> {
       try {
+        ReadyCheckManager.expireOld();
         updateAllReadyCheckCountdowns();
       } catch (final Exception e) {
         logger.error("Error in periodic updater: {}", e.getMessage(), e);
