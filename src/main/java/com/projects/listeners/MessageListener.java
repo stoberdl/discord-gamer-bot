@@ -1566,6 +1566,23 @@ public final class MessageListener extends ListenerAdapter {
    * retry queue instead of posting the fallback gif - it gets re-sent for real
    * once session/weekly usage frees up.
    */
+  /** REPLY TARGET block for a replayed message, or "" when it replied to nothing readable. */
+  static String queuedReplyContext(final Message msg) {
+    final Message ref = msg.getReferencedMessage();
+    if (ref == null) {
+      return "";
+    }
+    final String text = ref.getContentRaw().trim();
+    if (text.isEmpty()) {
+      return "";
+    }
+    final String truncated = text.length() > REPLY_TARGET_CHARS
+        ? text.substring(0, REPLY_TARGET_CHARS) + "..." : text;
+    return "[REPLY TARGET - this is the subject of the message below. "
+        + ref.getAuthor().getName() + " posted:\n\"" + truncated + "\"\n"
+        + "Answer about THIS. Whatever the message below asks applies to it.]\n";
+  }
+
   public static void processQueuedMention(final JDA jda, final TextChannel channel,
       final Message originalMessage) {
     final String raw = originalMessage.getContentRaw().trim();
@@ -1580,7 +1597,7 @@ public final class MessageListener extends ListenerAdapter {
     }
 
     if (mentionText.isEmpty()) return;
-    final String promptText = mentionText;
+    final String promptText = queuedReplyContext(originalMessage) + mentionText;
 
     final String userId = originalMessage.getAuthor().getId();
     final String userName = originalMessage.getAuthor().getName();
