@@ -27,8 +27,8 @@ public final class TaskStatus {
   private static volatile JDA jda;
   private static volatile OnlineStatus usageOnline = OnlineStatus.ONLINE;
   private static volatile String usageText;
-  
-  private static final Map<String, String> TASKS = new ConcurrentHashMap<>();
+  /** Running turns in start order; the newest one is shown. Guarded by the class lock. */
+  private static final Map<String, String> TASKS = new java.util.LinkedHashMap<>();
   private static volatile String latestKey;
   private static volatile long lastApplied;
   private static volatile String lastShown;
@@ -43,7 +43,7 @@ public final class TaskStatus {
   private TaskStatus() {}
 
   /** Shows {@code label} while the turn {@code key} runs. */
-  public static void begin(final JDA j, final String key, final String label) {
+  public static synchronized void begin(final JDA j, final String key, final String label) {
     if (j == null || key == null || label == null || label.isBlank()) {
       return;
     }
@@ -54,18 +54,23 @@ public final class TaskStatus {
   }
 
   /** The turn {@code key} finished; falls back to another running turn or the usage line. */
-  public static void end(final String key) {
+  public static synchronized void end(final String key) {
     if (key == null || TASKS.remove(key) == null) {
       return;
     }
     if (key.equals(latestKey)) {
-      latestKey = TASKS.keySet().stream().findFirst().orElse(null);
+      String newest = null;
+      for (final String k : TASKS.keySet()) {
+        newest = k;
+      }
+      latestKey = newest;
     }
     schedule();
   }
 
   /** The usage line (from {@code ClaudeUsageMonitor}); shown whenever no turn is running. */
-  public static void setUsage(final JDA j, final OnlineStatus online, final String text) {
+  public static synchronized void setUsage(final JDA j, final OnlineStatus online,
+      final String text) {
     jda = j;
     usageOnline = online;
     usageText = text;
@@ -73,7 +78,7 @@ public final class TaskStatus {
   }
 
   /** What should be showing right now. */
-  static String desired() {
+  static synchronized String desired() {
     final String key = latestKey;
     final String task = key == null ? null : TASKS.get(key);
     if (task != null) {
@@ -94,12 +99,14 @@ public final class TaskStatus {
     PENDING.set(false);
     final JDA j = jda;
     final String text = desired();
-    if (j == null || text == null || text.equals(lastShown)) {
+    final String shown = usageOnline + "|" + text;
+    if (j == null || shown.equals(lastShown)) {
       return;
     }
     try {
-      j.getPresence().setPresence(usageOnline, Activity.customStatus(text));
-      lastShown = text;
+      // No usage reading yet and no task: clear rather than leave a finished task's label up.
+      j.getPresence().setPresence(usageOnline, text == null ? null : Activity.customStatus(text));
+      lastShown = shown;
       lastApplied = System.currentTimeMillis();
     } catch (final Exception e) {
       logger.debug("status update failed: {}", e.getMessage());

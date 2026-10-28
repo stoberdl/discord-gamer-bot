@@ -16,6 +16,9 @@ import org.slf4j.LoggerFactory;
  * one more turn telling it the new build is live (or rolled back) so it verifies its change and
  * finishes the job, replying where the conversation was.
  *
+ * <p>The file lives in {@code logs/} (git-ignored and excluded from host-rebuild.sh's failure
+ * stash) so a FAILED rebuild still resumes and the file is never committed.
+ *
  * <p>Owner turns only (only they can rebuild). One-shot: the file is consumed on read, so a crash
  * can't replay it forever, and {@link #MAX_CHAIN} caps fix-rebuild-verify loops. Ignored when
  * older than {@link #MAX_AGE_MS} (the rebuild hung or the box rebooted).
@@ -25,7 +28,7 @@ public final class RebuildResume {
   static final int MAX_CHAIN = 2;
   static final long MAX_AGE_MS = 20 * 60 * 1000L;
   private static final Path FILE =
-      Paths.get(com.projects.botconfig.AppPaths.PROJECT_DIR, "data/rebuild_resume.json");
+      Paths.get(com.projects.botconfig.AppPaths.PROJECT_DIR, "logs/rebuild_resume.json");
   private static final Path STATUS_FILE =
       Paths.get(com.projects.botconfig.AppPaths.PROJECT_DIR, "logs/rebuild_status.txt");
 

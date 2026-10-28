@@ -116,7 +116,7 @@ public final class ClaudeSessionLimitManager {
   private static void updateBotStatus(final String resetTime) {
     try {
       final String status = "Session limit resets " + resetTime;
-      jda.getPresence().setActivity(Activity.customStatus(status));
+      TaskStatus.setUsage(jda, net.dv8tion.jda.api.OnlineStatus.DO_NOT_DISTURB, status);
       logger.debug("Updated bot status to: {}", status);
     } catch (final Exception e) {
       logger.warn("Failed to update bot status: {}", e.getMessage());

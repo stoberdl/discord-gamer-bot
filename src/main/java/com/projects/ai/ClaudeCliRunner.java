@@ -585,6 +585,10 @@ public final class ClaudeCliRunner {
       text = text.substring(0, text.length() - DONE_MARKER.length());
     }
     text = text.strip();
+    if (text.isEmpty() && posted == 0 && signedOff) {
+      // Either the user asked for silence, or the model thinks it posted but nothing landed.
+      logger.warn("[CHAT] turn signed off with %%DONE%% but posted nothing - staying silent");
+    }
     return text.isEmpty() && posted == 0 && !signedOff ? "No response." : text;
   }
 

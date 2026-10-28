@@ -47,6 +47,7 @@ logs/apex_active_session.json
 logs/apex_rank_history.jsonl
 logs/rebuild_request.json
 logs/rebuild_status.txt
+logs/rebuild_resume.json
 logs/last_summarized_commit.txt
 logs/coding_sessions.json
 

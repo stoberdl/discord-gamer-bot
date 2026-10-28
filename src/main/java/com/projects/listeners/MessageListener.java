@@ -1205,8 +1205,12 @@ public final class MessageListener extends ListenerAdapter {
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
             "mention", event.getChannel().getId(), userId);
         if (event.isFromGuild()) {
+          final boolean publicChannel = AiConfig.isOpusGuild(event.getGuild().getId())
+              && event.getGuild().getPublicRole().hasPermission(event.getGuildChannel(),
+                  net.dv8tion.jda.api.Permission.VIEW_CHANNEL);
           com.projects.ai.TaskStatus.begin(event.getJDA(), event.getMessageId(),
-              com.projects.ai.TaskStatus.label(requesterName, mentionText));
+              publicChannel ? com.projects.ai.TaskStatus.label(requesterName, mentionText)
+                  : "working for " + requesterName);
         }
         final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
             finalPrompt, finalModel, allowedTools, conversationContext, userId, resumeSessionId,
@@ -1912,8 +1916,18 @@ public final class MessageListener extends ListenerAdapter {
     Thread.startVirtualThread(() -> {
       final String key = "resume:" + p.messageId();
       try {
-        final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel =
+        net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel =
             com.projects.util.MsgChannels.messageChannel(jda, p.channelId());
+        if (channel == null) {
+          // DMs aren't cached after a restart: reopen the owner's DM.
+          try {
+            final var dm = jda.retrieveUserById(p.userId()).complete().openPrivateChannel()
+                .complete();
+            channel = dm.getId().equals(p.channelId()) ? dm : null;
+          } catch (final Exception ignored) {
+            // fall through
+          }
+        }
         if (channel == null) {
           logger.warn("[RESUME] channel {} not found", p.channelId());
           return;
@@ -1928,8 +1942,7 @@ public final class MessageListener extends ListenerAdapter {
           } catch (final Exception ignored) {
             // left the server: run without a member
           }
-          com.projects.ai.TaskStatus.begin(jda, key,
-              com.projects.ai.TaskStatus.label("verifying", p.request()));
+          com.projects.ai.TaskStatus.begin(jda, key, "verifying the rebuild");
         }
         logger.info("[RESUME] continuing session {} in {} after rebuild (chain {})",
             p.sessionId(), p.channelId(), p.chain());
@@ -1940,6 +1953,13 @@ public final class MessageListener extends ListenerAdapter {
             com.projects.ai.RebuildResume.prompt(p), p.model(),
             AiConfig.getChatToolsFlag(p.userId()), null, p.userId(), p.sessionId(), null,
             p.channelId(), guild != null ? guild.getId() : null);
+        if (com.projects.ai.FallbackGif.isFallback(turn.text())) {
+          // CLI failed (usage maxed, session gone): retry later instead of dropping the resume.
+          logger.warn("[RESUME] turn failed - queued for retry");
+          ClaudeUsageMonitor.enqueueRetry("resume:" + p.messageId(),
+              () -> resumeAfterRebuild(jda, p));
+          return;
+        }
         final var result = DiscordCommandExecutor.parseAndExecute(turn.text(), jda,
             p.channelId(), member, p.messageId(), p.userId(), turn.postedIds().size());
         if (result.hasEmbeds()) {
