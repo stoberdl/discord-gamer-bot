@@ -468,3 +468,13 @@ pre-restart R message falls through the ladder: the session lookup at row 7 fail
 forward block, image fallback), `handleAiChat` (resume precedence, the `%%ASK` path, tripwire, chunking,
 `MessageDeleteListener`. There are no OpSecFilter negative tests for "N <words> lane/way" phrasing (see below).
 
+## Live posts and optional final reply (2026-10-28)
+
+- Every prompt ends with `[ids: channel <id> (#name), this message <id>]`, and recent-history lines
+  carry `[id:<message id>]`, so `reply_to`/`channel_id` always have real ids.
+- `ClaudeCliRunner.ChatTurn` now has `postedIds` (messages the turn posted live via the bridge).
+  `finalText` strips `%%DONE%%`; a blank result stays blank when something was posted, else is
+  "No response." as before. A timeout or non-zero exit AFTER a live post returns blank text
+  instead of "Request timed out."/the fallback gif, so nothing is retried or duplicated.
+
+## House rules (`rules/*.md`, `ai/RuleStore`, 2026-10-28)

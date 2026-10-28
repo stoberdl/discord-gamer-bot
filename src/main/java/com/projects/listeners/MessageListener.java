@@ -423,7 +423,8 @@ public final class MessageListener extends ListenerAdapter {
       event.getChannel().sendMessage("nope").queue();
       return;
     }
-    final int codingSessions = com.projects.coding.ClaudeStreamSession.closeAll();
+    final int codingSessions = com.projects.coding.ClaudeStreamSession.closeAll()
+        + com.projects.ai.ChatStreamPool.closeAll();
     final int processes = ClaudeCliRunner.stopAllRunning();
     logger.info("[text kept private]",
         event.getAuthor().getName(), codingSessions, processes);
@@ -558,7 +559,7 @@ public final class MessageListener extends ListenerAdapter {
         logger.info("rename-channels AI response: {}", response);
 
         final var result = DiscordCommandExecutor.parseAndExecute(
-            response, event.getJDA(), event.getChannel().getId());
+            response, event.getJDA(), event.getChannel().getId(), null, null, renameUserId);
 
         if (result.hasText() && !result.text().isBlank()) {
           event.getChannel().sendMessage(result.text()).queue();
@@ -1183,7 +1184,8 @@ public final class MessageListener extends ListenerAdapter {
           }
         }
 
-        conversationContext = com.projects.ai.WordleHintGuard.inject(conversationContext, prompt);
+        // House rules from rules/*.md (e.g. the Wordle no-spoilers rule). Every turn, resumed too.
+        conversationContext = com.projects.ai.RuleStore.inject(conversationContext, prompt);
 
         // Append attachment URL metadata to the prompt if present. Resumed sessions are
         // multi-user (anyone in the channel can continue one), so tag who's speaking.
@@ -1192,6 +1194,8 @@ public final class MessageListener extends ListenerAdapter {
         if (resumeSessionId != null) {
           finalPrompt = "[from " + requesterName + "] " + finalPrompt;
         }
+        finalPrompt += "\n[ids: channel " + event.getChannel().getId() + " (#"
+            + event.getChannel().getName() + "), this message " + event.getMessageId() + "]";
 
         final String guildId = event.isFromGuild() ? event.getGuild().getId() : null;
         // Git backstop for direct in-chat coding: fingerprint the source tree before the turn
@@ -1246,6 +1250,7 @@ public final class MessageListener extends ListenerAdapter {
                 .setMessageReference(event.getMessageId())
                 .mentionRepliedUser(false)
                 .queue(sent -> com.projects.ai.ChatSessionStore.put(sent.getId(), newSessionId));
+            adoptLivePosts(event.getChannel(), turn.postedIds(), newSessionId, false);
             return;
           }
         }
@@ -1255,7 +1260,7 @@ public final class MessageListener extends ListenerAdapter {
         final var result = DiscordCommandExecutor.parseAndExecute(
             botInvoked ? BotChainStore.stripCommands(response) : response,
             event.getJDA(), event.getChannel().getId(),
-            event.getMember(), event.getMessageId());
+            event.getMember(), event.getMessageId(), userId, turn.postedIds().size());
 
         if (result.hasImages()) {
           for (final String imagePath : result.imagePaths()) {
@@ -1296,6 +1301,9 @@ public final class MessageListener extends ListenerAdapter {
           ConversationLogger.logResponse(textToSend, logModel);
           sendChunked(event, textToSend, newSessionId);
         }
+
+        adoptLivePosts(event.getChannel(), turn.postedIds(), newSessionId,
+            !result.hasText() || result.text().isBlank());
 
         // Queued last, so the agent's reply goes out before the JVM exits. No thread is
         // spawned: the edit, the reply and the rebuild notice all stay in this channel.
@@ -1445,7 +1453,8 @@ public final class MessageListener extends ListenerAdapter {
             entry.append(forwarded);
           }
           if (entry.length() > 0) {
-            turns.add("User (" + msg.getAuthor().getName() + "): " + entry.toString());
+            turns.add("User (" + msg.getAuthor().getName() + ") [id:" + msg.getId() + "]: "
+                + entry.toString());
           }
           continue;
         }
@@ -1453,7 +1462,7 @@ public final class MessageListener extends ListenerAdapter {
         if (msg.getAuthor().getIdLong() == selfId && msg.getEmbeds().isEmpty() && !content.isEmpty()) {
           if (!turns.isEmpty() && turns.get(turns.size() - 1).startsWith("User")) {
             final String truncated = content.length() > 500 ? content.substring(0, 500) + "..." : content;
-            turns.add("Assistant: " + truncated);
+            turns.add("Assistant [id:" + msg.getId() + "]: " + truncated);
           }
         }
       }
@@ -1625,7 +1634,7 @@ public final class MessageListener extends ListenerAdapter {
           }
         }
 
-        conversationContext = com.projects.ai.WordleHintGuard.inject(conversationContext, promptText);
+        conversationContext = com.projects.ai.RuleStore.inject(conversationContext, promptText);
 
         // Let Claude know this message was queued (bot offline, or usage limit was maxed)
         final String queueNote = "Note: This message was sent earlier while you were unavailable "
@@ -1654,7 +1663,7 @@ public final class MessageListener extends ListenerAdapter {
         }
 
         final var result = DiscordCommandExecutor.parseAndExecute(
-            response, jda, channel.getId(), member, originalMessage.getId());
+            response, jda, channel.getId(), member, originalMessage.getId(), userId);
 
         if (result.hasText()) {
           final String textToSend =
@@ -1702,6 +1711,8 @@ public final class MessageListener extends ListenerAdapter {
         if (result.hasEmbeds()) {
           channel.sendMessageEmbeds(result.embeds()).queue();
         }
+        adoptLivePosts(channel, turn.postedIds(), sessionId,
+            !result.hasText() || result.text().isBlank());
         // Answered for real - clear the :patrick: queued marker if it was set.
         final var patrick = com.projects.ai.QueueEmoji.find(channel.getGuild());
         if (patrick != null) {
@@ -1750,7 +1761,8 @@ public final class MessageListener extends ListenerAdapter {
             entry.append(forwarded);
           }
           if (entry.length() > 0) {
-            turns.add("User (" + msg.getAuthor().getName() + "): " + entry.toString());
+            turns.add("User (" + msg.getAuthor().getName() + ") [id:" + msg.getId() + "]: "
+                + entry.toString());
           }
           continue;
         }
@@ -1758,7 +1770,7 @@ public final class MessageListener extends ListenerAdapter {
         if (msg.getAuthor().getIdLong() == selfIdLong && msg.getEmbeds().isEmpty() && !content.isEmpty()) {
           if (!turns.isEmpty() && turns.get(turns.size() - 1).startsWith("User")) {
             final String truncated = content.length() > 500 ? content.substring(0, 500) + "..." : content;
-            turns.add("Assistant: " + truncated);
+            turns.add("Assistant [id:" + msg.getId() + "]: " + truncated);
           }
         }
       }
@@ -1829,6 +1841,31 @@ public final class MessageListener extends ListenerAdapter {
 
 
   
+  
+  static void adoptLivePosts(final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel,
+      final List<String> postedIds, final String sessionId, final boolean postedOnly) {
+    if (postedIds == null || postedIds.isEmpty()) {
+      return;
+    }
+    for (final String id : postedIds) {
+      com.projects.ai.ChatSessionStore.put(id, sessionId);
+    }
+    if (!postedOnly) {
+      return;
+    }
+    // Only a post in this channel can be found here; one sent elsewhere is left as it is.
+    channel.retrieveMessageById(postedIds.get(postedIds.size() - 1)).queue(last -> {
+      final String withFooter =
+          com.projects.ai.PersonaStore.appendPersonaFooter(last.getContentRaw(), sessionId);
+      if (withFooter != null && !withFooter.equals(last.getContentRaw())
+          && withFooter.length() <= MAX_DISCORD_LENGTH) {
+        last.editMessage(withFooter).queue(MessageListener::seedReactions, e -> {});
+      } else {
+        seedReactions(last);
+      }
+    }, e -> {});
+  }
+
   static void seedReactions(final Message botMessage) {
     if (com.projects.ai.PersonaStore.killVotesEnabled()
         && botMessage.getContentRaw().contains(com.projects.ai.PersonaStore.FOOTER_PREFIX)) {
@@ -1844,12 +1881,16 @@ public final class MessageListener extends ListenerAdapter {
     // Map each sent message to the claude session so a reply to it resumes the chain.
     final String triggerId = event.getMessageId();
     if (text.length() <= MAX_DISCORD_LENGTH) {
-      event.getChannel().sendMessage(text)
+      var single = event.getChannel().sendMessage(text)
           .setMessageReference(triggerId)
           .mentionRepliedUser(false)
-          .setSuppressEmbeds(true)
-          .queue(sent -> {
+          .setSuppressEmbeds(true);
+      if (!com.projects.botconfig.AiConfig.canCode(event.getAuthor().getId())) {
+        single = single.setAllowedMentions(com.projects.ai.PostGuard.SAFE_MENTIONS);
+      }
+      single.queue(sent -> {
             com.projects.ai.ChatSessionStore.put(sent.getId(), sessionId);
+            com.projects.ai.PostGuard.record(sent.getId(), event.getAuthor().getId());
             seedReactions(sent);
           });
       return;
@@ -1867,13 +1908,17 @@ public final class MessageListener extends ListenerAdapter {
       }
       // Only the first chunk references the triggering message; only the last gets reactions.
       final boolean isLast = end >= text.length() || sent + 1 >= MAX_CHUNKS;
-      final var action = event.getChannel().sendMessage(text.substring(offset, end))
+      var action = event.getChannel().sendMessage(text.substring(offset, end))
           .setSuppressEmbeds(true);
+      if (!com.projects.botconfig.AiConfig.canCode(event.getAuthor().getId())) {
+        action = action.setAllowedMentions(com.projects.ai.PostGuard.SAFE_MENTIONS);
+      }
       if (sent == 0) {
         action.setMessageReference(triggerId).mentionRepliedUser(false);
       }
       action.queue(m -> {
         com.projects.ai.ChatSessionStore.put(m.getId(), sessionId);
+        com.projects.ai.PostGuard.record(m.getId(), event.getAuthor().getId());
         if (isLast) {
           seedReactions(m);
         }

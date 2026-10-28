@@ -25,6 +25,13 @@
 
 set -euo pipefail
 
+# A long-lived chat process gets a token FILE that the bot rewrites each turn, so the token always
+# belongs to whoever is speaking now (a token fixed in the env at spawn would not).
+if [[ -n "${DISCORD_BRIDGE_TOKEN_FILE:-}" && -r "${DISCORD_BRIDGE_TOKEN_FILE}" ]]; then
+  DISCORD_BRIDGE_TOKEN="$(cat "$DISCORD_BRIDGE_TOKEN_FILE")"
+  export DISCORD_BRIDGE_TOKEN
+fi
+
 if [[ -z "${DISCORD_BRIDGE_URL:-}" || -z "${DISCORD_BRIDGE_TOKEN:-}" ]]; then
   echo "discord bridge is not available in this context (no token)" >&2
   exit 3

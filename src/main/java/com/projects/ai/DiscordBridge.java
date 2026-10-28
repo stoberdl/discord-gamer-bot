@@ -45,6 +45,17 @@ public final class DiscordBridge {
 
   private static final Map<String, Scope> TOKENS = new ConcurrentHashMap<>();
 
+  /** Message ids posted through {@code run_command} under each live token, in order. */
+  private static final Map<String, List<String>> POSTED = new ConcurrentHashMap<>();
+
+  /** Send slots taken per token, reserved before sending so parallel calls can't beat the cap. */
+  private static final Map<String, java.util.concurrent.atomic.AtomicInteger> SENDS =
+      new ConcurrentHashMap<>();
+
+  /** The {@code run_command} actions every chatter may use; the rest stay owner-only. */
+  static final java.util.Set<String> OPEN_ACTIONS =
+      java.util.Set.of("send_to_channel", "react", "edit_message", "delete_message");
+
   /** The user/channel/permission a given token is authorized to act as. */
   public record Scope(String guildId, String channelId, String userId, boolean fullTools) {}
 
@@ -88,7 +99,15 @@ public final class DiscordBridge {
   public static void revoke(final String token) {
     if (token != null) {
       TOKENS.remove(token);
+      POSTED.remove(token);
+      SENDS.remove(token);
     }
+  }
+
+  /** Ids of the messages this token's turn posted live, oldest first. Read before revoking. */
+  public static List<String> postedIds(final String token) {
+    final List<String> ids = token == null ? null : POSTED.get(token);
+    return ids == null ? List.of() : List.copyOf(ids);
   }
 
   private static void handle(final HttpExchange ex) {
@@ -106,11 +125,11 @@ public final class DiscordBridge {
       final String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
       final JsonObject req = JsonParser.parseString(body.isBlank() ? "{}" : body).getAsJsonObject();
       final String action = req.has("action") ? req.get("action").getAsString() : "";
-      final JsonObject out = dispatch(action, req, scope);
+      final JsonObject out = dispatch(action, req, scope, token);
       // Mirror every tool use + its context to #logs (com.projects.* INFO streams there).
       logger.info("[BRIDGE] {} used tool '{}' in {} | args={} -> {}",
           userLabel(scope.userId()), action, channelLabel(scope.channelId()),
-          argsSummary(req), resultSummary(out));
+          scope.guildId() == null ? "(dm, redacted)" : argsSummary(req), resultSummary(out));
       respond(ex, 200, out);
     } catch (final Exception e) {
       logger.warn("[BRIDGE] handler error: {}", e.getMessage());
@@ -121,13 +140,14 @@ public final class DiscordBridge {
     }
   }
 
-  private static JsonObject dispatch(final String action, final JsonObject req, final Scope scope) {
+  private static JsonObject dispatch(final String action, final JsonObject req, final Scope scope,
+      final String token) {
     return switch (action) {
       case "search_messages" -> searchMessages(req);
       case "fetch_message" -> fetchMessage(req, scope);
       case "channel_history" -> channelHistory(req, scope);
       case "get_image" -> getImage(req, scope);
-      case "run_command" -> runCommand(req, scope);
+      case "run_command" -> runCommand(req, scope, token);
       // Read-only Riot/ddragon/lolalytics lookups - safe for any scope, no key exposure.
       case "league" -> com.projects.league.LeagueTools.handle(req);
       case "enshrouded" -> com.projects.gameserver.EnshroudedTools.handle(req);
@@ -198,7 +218,7 @@ public final class DiscordBridge {
       out.addProperty("content", logged);
       return out;
     }
-    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, scope.channelId());
+    final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel = com.projects.util.MsgChannels.messageChannel(jda, scope.channelId());
     if (channel == null) {
       return err("message not in logs and channel unavailable for live fetch");
     }
@@ -221,7 +241,7 @@ public final class DiscordBridge {
   /** Returns the last N messages of the invoking channel (text + attachment URLs). */
   private static JsonObject channelHistory(final JsonObject req, final Scope scope) {
     final int limit = req.has("limit") ? Math.min(req.get("limit").getAsInt(), 50) : 20;
-    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, scope.channelId());
+    final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel = com.projects.util.MsgChannels.messageChannel(jda, scope.channelId());
     if (channel == null) {
       return err("channel unavailable");
     }
@@ -262,7 +282,7 @@ public final class DiscordBridge {
       if (messageId.isEmpty()) {
         return err("get_image needs a 'message_id' or a direct 'url'");
       }
-      final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, scope.channelId());
+      final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel = com.projects.util.MsgChannels.messageChannel(jda, scope.channelId());
       if (channel == null) {
         return err("channel unavailable");
       }
@@ -303,10 +323,8 @@ public final class DiscordBridge {
    * and run more until satisfied. Media the action produces (gifs/embeds/images) is posted to the
    * scope channel; the status text comes back to Claude as tool output.
    */
-  private static JsonObject runCommand(final JsonObject req, final Scope scope) {
-    if (!scope.fullTools()) {
-      return err("[text kept private]");
-    }
+  private static JsonObject runCommand(final JsonObject req, final Scope scope,
+      final String token) {
     if (!req.has("command") || !req.get("command").isJsonObject()) {
       return err("run_command needs a 'command' object, e.g. {\"action\":\"react\",\"emoji\":\"🔥\",...}");
     }
@@ -314,6 +332,25 @@ public final class DiscordBridge {
       return err("discord connection unavailable");
     }
     final JsonObject cmd = req.getAsJsonObject("command");
+    // The command is re-run as %%CMD text, so a "%%" inside any value could smuggle a second,
+    // unchecked command past the allowlist and the cap below. Refuse it outright.
+    if (cmd.toString().contains("%%")) {
+      return err("command values may not contain '%%'");
+    }
+    final String act = cmd.has("action") ? cmd.get("action").getAsString() : "";
+    if (!scope.fullTools() && !OPEN_ACTIONS.contains(act)) {
+      return err("'" + act + "' needs full-tools permission; open to everyone: " + OPEN_ACTIONS);
+    }
+    if ("send_to_channel".equals(act)) {
+      if (jda.retrieveUserById(scope.userId()).complete().isBot()) {
+        return err("bot-invoked turns can't post live; just reply");
+      }
+      if (!scope.fullTools() && SENDS.computeIfAbsent(token,
+          k -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet()
+          > PostGuard.MAX_POSTS_PER_TURN) {
+        return err("post limit reached (" + PostGuard.MAX_POSTS_PER_TURN + " per turn)");
+      }
+    }
     try {
       net.dv8tion.jda.api.entities.Member member = null;
       if (scope.guildId() != null) {
@@ -323,10 +360,19 @@ public final class DiscordBridge {
         }
       }
       final DiscordCommandExecutor.Result result = DiscordCommandExecutor.parseAndExecute(
-          "%%CMD" + cmd + "%%", jda, scope.channelId(), member, null);
+          "%%CMD" + cmd + "%%", jda, scope.channelId(), member, null, scope.userId());
+      // A refused/failed send gives its reserved slot back.
+      if ("send_to_channel".equals(act) && result.postedIds().isEmpty() && SENDS.containsKey(token)) {
+        SENDS.get(token).decrementAndGet();
+      }
+      // A send that finished after the turn ended (token revoked) must not resurrect the entry.
+      if (!result.postedIds().isEmpty() && TOKENS.containsKey(token)) {
+        POSTED.computeIfAbsent(token, k -> new java.util.concurrent.CopyOnWriteArrayList<>())
+            .addAll(result.postedIds());
+      }
 
       // Post any media the action produced to the invoking channel.
-      final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, scope.channelId());
+      final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel = com.projects.util.MsgChannels.messageChannel(jda, scope.channelId());
       int posted = 0;
       if (channel != null) {
         for (final String gifUrl : result.gifUrls()) {
@@ -349,6 +395,11 @@ public final class DiscordBridge {
       final JsonObject out = ok();
       final String text = result.text() == null ? "" : result.text().trim();
       out.addProperty("result", text.isEmpty() ? "(no status text)" : text);
+      if (!result.postedIds().isEmpty()) {
+        final JsonArray ids = new JsonArray();
+        result.postedIds().forEach(ids::add);
+        out.add("message_ids", ids);
+      }
       if (posted > 0) {
         out.addProperty("posted_media", posted);
       }
@@ -374,7 +425,7 @@ public final class DiscordBridge {
   /** Human-readable channel label for #logs (falls back to the raw id). */
   private static String channelLabel(final String channelId) {
     if (jda != null && channelId != null) {
-      final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel c = com.projects.util.MsgChannels.byId(jda, channelId);
+      final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel c = com.projects.util.MsgChannels.messageChannel(jda, channelId);
       if (c != null) {
         return "#" + c.getName();
       }

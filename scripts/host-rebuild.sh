@@ -41,7 +41,7 @@ promote() {
 stash_failed() {
   local tag
   tag="ree-failed-$(date +%Y%m%d-%H%M%S)"
-  if git stash push -u -m "$tag" -- . ':(exclude)logs' >/dev/null 2>&1; then
+  if git stash push -u -m "$tag" -- . ':(exclude)logs' ':(exclude)rules' ':(exclude)personas' >/dev/null 2>&1; then
     # A no-op stash (nothing to save) leaves nothing on the stack - only claim a
     # stash exists if one actually landed.
     if git stash list | grep -q "$tag"; then

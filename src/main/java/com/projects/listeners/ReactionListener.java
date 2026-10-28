@@ -244,7 +244,9 @@ public final class ReactionListener extends ListenerAdapter {
         ChatSessionStore.putChannelSession(event.getChannel().getId(), turn.sessionId());
 
         final var result = DiscordCommandExecutor.parseAndExecute(
-            turn.text(), event.getJDA(), event.getChannel().getId());
+            turn.text(), event.getJDA(), event.getChannel().getId(), null, null, userId);
+        MessageListener.adoptLivePosts(event.getChannel(), turn.postedIds(), turn.sessionId(),
+            !result.hasText() || result.text().isBlank());
         if (result.hasGifs()) {
           for (final String gifUrl : result.gifUrls()) {
             event.getChannel().sendMessage(gifUrl).queue();

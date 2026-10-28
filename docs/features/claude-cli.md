@@ -177,3 +177,53 @@ Other must-holds:
 Covered: concurrency defaults and queue message; arg-size log levels; `--tools` presence and MCP stripping; opus constant; direct-coding flag and prompt sections; persona/context/anchor single-flag ordering; tool tiers and `builtinTools`.
 
 
+## Persistent chat processes (`ai/ChatStreamPool`, 2026-10-28)
+
+Chat turns first try a live `claude` process (`--print --input-format stream-json
+--output-format stream-json --verbose`) and fall back to the one-shot path whenever the pool
+returns null.
+
+- **Command**: `streamCommand(buildCommand(model, tools, null, override, resume, persona, true))`,
+  so `--tools`, `--mcp-config`, `--strict-mcp-config` (new: only mcp.json servers, never the
+  account's claude.ai connectors) and the persona are identical to one-shot. Per-turn context
+  (history, server context, house rules, Enshrouded briefing) goes into the user message inside
+  `<turn-context>` instead of the system prompt.
+- **Keying**: one live process per claude session id (`BY_SESSION`). Reused only when tools,
+  model and system-prompt override match; otherwise the old process is closed first (a session is
+  never driven by two processes). Spawned untracked via `ClaudeStreamSession.spawn`, so coding's
+  `LIVE`/`MAX_LIVE`/reaper never see chat processes.
+- **Bridge token**: env `DISCORD_BRIDGE_TOKEN_FILE` (0600 file under `java.io.tmpdir/
+  gamer-bot-bridge/`) rewritten with the current speaker's token before each turn and blanked
+  after. `scripts/discord` and `scripts/discord-mcp.js` read the file per call.
+- **Limits**: `MAX_LIVE` = 2, idle close after 10 min (reaper every minute), LRU idle eviction on
+  spawn, none when `/proc/meminfo` MemAvailable < 700 MB. Turns with `/r_img_` paths stay one-shot.
+  `AI_CHAT_STREAM=0` disables it (needs a full service restart to read `.env`).
+- **Follow-ups**: `runChatTurn` calls `interruptForFollowUp(resume, user)` before taking the user
+  slot. If the same user's turn is running on that session it is interrupted; the interrupted turn
+  returns `ChatTurn(sid, "", posted)` (silent) and the follow-up runs next on the same session.
+  Only works when the follow-up resolves to the same session id (reply chain or channel latest).
+- **Timeout**: interrupt + close the process; `Request timed out.` unless something was posted.
+- `re` closes these too (`ChatStreamPool.closeAll`). Processes die with the JVM on rebuild; the
+  next turn re-spawns with `--resume`.
+- Measured on the host with haiku: turn 1 9.3 s (spawn), turn 2 3.3 s, context kept.
+
+## Phase 4 candidates (not done, owner to decide)
+
+Java that could become rules + generic tools: persona-refine / persona-mood schedulers
+(`set_reminder` with a prompt could cover them), `GameOfTheDayProvider` (dead: daily message is
+disabled), the `CODE_CLAIM_PATTERN` tripwire. Event-driven Java (ready checks, presence trackers,
+starboard, league/rivals/apex/letterboxd/pepito pollers) stays.
+- `runTurn` returns null ONLY before anything is sent; after that it returns an `Outcome` with
+  `died` (process ended mid-turn: `re`, crash) or `error` (error result; text fed to
+  `ClaudeSessionLimitManager.processStderr`). The runner answers those with the posted ids or the
+  fallback gif and never reruns the turn one-shot.
+- Before a session is handed to the one-shot path (images, low memory) or a process with a
+  different key, its live process is retired (waiting out a running turn), so one claude
+  session never has two writers.
+- Reuse key = model | tools | persona@mtime(persona file, _shared.md) | override hash.
+- Context lines are sent once per process (`Live.sentContext`); later turns only carry new lines.
+- `ALL` counts every process including first-turn ones; `trimToMax` after each turn, and low
+  MemAvailable closes all idle ones. One deadline covers lock wait + turn.
+- Live posts and the final reply share the 5-send budget (`parseAndExecute(..., priorSends)`).
+- Known: a background Bash loop started in one turn would act as the next speaker's token
+  (Bash tiers only, which are already root-equivalent).

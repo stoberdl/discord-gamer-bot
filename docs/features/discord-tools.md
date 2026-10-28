@@ -406,3 +406,24 @@ is a one-shot boot job (flag `data/halloween_theme_done`) that renamed the serve
 category and channel, re-checked each name, retried misses once and reported to main.
 
 ## Announcement (news) channels
+
+## Live posting for every chatter (`PostGuard`, 2026-10-28)
+
+- **`ai/PostGuard`** is the single check for posting/editing/deleting on someone's behalf, used by
+  both `%%CMD` and the bridge. `sendDenied(target, sourceChannelId, requesterMember, owner)`: owner
+  anywhere; anyone may post in the conversation channel; another channel needs a requester `Member`
+  in the same guild with `VIEW_CHANNEL` + `MESSAGE_SEND` (`MESSAGE_SEND_IN_THREADS` in threads); DMs
+  and other guilds refused. `changeDenied(messageId, requesterId, owner)`: non-owners only edit or
+  delete messages R posted for them, tracked in an in-memory ledger (2000 entries, lost on restart).
+  `sendChunked` and `send_to_channel` record into it.
+- **`send_to_channel`** now takes `message` (or `text`), optional `channel_id` (default: this channel),
+  `reply_to` (any message id), `file_path` (owner only). Non-owners get `PostGuard.SAFE_MENTIONS`
+  into `Result.postedIds`.
+- **`delete_message`** now requires `message_id` and is ledger-gated; `react`/`edit_message` accept
+  `channel_id` and are gated too. Channel lookups use `MsgChannels.messageChannel` (threads + DMs).
+- **Bridge `run_command`** is open to every tier for `DiscordBridge.OPEN_ACTIONS` (send_to_channel,
+  react, edit_message, delete_message); everything else stays owner-only. `send_to_channel` is refused
+  for bot-invoked turns and capped at `PostGuard.MAX_POSTS_PER_TURN` (5) for non-owners. Posted ids
+  are kept per token (`postedIds(token)`) and returned as `message_ids`. In DMs the `[BRIDGE]` log line
+  redacts args.
+- **MCP** `discord` tool gained sub `run` (same JSON as `discord run`).

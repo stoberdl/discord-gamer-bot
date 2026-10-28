@@ -71,11 +71,35 @@ public final class DiscordCommandExecutor {
 
   public static Result parseAndExecute(final String rawResponse, final JDA jda,
       final String channelId, final Member requestingUser, final String triggerMessageId) {
+    return parseAndExecute(rawResponse, jda, channelId, requestingUser, triggerMessageId,
+        requestingUser != null ? requestingUser.getId() : null);
+  }
+
+  /**
+   * Full form. {@code requesterId} is who asked (also known in DMs, where there is no
+   * {@code Member}); it decides owner rights and the edit/delete ledger. Null = system path.
+   */
+  public static Result parseAndExecute(final String rawResponse, final JDA jda,
+      final String channelId, final Member requestingUser, final String triggerMessageId,
+      final String requesterId) {
+    return parseAndExecute(rawResponse, jda, channelId, requestingUser, triggerMessageId,
+        requesterId, 0);
+  }
+
+  /** As above; {@code priorSends} = posts the turn already made live, sharing one send budget. */
+  public static Result parseAndExecute(final String rawResponse, final JDA jda,
+      final String channelId, final Member requestingUser, final String triggerMessageId,
+      final String requesterId, final int priorSends) {
+    final boolean owner = requesterId != null
+        && com.projects.botconfig.AiConfig.canCode(requesterId);
     final List<MessageEmbed> embeds = new ArrayList<>();
     final List<String> imagePaths = new ArrayList<>();
     final List<String> gifUrls = new ArrayList<>();
     final Matcher matcher = CMD_PATTERN.matcher(rawResponse);
     final StringBuilder cleanedText = new StringBuilder();
+    final List<String> postedIds = new ArrayList<>();
+    // Non-owner message sends (send_to_channel + dm_user) allowed per reply, matching the bridge.
+    int sendsLeft = owner ? Integer.MAX_VALUE : PostGuard.MAX_POSTS_PER_TURN - priorSends;
     boolean codingSessionStarted = false;
     boolean rebuildRequested = false;
     int lastEnd = 0;
@@ -101,10 +125,17 @@ public final class DiscordCommandExecutor {
 
         switch (action) {
           // === EXISTING ACTIONS ===
-          case "delete_messages" -> resultText = executeDeleteMessages(jda, channelId, cmd, triggerMessageId);
-          case "delete_message" -> executePinUnpinDelete(jda, channelId, cmd, "delete");
-          case "pin_message" -> executePinUnpinDelete(jda, channelId, cmd, "pin");
-          case "unpin_message" -> executePinUnpinDelete(jda, channelId, cmd, "unpin");
+          case "delete_messages" -> resultText = requireManage(jda, channelId, requestingUser, owner) != null
+              ? requireManage(jda, channelId, requestingUser, owner)
+              : executeDeleteMessages(jda, channelId, cmd, triggerMessageId);
+          case "delete_message" -> resultText = executeDeleteOwn(jda, channelId, cmd, requesterId, owner);
+          case "pin_message", "unpin_message" -> {
+            resultText = requireManage(jda, channelId, requestingUser, owner);
+            if (resultText == null) {
+              resultText = executePinUnpinDelete(jda, channelId, cmd,
+                  action.startsWith("pin") ? "pin" : "unpin");
+            }
+          }
           case "send_embed" -> embeds.add(buildEmbed(cmd));
           case "send_card" -> {
             final String imgPath = executeSendCard(cmd);
@@ -122,19 +153,31 @@ public final class DiscordCommandExecutor {
           case "rename_channel", "rename_voice_channel" -> {
             final String targetId = cmd.has("channel_id")
                 ? cmd.get("channel_id").getAsString() : channelId;
-            if (cmd.has("name")) {
+            final var target = jda.getGuildChannelById(targetId);
+            if (!owner && (requestingUser == null || target == null
+                || !requestingUser.hasPermission(target, net.dv8tion.jda.api.Permission.MANAGE_CHANNEL))) {
+              resultText = "[rename refused: needs Manage Channels on that channel]";
+            } else if (cmd.has("name")) {
               ChannelRenameQueue.getInstance().enqueue(targetId, cmd.get("name").getAsString());
             }
           }
           case "run_slash" -> BotSlashExecutor.execute(jda, channelId, cmd);
 
           // === MESSAGE ACTIONS ===
-          case "delete_user_messages" -> resultText = executeDeleteUserMessages(jda, channelId, cmd, triggerMessageId);
-          case "send_to_channel" -> resultText = executeSendToChannel(jda, cmd);
-          case "react" -> resultText = executeReact(jda, channelId, cmd);
-          case "remove_reactions" -> resultText = executeRemoveReactions(jda, channelId, cmd);
+          case "delete_user_messages" -> resultText = requireManage(jda, channelId, requestingUser, owner) != null
+              ? requireManage(jda, channelId, requestingUser, owner)
+              : executeDeleteUserMessages(jda, channelId, cmd, triggerMessageId);
+          case "send_to_channel" -> resultText = sendsLeft-- <= 0
+              ? "[post limit reached (" + PostGuard.MAX_POSTS_PER_TURN + " per reply)]"
+              : executeSendToChannel(jda, channelId, cmd, requestingUser, requesterId, owner, postedIds);
+          case "react" -> resultText = executeReact(jda, channelId, cmd, requestingUser, owner);
+          case "remove_reactions" -> resultText = requireManage(jda, channelId, requestingUser, owner) != null
+              ? requireManage(jda, channelId, requestingUser, owner)
+              : executeRemoveReactions(jda, channelId, cmd);
           case "create_thread" -> resultText = executeCreateThread(jda, channelId, cmd, requestingUser);
-          case "dm_user" -> resultText = executeDmUser(jda, cmd, channelId, triggerMessageId);
+          case "dm_user" -> resultText = sendsLeft-- <= 0
+              ? "[post limit reached (" + PostGuard.MAX_POSTS_PER_TURN + " per reply)]"
+              : executeDmUser(jda, cmd, channelId, triggerMessageId);
 
           // === CHANNEL & CATEGORY MANAGEMENT ===
           case "create_category" -> resultText = executeCreateCategory(guild, cmd, requestingUser);
@@ -275,7 +318,7 @@ public final class DiscordCommandExecutor {
           case "delete_sticker" -> resultText = executeDeleteSticker(guild, cmd, requestingUser);
 
           // === MORE MESSAGE TOOLS ===
-          case "edit_message" -> resultText = executeEditMessage(jda, channelId, cmd);
+          case "edit_message" -> resultText = executeEditMessage(jda, channelId, cmd, requesterId, owner);
           case "send_poll" -> resultText = executeSendPoll(jda, channelId, cmd);
           case "list_pins" -> resultText = executeListPins(jda, channelId, cmd);
           case "get_reactions" -> resultText = executeGetReactions(jda, channelId, cmd);
@@ -298,7 +341,10 @@ public final class DiscordCommandExecutor {
           cleanedText.append(resultText);
         }
       } catch (final Exception e) {
-        logger.error("[text kept private]", json, e);
+        // Action name only: the JSON can carry DM text, and ERROR is mirrored to #logs.
+        final Matcher am = Pattern.compile("\"action\"\\s*:\\s*\"([^\"]{0,40})\"").matcher(json);
+        logger.error("Failed to execute command (action={}): {}", am.find() ? am.group(1) : "?",
+            e.toString());
         // Never swallow a failed CMD silently: the model (and the user) must see it failed,
         // or the reply reads as a success for an action that never happened.
         final String reason = e.getMessage() != null ? e.getMessage()
@@ -311,7 +357,7 @@ public final class DiscordCommandExecutor {
     final String substituted = FlairWordList.applySubstitution(cleanedText.toString().trim());
     final String finalText = suppressUrlEmbeds(substituted);
     return new Result(finalText, embeds, imagePaths, gifUrls, codingSessionStarted,
-        rebuildRequested);
+        rebuildRequested, postedIds);
   }
 
   // ========== URL EMBED SUPPRESSION ==========
@@ -449,19 +495,20 @@ public final class DiscordCommandExecutor {
     return null;
   }
 
-  private static String fetchLatestMessageId(final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel) {
+  private static String fetchLatestMessageId(final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel) {
     final List<Message> history = channel.getHistory().retrievePast(1).complete();
     return history.isEmpty() ? null : history.get(0).getId();
   }
 
-  private static void executePinUnpinDelete(final JDA jda, final String channelId,
+  private static String executePinUnpinDelete(final JDA jda, final String channelId,
       final JsonObject cmd, final String operation) {
-    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
-    if (channel == null) return;
+    final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel =
+        com.projects.util.MsgChannels.messageChannel(jda, channelId);
+    if (channel == null) return "[" + operation + ": channel not found]";
     final String messageId = cmd.has("message_id")
         ? cmd.get("message_id").getAsString()
         : fetchLatestMessageId(channel);
-    if (messageId == null) return;
+    if (messageId == null) return "[" + operation + ": no message]";
     final Message message = channel.retrieveMessageById(messageId).complete();
     switch (operation) {
       case "delete" -> message.delete().complete();
@@ -469,21 +516,96 @@ public final class DiscordCommandExecutor {
       case "unpin" -> message.unpin().complete();
     }
     logger.info("{} message {} in channel {}", operation, messageId, channelId);
-  }
-
-  private static String executeSendToChannel(final JDA jda, final JsonObject cmd) {
-    final String targetChannelId = cmd.get("channel_id").getAsString();
-    final String message = suppressUrlEmbeds(cmd.get("message").getAsString());
-    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, targetChannelId);
-    if (channel == null) return "[Channel not found]";
-    channel.sendMessage(message).setSuppressEmbeds(true).complete();
-    logger.info("Sent message to channel {}", targetChannelId);
     return null;
   }
 
-  private static String executeReact(final JDA jda, final String channelId, final JsonObject cmd) {
-    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
-    if (channel == null) return null;
+  /**
+   * Posts a message: to {@code channel_id} (default: the conversation channel), optionally as a
+   * reply ({@code reply_to}) and/or with an uploaded file ({@code file_path}, owner only). Gated
+   * by {@link PostGuard}. The sent id goes into {@code postedIds} so the bridge can hand it back.
+   */
+  private static String executeSendToChannel(final JDA jda, final String sourceChannelId,
+      final JsonObject cmd, final Member requester, final String requesterId, final boolean owner,
+      final List<String> postedIds) {
+    final String targetChannelId = cmd.has("channel_id")
+        ? cmd.get("channel_id").getAsString() : sourceChannelId;
+    final String raw = cmd.has("message") ? cmd.get("message").getAsString()
+        : cmd.has("text") ? cmd.get("text").getAsString() : "";
+    final String filePath = cmd.has("file_path") ? cmd.get("file_path").getAsString() : null;
+    if (raw.isBlank() && filePath == null) return "[send_to_channel needs 'message' or 'file_path']";
+    final String message = suppressUrlEmbeds(FlairWordList.applySubstitution(raw));
+    if (message.length() > 2000) {
+      return "[message is " + message.length() + " chars, max 2000 - send several]";
+    }
+    final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel =
+        com.projects.util.MsgChannels.messageChannel(jda, targetChannelId);
+    final String denied = PostGuard.sendDenied(channel, sourceChannelId, requester, owner);
+    if (denied != null) return "[send_to_channel refused: " + denied + "]";
+    if (filePath != null && !owner) return "[file_path uploads are owner-only]";
+    final java.io.File file = filePath == null ? null : new java.io.File(filePath);
+    if (file != null && !file.isFile()) return "[no such file: " + filePath + "]";
+    var action = file != null
+        ? channel.sendFiles(net.dv8tion.jda.api.utils.FileUpload.fromData(file, file.getName()))
+            .setContent(message.isBlank() ? null : message)
+        : channel.sendMessage(message);
+    action = action.setSuppressEmbeds(true).mentionRepliedUser(false);
+    if (cmd.has("reply_to")) {
+      action = action.setMessageReference(cmd.get("reply_to").getAsString())
+          .failOnInvalidReply(false);
+    }
+    if (!owner) {
+      action = action.setAllowedMentions(PostGuard.SAFE_MENTIONS);
+    }
+    final Message sent = action.complete();
+    postedIds.add(sent.getId());
+    PostGuard.record(sent.getId(), requesterId);
+    if (channel instanceof net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel) {
+      ConversationLogger.logResponse(message.isBlank() ? "[file] " + file.getName() : message, "post");
+    }
+    logger.info("Sent message {} to channel {}", sent.getId(), targetChannelId);
+    return null;
+  }
+
+  /**
+   * Null when the requester may bulk-delete or pin here (owner, or Manage Messages in this
+   * channel), else a refusal. These purge or pin other people's messages, so they must not be
+   * reachable by anyone who can merely talk to R.
+   */
+  private static String requireManage(final JDA jda, final String channelId,
+      final Member requester, final boolean owner) {
+    if (owner) return null;
+    final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel ch =
+        com.projects.util.MsgChannels.messageChannel(jda, channelId);
+    return requester != null
+        && ch instanceof net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel gc
+        && requester.hasPermission(gc, net.dv8tion.jda.api.Permission.MESSAGE_MANAGE)
+        ? null : "[refused: needs Manage Messages in this channel]";
+  }
+
+  /** Deletes a message; non-owners only ones R posted for them. */
+  private static String executeDeleteOwn(final JDA jda, final String channelId,
+      final JsonObject cmd, final String requesterId, final boolean owner) {
+    if (!cmd.has("message_id")) return "[delete_message needs 'message_id']";
+    final String messageId = cmd.get("message_id").getAsString();
+    final String denied = PostGuard.changeDenied(messageId, requesterId, owner);
+    if (denied != null) return "[delete_message refused: " + denied + "]";
+    final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel =
+        com.projects.util.MsgChannels.messageChannel(jda,
+            cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId);
+    if (channel == null) return "[channel not found]";
+    channel.deleteMessageById(messageId).complete();
+    logger.info("delete message {} in channel {}", messageId, channel.getId());
+    return null;
+  }
+
+  private static String executeReact(final JDA jda, final String sourceChannelId,
+      final JsonObject cmd, final Member requester, final boolean owner) {
+    final String channelId = cmd.has("channel_id")
+        ? cmd.get("channel_id").getAsString() : sourceChannelId;
+    final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel =
+        com.projects.util.MsgChannels.messageChannel(jda, channelId);
+    final String denied = PostGuard.sendDenied(channel, sourceChannelId, requester, owner);
+    if (denied != null) return channel == null ? null : "[react refused: " + denied + "]";
     final String messageId = cmd.has("message_id")
         ? cmd.get("message_id").getAsString()
         : fetchLatestMessageId(channel);
@@ -2333,19 +2455,24 @@ public final class DiscordCommandExecutor {
 
   /** Edits one of R's own previous messages in place. */
   private static String executeEditMessage(final JDA jda, final String channelId,
-      final JsonObject cmd) {
-    final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, channelId);
+      final JsonObject cmd, final String requesterId, final boolean owner) {
+    final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel =
+        com.projects.util.MsgChannels.messageChannel(jda,
+            cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId);
     if (channel == null) return null;
     if (!cmd.has("message_id") || !cmd.has("content")) {
       return "[text kept private]";
     }
+    final String denied = PostGuard.changeDenied(cmd.get("message_id").getAsString(),
+        requesterId, owner);
+    if (denied != null) return "[edit_message refused: " + denied + "]";
     try {
       final Message msg =
           channel.retrieveMessageById(cmd.get("message_id").getAsString()).complete();
       if (msg.getAuthor().getIdLong() != jda.getSelfUser().getIdLong()) {
         return "[edit_message can only edit the bot's own messages]";
       }
-      msg.editMessage(cmd.get("content").getAsString()).complete();
+      msg.editMessage(suppressUrlEmbeds(cmd.get("content").getAsString())).complete();
       return null;
     } catch (final Exception e) {
       return "[Failed to edit message: " + e.getMessage() + "]";
@@ -2648,7 +2775,8 @@ public final class DiscordCommandExecutor {
   }
 
   public record Result(String text, List<MessageEmbed> embeds, List<String> imagePaths,
-      List<String> gifUrls, boolean codingSessionStarted, boolean rebuildRequested) {
+      List<String> gifUrls, boolean codingSessionStarted, boolean rebuildRequested,
+      List<String> postedIds) {
     public boolean hasEmbeds() { return embeds != null && !embeds.isEmpty(); }
     public boolean hasText() { return text != null && !text.isEmpty(); }
     public boolean hasImages() { return imagePaths != null && !imagePaths.isEmpty(); }

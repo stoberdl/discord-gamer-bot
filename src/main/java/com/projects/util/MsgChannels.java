@@ -21,4 +21,22 @@ public final class MsgChannels {
       return null;
     }
   }
+
+  /**
+   * Any channel R can post in by id: text, news, voice-text, thread, or a cached DM. Null if none.
+   * {@link #byId} skips threads and DMs, which broke every bridge call made from one.
+   */
+  public static net.dv8tion.jda.api.entities.channel.middleman.MessageChannel messageChannel(
+      final JDA jda, final String id) {
+    if (jda == null || id == null || id.isBlank()) {
+      return null;
+    }
+    try {
+      final var guildChannel = jda.getChannelById(
+          net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel.class, id);
+      return guildChannel != null ? guildChannel : jda.getPrivateChannelById(id);
+    } catch (final NumberFormatException e) {
+      return null;
+    }
+  }
 }

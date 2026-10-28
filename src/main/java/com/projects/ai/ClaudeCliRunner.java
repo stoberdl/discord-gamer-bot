@@ -472,7 +472,42 @@ public final class ClaudeCliRunner {
   }
 
   /** Result of one @-mention chat turn: the claude session id (for reply-chain resume) and text. */
-  public record ChatTurn(String sessionId, String text) {}
+  /**
+   * One chat turn's outcome. {@code postedIds} are messages the turn already posted live through
+   * the bridge; when non-empty an empty {@code text} means "nothing more to say", not a failure.
+   */
+  public record ChatTurn(String sessionId, String text, List<String> postedIds) {
+    public ChatTurn(final String sessionId, final String text) {
+      this(sessionId, text, List.of());
+    }
+
+    /** True when the turn posted live and has no final text left to send. */
+    public boolean postedOnly() {
+      return !postedIds.isEmpty() && (text == null || text.isBlank());
+    }
+  }
+
+  /** Ends a turn whose output already went out live: the model's sign-off for "no reply". */
+  public static final String DONE_MARKER = "%%DONE%%";
+
+  /**
+   * Final text for a finished turn: {@code DONE_MARKER} stripped; blank stays blank when the turn
+   * posted live (nothing to add), else becomes "No response." as before.
+   */
+  static String finalText(final String result, final int posted) {
+    // Only a trailing marker: a blind replace could eat the closing %% of a %%CMD{..}%%DONE%%.
+    String text = result == null ? "" : result.strip();
+    final int cmdStart = text.lastIndexOf("%%CMD{");
+    if (text.endsWith("}" + DONE_MARKER) && cmdStart >= 0
+        && text.indexOf("%%", cmdStart + 6) == text.length() - DONE_MARKER.length()) {
+      // "%%CMD{..}%%DONE%%": the two share a %%, keep it as the CMD's close.
+      text = text.substring(0, text.length() - DONE_MARKER.length()) + "%%";
+    } else if (text.endsWith(DONE_MARKER)) {
+      text = text.substring(0, text.length() - DONE_MARKER.length());
+    }
+    text = text.strip();
+    return text.isEmpty() && posted == 0 ? "No response." : text;
+  }
 
   /**
    * Runs one @-mention chat turn and captures the claude {@code session_id} so a reply chain can
@@ -488,6 +523,9 @@ public final class ClaudeCliRunner {
       final String allowedTools, final String conversationContext, final String userId,
       final String resumeSessionId, final String systemPromptOverride,
       final String channelId, final String guildId) {
+    // Same person following up while their turn on this conversation is still running: stop
+    // that turn (it ends silently) so this message is handled next, with the work so far kept.
+    ChatStreamPool.interruptForFollowUp(resumeSessionId, userId);
     final Semaphore lock = lockFor(userId);
     if (!acquireUserSlot(lock)) {
       return new ChatTurn(resumeSessionId, USER_QUEUE_TIMEOUT_MESSAGE);
@@ -544,6 +582,33 @@ public final class ClaudeCliRunner {
     final String bridgeToken = DiscordBridge.issueToken(
         guildId, channelId, userId, com.projects.botconfig.AiConfig.canCode(userId));
     try {
+      // Live process first (Phase 3); null means "use the one-shot path below".
+      final ChatStreamPool.Outcome live = ChatStreamPool.runTurn(resumeSessionId, model,
+          allowedTools, persona, systemPromptOverride, conversationContext, message, userId,
+          bridgeToken, TIMEOUT_SECONDS);
+      if (live != null) {
+        final List<String> posted = DiscordBridge.postedIds(bridgeToken);
+        if (live.timedOut()) {
+          logger.warn("Claude live chat turn timed out after {}s", TIMEOUT_SECONDS);
+          return posted.isEmpty() ? new ChatTurn(resumeSessionId, "Request timed out.")
+              : new ChatTurn(resumeSessionId, "", posted);
+        }
+        if (live.died() || live.error()) {
+          // Never rerun a turn that started: it may already have posted or acted.
+          logger.warn("Claude live chat turn {}", live.died() ? "died mid-turn" : "returned an error");
+          return posted.isEmpty() ? new ChatTurn(live.sessionId(), FallbackGif.command())
+              : new ChatTurn(live.sessionId(), "", posted);
+        }
+        if (live.sessionId() != null) {
+          PersonaStore.bind(live.sessionId(), persona);
+        }
+        if (live.envelope() != null) {
+          TokenStatsFooter.record(live.sessionId(), live.envelope());
+        }
+        // Interrupted by the same person's follow-up: say nothing, the next turn answers.
+        return live.interrupted() ? new ChatTurn(live.sessionId(), "", posted)
+            : new ChatTurn(live.sessionId(), finalText(live.resultText(), posted.size()), posted);
+      }
       final ProcessBuilder pb = new ProcessBuilder(command);
       pb.directory(new File(PROJECT_DIR));
       if (bridgeToken != null && DiscordBridge.baseUrl() != null) {
@@ -592,7 +657,10 @@ public final class ClaudeCliRunner {
         stdoutThread.join(3000);
         stderrThread.join(3000);
         logger.warn("Claude CLI (chat turn) timed out after {}s. stderr: {}", TIMEOUT_SECONDS, stderr);
-        return new ChatTurn(resumeSessionId, "Request timed out.");
+        // Already posted live: a "timed out" reply (or a retry) would contradict/duplicate it.
+        final List<String> postedSoFar = DiscordBridge.postedIds(bridgeToken);
+        return postedSoFar.isEmpty() ? new ChatTurn(resumeSessionId, "Request timed out.")
+            : new ChatTurn(resumeSessionId, "", postedSoFar);
       }
       stdinThread.join(5000);
       stdoutThread.join(5000);
@@ -605,7 +673,9 @@ public final class ClaudeCliRunner {
       }
       if (process.exitValue() != 0) {
         logger.warn("Claude CLI (chat turn) exited {}: {}", process.exitValue(), stderrStr);
-        return new ChatTurn(resumeSessionId, FallbackGif.command());
+        final List<String> postedSoFar = DiscordBridge.postedIds(bridgeToken);
+        return postedSoFar.isEmpty() ? new ChatTurn(resumeSessionId, FallbackGif.command())
+            : new ChatTurn(resumeSessionId, "", postedSoFar);
       }
 
       // Parse the JSON envelope: recover session_id + the assistant's final text (result).
@@ -624,11 +694,15 @@ public final class ClaudeCliRunner {
       // Pin the character so every later turn in this chain resumes as the same one.
       PersonaStore.bind(sessionId, persona);
       TokenStatsFooter.record(sessionId, env);
-      return new ChatTurn(sessionId, result.isEmpty() ? "No response." : result);
+      final List<String> posted = DiscordBridge.postedIds(bridgeToken);
+      return new ChatTurn(sessionId, finalText(result, posted.size()), posted);
 
     } catch (final Exception e) {
       logger.error("Failed to run claude CLI (chat turn)", e);
-      return new ChatTurn(resumeSessionId, "Failed to run Claude: " + e.getMessage());
+      final List<String> postedSoFar = DiscordBridge.postedIds(bridgeToken);
+      return postedSoFar.isEmpty()
+          ? new ChatTurn(resumeSessionId, "Failed to run Claude: " + e.getMessage())
+          : new ChatTurn(resumeSessionId, "", postedSoFar);
     } finally {
       DiscordBridge.revoke(bridgeToken);
     }
@@ -831,6 +905,13 @@ public final class ClaudeCliRunner {
       + "rebuild CMD for a persona-only edit. After you save the file, give a short "
       + "in-character confirmation. If you do NOT have Edit/Write tools, say plainly you can't edit the "
       + "persona file rather than pretending you did.\n\n"
+      + "BEHAVIOUR REQUESTS - WRITE A RULE, NOT CODE:\n"
+      + "\"from now on do X\", \"always/never Y\", formats, policies, game-specific answers: write or "
+      + "edit a file in " + PROJECT_DIR + "/rules/ (one rule per <name>.md; Read rules/README.md for the "
+      + "format; first line `when: <regex>` limits it to matching messages). Rules are read fresh "
+      + "every turn: live on the next message, NO rebuild, NO Java, NO tests - do not emit a rebuild "
+      + "CMD for a rule-only edit. Change Java only when the behaviour needs a tool or event hook that "
+      + "doesn't exist. Without Edit/Write tools, say so instead of pretending.\n\n"
       + "You are a Discord bot. You are NOT Claude, NOT Claude Code, NOT an AI assistant.\n\n"
       + "PERSONA: the appended persona file is who you are for this conversation - your name, your "
       + "[text kept private]"
@@ -910,6 +991,16 @@ public final class ClaudeCliRunner {
       + "discord run '{\"action\":\"pin_message\",\"message_id\":\"123\"}'\n"
       + "It returns JSON. Auth/scope are implicit (bound to the user + channel that pinged you); you "
       + "cannot act as anyone else. If it says the bridge isn't available, just answer normally.\n"
+      + "POSTING - you are NOT limited to one reply. Everyone's turn can post live, mid-turn, with "
+      + "`discord run` (Bash) or the discord MCP tool's `run` sub (same JSON): "
+      + "{\"action\":\"send_to_channel\",\"message\":\"...\"} posts here; add \"channel_id\" to post in "
+      + "another channel (ids are in the server context and the [ids: ...] line), \"reply_to\":"
+      + "\"<message id>\" to reply to any message (recent messages show [id:...]). Each send is its own "
+      + "message and returns its message_ids, so 'send multiple messages', 'reply to him not me', "
+      + "'post it in #x' are all just sends. Also react / edit_message / delete_message on messages "
+      + "you posted. Non-owners: max 5 sends a turn, only where the asker can post, no @everyone. "
+      + "If you already posted everything you meant to say, end your turn with exactly %%DONE%% "
+      + "and no other text - then no extra reply is sent under the trigger message.\n"
       + "PREFER `discord run` over emitting %%CMD blocks when the outcome matters: it executes NOW and "
       + "tells you whether it worked, so you can verify and retry within the same turn. %%CMD blocks "
       + "only run after your turn ends and you never see the result. The same confirmation rules for "
@@ -1462,6 +1553,9 @@ public final class ClaudeCliRunner {
       if (mcpConfig.exists()) {
         cmd.add("--mcp-config");
         cmd.add(mcpConfig.getAbsolutePath());
+        // Only mcp.json's servers. Without this a full claude.ai login also hands every chatter
+        // the account's connectors (Google Drive share/trash, Docs...), which --tools can't limit.
+        cmd.add("--strict-mcp-config");
       }
     }
     cmd.add("--dangerously-skip-permissions");

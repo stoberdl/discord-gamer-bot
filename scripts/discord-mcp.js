@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-const READ_SUBS = ['search', 'fetch', 'history', 'get-image', 'lol', 'ens'];
+const READ_SUBS = ['search', 'fetch', 'history', 'get-image', 'lol', 'ens', 'run'];
 
 /** Builds the bridge payload for a whitelisted sub, or throws on a bad one. */
 function buildPayload(sub, args) {
@@ -26,6 +26,10 @@ function buildPayload(sub, args) {
       p.action = 'get_image';
       p[(a[0] || '').startsWith('http') ? 'url' : 'message_id'] = a[0] || '';
       break;
+    case 'run':
+      p.action = 'run_command';
+      p.command = json(a[0]);
+      break;
     case 'lol':
     case 'ens':
       p.action = sub === 'lol' ? 'league' : 'enshrouded';
@@ -40,7 +44,12 @@ function buildPayload(sub, args) {
 
 async function callBridge(sub, args) {
   const url = process.env.DISCORD_BRIDGE_URL;
-  const token = process.env.DISCORD_BRIDGE_TOKEN;
+  // Long-lived chat processes pass a token file the bot rewrites each turn (current speaker).
+  let token = process.env.DISCORD_BRIDGE_TOKEN;
+  const tokenFile = process.env.DISCORD_BRIDGE_TOKEN_FILE;
+  if (tokenFile) {
+    try { token = require('fs').readFileSync(tokenFile, 'utf8').trim(); } catch (e) {  }
+  }
   if (!url || !token) return 'discord bridge is not available in this context (no token)';
   const res = await fetch(url, {
     method: 'POST',
@@ -53,11 +62,15 @@ async function callBridge(sub, args) {
 const TOOL = {
   name: 'discord',
   description:
-    '[text kept private]' +
+    'Live Discord tools through the bot. sub is one of: ' +
     'search ["text", limit?] | fetch [message_id] | history [limit?] | get-image [message_id|url] ' +
     '(then Read the returned path) | lol [op, json?] (ops: account rank matches match timeline build ' +
     '[text kept private]' +
-    '[text kept private]' +
+    'update log settings set game; see the ENSHROUDED sections of your instructions) | ' +
+    'run [command-json] - post live: {"action":"send_to_channel","message":"..","channel_id"?:"..",' +
+    '"reply_to"?:"<message id>"} (returns message_ids; several sends = several messages), ' +
+    '{"action":"react","message_id":"..","emoji":".."}, {"action":"edit_message","message_id":"..",' +
+    '"content":".."}, {"action":"delete_message","message_id":".."}. args is the list of positional args, json args as a JSON string, ' +
     'e.g. sub "lol", args ["rank", "{\\"id\\":\\"Player7#Soe\\"}"].',
   inputSchema: {
     type: 'object',

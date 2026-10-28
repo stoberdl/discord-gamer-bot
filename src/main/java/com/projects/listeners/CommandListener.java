@@ -567,7 +567,7 @@ public class CommandListener extends ListenerAdapter {
         com.projects.ai.ChatSessionStore.putChannelSession(channelId, newSessionId);
 
         final var result = com.projects.ai.DiscordCommandExecutor.parseAndExecute(
-            response, event.getJDA(), channelId, member, null);
+            response, event.getJDA(), channelId, member, null, userId);
 
         if (ackFailed(ack)) {
           logger.warn("[slash-member9] ack failed for {} ({}ms old), sending answer by DM",
@@ -619,7 +619,8 @@ public class CommandListener extends ListenerAdapter {
         }
 
         if (!sentSomething) {
-          event.getHook().sendMessage("...").queue();
+          // A turn that posted live still has to finish the deferred interaction.
+          event.getHook().sendMessage(turn.postedIds().isEmpty() ? "..." : "-# posted ↑").queue();
         }
       } catch (final Exception e) {
         logger.error("[slash-member9] failed for {}", requesterName, e);

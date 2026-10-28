@@ -20,6 +20,7 @@ add a doc for it here and a row to the index below.
 | Doc | Feature | Main code |
 |---|---|---|
 | [ready-check.md](ready-check.md) | Ready checks: `/ready`, `r`/`r in X`/`r at X`, buttons, modals, saved configs, voice auto-ready, Supabase recovery | `Bot`, `ReadyCheck*`, `readycheck/**`, Button/Modal/SelectionMenu/Command listeners |
+| [chat-routing.md](chat-routing.md) | How a Discord message becomes an AI reply: addressing, filters, context building, sessions, footers, logging, live posts, house rules (`rules/`) | `listeners/MessageListener`, `ai/ServerContextBuilder`, filters, stores |
 | [claude-cli.md](claude-cli.md) | Running the `claude` CLI: command building, tool lists, models, concurrency, limits, usage/quota | `ai/ClaudeCliRunner`, `ClaudeSessionLimitManager`, `ClaudeUsageMonitor`, `CcquotaTracker` |
 | [discord-tools.md](discord-tools.md) | The AI's Discord tool surface: commands the model can run, permission gates, the MCP bridge | `ai/DiscordCommandExecutor`, `BotSlashExecutor`, `DiscordBridge`, `scripts/discord-mcp.js` |
 | [schedulers.md](schedulers.md) | Timed jobs: daily messages, nightly compaction, reminders, game of the day, startup queue, icon/rename | `ai/*Scheduler`, `Reminder*`, `GameOfTheDayProvider`, `StartupMessageQueue`, ... |

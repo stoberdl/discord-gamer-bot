@@ -210,6 +210,28 @@ public final class ClaudeStreamSession implements AutoCloseable {
     }
   }
 
+  /**
+   * Starts an UNTRACKED session from a prebuilt command: chat's {@code ChatStreamPool} manages
+   * its own processes, so coding's LIVE map, MAX_LIVE cap and idle reaper never see these.
+   * {@code env} is added to the process environment.
+   */
+  public static ClaudeStreamSession spawn(final String key, final List<String> cmd,
+      final java.util.Map<String, String> env, final String model) throws java.io.IOException {
+    final ProcessBuilder pb = new ProcessBuilder(cmd);
+    pb.directory(new File(AppPaths.PROJECT_DIR));
+    pb.environment().putAll(env);
+    final Process p = pb.start();
+    final ClaudeStreamSession s = new ClaudeStreamSession(key, p, model);
+    Thread.startVirtualThread(s::readLoop);
+    Thread.startVirtualThread(() -> s.drainStderr(p));
+    return s;
+  }
+
+  /** Millis of the last turn start or stream event. */
+  public long lastActivityMs() {
+    return lastActivityMs;
+  }
+
   /** Closes any live process for a thread. Safe to call when there isn't one. */
   public static void closeThread(final String threadId) {
     final ClaudeStreamSession s = LIVE.remove(threadId);
