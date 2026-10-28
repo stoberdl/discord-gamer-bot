@@ -565,6 +565,28 @@ public final class ClaudeCliRunner {
         && !k.startsWith("DISCORD_BRIDGE"));
   }
 
+  /** The chat command with streamed output (json -> stream-json + --verbose) for live status. */
+  static List<String> progressCommand(final List<String> cmd) {
+    final List<String> out = new ArrayList<>(cmd);
+    final int of = out.indexOf("--output-format");
+    if (of >= 0 && of + 1 < out.size() && "json".equals(out.get(of + 1))) {
+      out.set(of + 1, "stream-json");
+      out.add(of + 2, "--verbose");
+    }
+    return out;
+  }
+
+  
+  static String resultLine(final String raw) {
+    String last = null;
+    for (final String line : raw.split("\n")) {
+      if (line.startsWith("{") && line.contains("\"type\":\"result\"")) {
+        last = line;
+      }
+    }
+    return last != null ? last : raw;
+  }
+
   /** Ends a turn whose output already went out live: the model's sign-off for "no reply". */
   public static final String DONE_MARKER = "%%DONE%%";
 
@@ -723,7 +745,10 @@ public final class ClaudeCliRunner {
         return live.interrupted() ? new ChatTurn(live.sessionId(), "", posted)
             : new ChatTurn(live.sessionId(), finalText(live.resultText(), posted.size()), posted);
       }
-      final ProcessBuilder pb = new ProcessBuilder(command);
+      // Stream the turn so the status can follow what it's doing; the final "result" event is
+      // the same envelope --output-format json used to print.
+      final String statusKey = TaskStatus.currentKey();
+      final ProcessBuilder pb = new ProcessBuilder(progressCommand(command));
       pb.directory(new File(PROJECT_DIR));
       if (allowedTools != null && isLockedDown(allowedTools)) {
         scrubSecrets(pb.environment());
@@ -751,6 +776,7 @@ public final class ClaudeCliRunner {
             new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
           String line;
           while ((line = reader.readLine()) != null) {
+            TaskStatus.progress(statusKey, line);
             if (!stdout.isEmpty()) stdout.append("\n");
             stdout.append(line);
           }
@@ -796,7 +822,7 @@ public final class ClaudeCliRunner {
       }
 
       // Parse the JSON envelope: recover session_id + the assistant's final text (result).
-      final String raw = stdout.toString().trim();
+      final String raw = resultLine(stdout.toString().trim());
       final int jsonStart = raw.indexOf('{');
       if (jsonStart < 0) {
         logger.warn("Claude CLI (chat turn) produced no JSON envelope");

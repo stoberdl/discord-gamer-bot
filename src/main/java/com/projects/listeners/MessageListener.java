@@ -1205,12 +1205,9 @@ public final class MessageListener extends ListenerAdapter {
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
             "mention", event.getChannel().getId(), userId);
         if (event.isFromGuild()) {
-          final boolean publicChannel = AiConfig.isOpusGuild(event.getGuild().getId())
-              && event.getGuild().getPublicRole().hasPermission(event.getGuildChannel(),
-                  net.dv8tion.jda.api.Permission.VIEW_CHANNEL);
-          com.projects.ai.TaskStatus.begin(event.getJDA(), event.getMessageId(),
-              publicChannel ? com.projects.ai.TaskStatus.label(requesterName, mentionText)
-                  : "working for " + requesterName);
+          // General statement only, never who asked or what they wrote (visible in every
+          // server); the CLI stream then updates it per tool call (TaskStatus.progress).
+          com.projects.ai.TaskStatus.begin(event.getJDA(), event.getMessageId(), "💭 thinking");
         }
         final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
             finalPrompt, finalModel, allowedTools, conversationContext, userId, resumeSessionId,
@@ -1942,7 +1939,7 @@ public final class MessageListener extends ListenerAdapter {
           } catch (final Exception ignored) {
             // left the server: run without a member
           }
-          com.projects.ai.TaskStatus.begin(jda, key, "verifying the rebuild");
+          com.projects.ai.TaskStatus.begin(jda, key, "🔁 verifying the rebuild");
         }
         logger.info("[RESUME] continuing session {} in {} after rebuild (chain {})",
             p.sessionId(), p.channelId(), p.chain());

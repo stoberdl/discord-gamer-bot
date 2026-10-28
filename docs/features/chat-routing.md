@@ -501,3 +501,10 @@ returns. Only silence between tool calls counts as hung; a stuck tool is still b
   Rich Presence).
 - **`%%DONE%%` with nothing posted** now stays silent (was "No response.").
 - **`rules/act-first.md`** (always on): try before saying "can't"/"who?", one request one answer.
+- **Status while working (revised same evening)**: no names or request text. The mention turn
+  starts as `💭 thinking`; the one-shot chat CLI now runs with `--output-format stream-json
+  --verbose` (`ClaudeCliRunner.progressCommand`; `resultLine` picks the final `result` event, the
+  same envelope as before) and `TaskStatus.progress` turns each tool call into a general statement
+  (`describe`: 🔎 searching the web, 📂 reading files, ✏️ editing code, 🧪 running tests, 📜 checking
+  logs, 💬 posting in Discord...). Shown as `<session%>% <statement> (<elapsed>)`, e.g.
+  `73% 🧪 running tests (2m)`, re-applied every 15 s while any turn runs so the timer moves.
