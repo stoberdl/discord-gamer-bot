@@ -140,10 +140,17 @@ public final class MessageListener extends ListenerAdapter {
     if (channel == null) {
       return false;
     }
+    // Attachments (screenshots, gifs) used to be dropped: an image-only reply arrived as
+    // "(no text)". Their links go along with the quote.
+    final String attachments = dm.getAttachments().stream()
+        .map(net.dv8tion.jda.api.entities.Message.Attachment::getUrl)
+        .collect(java.util.stream.Collectors.joining("\n"));
     final String replyText = getEffectiveContent(dm);
     final String quoted = replyText.isBlank() ? "> (no text)"
         : replyText.lines().map(line -> "> " + line).collect(java.util.stream.Collectors.joining("\n"));
-    final String body = "📬 **" + dm.getAuthor().getName() + "** replied to their DM:\n" + quoted;
+    final String body = "📬 **" + dm.getAuthor().getName() + "** replied to their DM:\n"
+        + (replyText.isBlank() && !attachments.isEmpty() ? "" : quoted)
+        + (attachments.isEmpty() ? "" : (replyText.isBlank() ? "" : "\n") + attachments);
     channel.retrieveMessageById(origin.messageId()).queue(
         original -> original.reply(body).queue(),
         err -> channel.sendMessage(body).queue());
@@ -1219,6 +1226,7 @@ public final class MessageListener extends ListenerAdapter {
           // server); the CLI stream then updates it per tool call (TaskStatus.progress).
           com.projects.ai.TaskStatus.begin(event.getJDA(), event.getMessageId(), "💭 thinking");
         }
+        com.projects.ai.DiscordBridge.setTrigger(event.getMessageId());
         final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
             finalPrompt, finalModel, allowedTools, conversationContext, userId, resumeSessionId,
             finalFlairOverride ? ClaudeCliRunner.FLAIR_OVERRIDE_PROMPT : null,
@@ -1331,6 +1339,7 @@ public final class MessageListener extends ListenerAdapter {
               event.getChannel(), userId, requesterName + ": " + mentionText);
         }
       } finally {
+        com.projects.ai.DiscordBridge.setTrigger(null);
         com.projects.ai.TaskStatus.end(event.getMessageId());
         typingStop.set(true);
         if (tempImageFile != null && tempImageFile.exists()) {
@@ -1685,9 +1694,15 @@ public final class MessageListener extends ListenerAdapter {
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
             "queued-mention", channel.getId(), userId);
         final String preEditFingerprint = com.projects.ai.ChatRebuildTrigger.snapshot(userId);
-        final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
+        com.projects.ai.DiscordBridge.setTrigger(originalMessage.getId());
+        final ClaudeCliRunner.ChatTurn turn;
+        try {
+          turn = ClaudeCliRunner.runChatTurn(
             promptText, model, allowedTools, conversationContext, userId, null, null,
             channel.getId(), channel.getGuild().getId());
+        } finally {
+          com.projects.ai.DiscordBridge.setTrigger(null);
+        }
         final String response = turn.text();
         final String sessionId = turn.sessionId();
 
@@ -1956,6 +1971,7 @@ public final class MessageListener extends ListenerAdapter {
         final String pre = com.projects.ai.ChatRebuildTrigger.snapshot(p.userId());
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
             "rebuild-resume", p.channelId(), p.userId());
+        com.projects.ai.DiscordBridge.setTrigger(p.messageId());
         final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
             com.projects.ai.RebuildResume.prompt(p), p.model(),
             AiConfig.getChatToolsFlag(p.userId()), null, p.userId(), p.sessionId(), null,
@@ -2009,6 +2025,7 @@ public final class MessageListener extends ListenerAdapter {
       } catch (final Exception e) {
         logger.warn("[RESUME] failed: {}", e.toString());
       } finally {
+        com.projects.ai.DiscordBridge.setTrigger(null);
         com.projects.ai.TaskStatus.end(key);
       }
     });

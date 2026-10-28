@@ -57,7 +57,19 @@ public final class DiscordBridge {
       java.util.Set.of("send_to_channel", "react", "edit_message", "delete_message");
 
   /** The user/channel/permission a given token is authorized to act as. */
-  public record Scope(String guildId, String channelId, String userId, boolean fullTools) {}
+  public record Scope(String guildId, String channelId, String userId, boolean fullTools,
+      String triggerMessageId) {}
+
+  
+  private static final ThreadLocal<String> TRIGGER = new ThreadLocal<>();
+
+  public static void setTrigger(final String messageId) {
+    if (messageId == null) {
+      TRIGGER.remove();
+    } else {
+      TRIGGER.set(messageId);
+    }
+  }
 
   private DiscordBridge() {}
 
@@ -91,7 +103,7 @@ public final class DiscordBridge {
       return null;
     }
     final String token = UUID.randomUUID().toString().replace("-", "");
-    TOKENS.put(token, new Scope(guildId, channelId, userId, fullTools));
+    TOKENS.put(token, new Scope(guildId, channelId, userId, fullTools, TRIGGER.get()));
     return token;
   }
 
@@ -365,7 +377,8 @@ public final class DiscordBridge {
         }
       }
       final DiscordCommandExecutor.Result result = DiscordCommandExecutor.parseAndExecute(
-          "%%CMD" + cmd + "%%", jda, scope.channelId(), member, null, scope.userId());
+          "%%CMD" + cmd + "%%", jda, scope.channelId(), member, scope.triggerMessageId(),
+          scope.userId());
       // A refused/failed send gives its reserved slot back.
       if ("send_to_channel".equals(act) && result.postedIds().isEmpty() && SENDS.containsKey(token)) {
         SENDS.get(token).decrementAndGet();
