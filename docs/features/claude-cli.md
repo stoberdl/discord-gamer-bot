@@ -255,3 +255,10 @@ starboard, league/rivals/apex/letterboxd/pepito pollers) stays.
 - Sandboxed Bash can't reach the loopback bridge; the prompt tells the model to use the discord
   MCP tool when the helper is refused.
   owner's transcripts should be rotated.
+
+## Died-turn retry (2026-10-28)
+
+`runChatTurn` re-runs a live chat turn once when the claude process DIED mid-turn (killed by `re`,
+crashed) and had posted nothing yet. The caller still sets the reply reference, so a message queued
+behind a wedged turn gets its answer in reply format instead of a fallback gif. Turns that already
+posted, and plain API errors, are never rerun. See `ClaudeCliRunner.shouldRetryDied`.

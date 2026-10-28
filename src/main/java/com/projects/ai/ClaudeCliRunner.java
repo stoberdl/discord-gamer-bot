@@ -601,6 +601,36 @@ public final class ClaudeCliRunner {
       final String allowedTools, final String conversationContext, final String userId,
       final String resumeSessionId, final String systemPromptOverride,
       final String channelId, final String guildId) {
+    ChatTurn turn = runChatTurnOnce(message, model, allowedTools, conversationContext, userId,
+        resumeSessionId, systemPromptOverride, channelId, guildId);
+    if (shouldRetryDied(LAST_TURN_DIED.get(), turn)) {
+      logger.warn("[QUEUE] turn died before answering - retrying once so the message still gets its reply");
+      try {
+        Thread.sleep(1500);
+      } catch (final InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return turn;
+      }
+      turn = runChatTurnOnce(message, model, allowedTools, conversationContext, userId,
+          resumeSessionId, systemPromptOverride, channelId, guildId);
+    }
+    return turn;
+  }
+
+  /** Set by the live-chat path when the claude process ended mid-turn (killed, crashed). */
+  private static final ThreadLocal<Boolean> LAST_TURN_DIED = ThreadLocal.withInitial(() -> false);
+
+  /** True when a turn died with nothing posted: safe to run again, it never acted. */
+  static boolean shouldRetryDied(final boolean died, final ChatTurn turn) {
+    return died && turn != null && (turn.postedIds() == null || turn.postedIds().isEmpty())
+        && FallbackGif.isFallback(turn.text());
+  }
+
+  private static ChatTurn runChatTurnOnce(final String message, final String model,
+      final String allowedTools, final String conversationContext, final String userId,
+      final String resumeSessionId, final String systemPromptOverride,
+      final String channelId, final String guildId) {
+    LAST_TURN_DIED.set(false);
     // Same person following up while their turn on this conversation is still running: stop
     // that turn (it ends silently) so this message is handled next, with the work so far kept.
     ChatStreamPool.interruptForFollowUp(resumeSessionId, userId);
@@ -674,6 +704,7 @@ public final class ClaudeCliRunner {
         if (live.died() || live.error()) {
           // Never rerun a turn that started: it may already have posted or acted.
           logger.warn("Claude live chat turn {}", live.died() ? "died mid-turn" : "returned an error");
+          LAST_TURN_DIED.set(live.died());
           return posted.isEmpty() ? new ChatTurn(live.sessionId(), FallbackGif.command())
               : new ChatTurn(live.sessionId(), "", posted);
         }

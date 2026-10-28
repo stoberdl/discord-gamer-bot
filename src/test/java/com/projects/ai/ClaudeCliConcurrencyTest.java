@@ -38,4 +38,15 @@ class ClaudeCliConcurrencyTest {
     assertTrue(!ClaudeCliRunner.USER_QUEUE_TIMEOUT_MESSAGE.contains("already have a request"),
         "second message from a user should queue, not be rejected as already running");
   }
+
+  
+  @Test
+  void diedTurnWithNothingPostedIsRetried() {
+    final var fallback = new ClaudeCliRunner.ChatTurn("s", FallbackGif.command());
+    assertTrue(ClaudeCliRunner.shouldRetryDied(true, fallback));
+    assertTrue(!ClaudeCliRunner.shouldRetryDied(false, fallback), "plain API error is not a kill");
+    assertTrue(!ClaudeCliRunner.shouldRetryDied(true,
+        new ClaudeCliRunner.ChatTurn("s", "", java.util.List.of("1"))), "already posted: never rerun");
+    assertTrue(!ClaudeCliRunner.shouldRetryDied(true, new ClaudeCliRunner.ChatTurn("s", "hi")));
+  }
 }
