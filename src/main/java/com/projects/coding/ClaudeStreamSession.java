@@ -115,6 +115,9 @@ public final class ClaudeStreamSession implements AutoCloseable {
   private volatile String sessionId;
   private volatile long lastActivityMs = System.currentTimeMillis();
   private volatile String currentActivity = "starting";
+  /** tool_use blocks still waiting on their tool_result this turn. */
+  private final java.util.concurrent.atomic.AtomicInteger toolsInFlight =
+      new java.util.concurrent.atomic.AtomicInteger();
 
   private ClaudeStreamSession(final String threadId, final Process process,
       final String startedModel) {
@@ -232,6 +235,11 @@ public final class ClaudeStreamSession implements AutoCloseable {
     return s;
   }
 
+  /** True while a tool call is running (silence then is the tool working, not a hang). */
+  public boolean isToolRunning() {
+    return toolsInFlight.get() > 0;
+  }
+
   /** Millis of the last turn start or stream event. */
   public long lastActivityMs() {
     return lastActivityMs;
@@ -345,6 +353,7 @@ public final class ClaudeStreamSession implements AutoCloseable {
       return false;
     }
     turnRunning.set(true);
+    toolsInFlight.set(0);
     lastActivityMs = System.currentTimeMillis();
     currentActivity = "thinking";
     return true;
@@ -452,6 +461,7 @@ public final class ClaudeStreamSession implements AutoCloseable {
                   ? c.getAsJsonObject("input") : new JsonObject();
               currentActivity = name + (in.has("file_path")
                   ? " " + str(in, "file_path") : "");
+              toolsInFlight.incrementAndGet();
               l.onToolUse(name, in);
             }
             default -> {  }
@@ -465,6 +475,7 @@ public final class ClaudeStreamSession implements AutoCloseable {
           }
           final JsonObject c = el.getAsJsonObject();
           if ("tool_result".equals(str(c, "type"))) {
+            toolsInFlight.updateAndGet(n -> Math.max(0, n - 1));
             l.onToolResult(flatten(c.get("content")),
                 c.has("is_error") && c.get("is_error").getAsBoolean());
           }
@@ -472,6 +483,7 @@ public final class ClaudeStreamSession implements AutoCloseable {
       }
       case "result" -> {
         turnRunning.set(false);
+        toolsInFlight.set(0);
         currentActivity = "idle";
         if (sessionId == null) {
           sessionId = str(e, "session_id");

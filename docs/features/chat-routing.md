@@ -482,3 +482,6 @@ forward block, image fallback), `handleAiChat` (resume precedence, the `%%ASK` p
 ## Hung live process
 `ChatStreamPool.awaitTurn` polls every 5s and abandons a live turn after `STALL_MS` (4 min) with no
 stream output (instead of the full 20 min `TIMEOUT_SECONDS`), then interrupts + closes the process so
+The stall check is skipped while a tool call is in flight (`ClaudeStreamSession.isToolRunning`:
+tool_use seen, its tool_result not yet), because a long Bash/build/ens update prints nothing until it
+returns. Only silence between tool calls counts as hung; a stuck tool is still bounded by the 20 min

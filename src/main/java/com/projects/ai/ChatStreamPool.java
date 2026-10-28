@@ -214,7 +214,7 @@ public final class ChatStreamPool {
         return null;
       }
       started = true;
-      final boolean finished = awaitTurn(done, live.session::lastActivityMs, deadline);
+      final boolean finished = awaitTurn(done, live.session::lastActivityMs, live.session::isToolRunning, deadline);
       final String sid = live.session.sessionId() != null
           ? live.session.sessionId() : resumeSessionId;
       if (!finished) {
@@ -302,9 +302,13 @@ public final class ChatStreamPool {
   /** A live turn that prints nothing for this long is hung, not thinking. */
   static final long STALL_MS = 4 * 60 * 1000L;
 
-  
+  /**
+   * Waits for the turn to end; false on the deadline or when the stream goes silent too long
+   * while no tool call is in flight.
+   */
   static boolean awaitTurn(final CountDownLatch done, final java.util.function.LongSupplier lastActivityMs,
-      final long deadline) throws InterruptedException {
+      final java.util.function.BooleanSupplier toolRunning, final long deadline)
+      throws InterruptedException {
     while (true) {
       final long left = remaining(deadline);
       if (left <= 0) {
@@ -313,7 +317,8 @@ public final class ChatStreamPool {
       if (done.await(Math.min(left, TimeUnit.SECONDS.toNanos(5)), TimeUnit.NANOSECONDS)) {
         return true;
       }
-      if (System.currentTimeMillis() - lastActivityMs.getAsLong() > STALL_MS) {
+      if (!toolRunning.getAsBoolean()
+          && System.currentTimeMillis() - lastActivityMs.getAsLong() > STALL_MS) {
         logger.warn("[CHAT-STREAM] no output for {}s - treating turn as hung", STALL_MS / 1000);
         return false;
       }

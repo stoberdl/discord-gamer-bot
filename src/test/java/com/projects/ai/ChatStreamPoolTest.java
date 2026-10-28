@@ -71,7 +71,7 @@ class ChatStreamPoolTest {
     final long stale = System.currentTimeMillis() - ChatStreamPool.STALL_MS - 1000;
     final long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(20);
     org.junit.jupiter.api.Assertions.assertFalse(
-        ChatStreamPool.awaitTurn(done, () -> stale, deadline));
+        ChatStreamPool.awaitTurn(done, () -> stale, () -> false, deadline));
   }
 
   @org.junit.jupiter.api.Test
@@ -80,6 +80,18 @@ class ChatStreamPoolTest {
     done.countDown();
     final long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(1);
     org.junit.jupiter.api.Assertions.assertTrue(
-        ChatStreamPool.awaitTurn(done, System::currentTimeMillis, deadline));
+        ChatStreamPool.awaitTurn(done, System::currentTimeMillis, () -> false, deadline));
+  }
+
+  @org.junit.jupiter.api.Test
+  void awaitTurnWaitsOutSilentToolCall() throws Exception {
+    final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+    final long stale = System.currentTimeMillis() - ChatStreamPool.STALL_MS - 1000;
+    final long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(300);
+    // Silent past STALL_MS but a tool is running: it rides to the deadline instead of bailing.
+    final long t0 = System.nanoTime();
+    org.junit.jupiter.api.Assertions.assertFalse(
+        ChatStreamPool.awaitTurn(done, () -> stale, () -> true, deadline));
+    org.junit.jupiter.api.Assertions.assertTrue(System.nanoTime() - t0 >= 250_000_000L);
   }
 }

@@ -1647,6 +1647,7 @@ public final class MessageListener extends ListenerAdapter {
         final String model = opusGuild ? "opus" : "sonnet";
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
             "queued-mention", channel.getId(), userId);
+        final String preEditFingerprint = com.projects.ai.ChatRebuildTrigger.snapshot(userId);
         final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
             promptText, model, allowedTools, conversationContext, userId, null, null,
             channel.getId(), channel.getGuild().getId());
@@ -1713,6 +1714,11 @@ public final class MessageListener extends ListenerAdapter {
         }
         adoptLivePosts(channel, turn.postedIds(), sessionId,
             !result.hasText() || result.text().isBlank());
+        if (com.projects.ai.ChatRebuildTrigger.shouldRebuild(result.rebuildRequested(),
+            preEditFingerprint, com.projects.ai.ChatRebuildTrigger.snapshot(userId))) {
+          com.projects.ai.ChatRebuildTrigger.fireAfterReply(channel, userId,
+              userName + ": " + promptText);
+        }
         // Answered for real - clear the :patrick: queued marker if it was set.
         final var patrick = com.projects.ai.QueueEmoji.find(channel.getGuild());
         if (patrick != null) {

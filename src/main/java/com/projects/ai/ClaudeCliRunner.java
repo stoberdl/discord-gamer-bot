@@ -73,6 +73,10 @@ public final class ClaudeCliRunner {
   /** Blocks until this user's previous turn finishes; false only if the wait timed out. */
   private static boolean acquireUserSlot(final Semaphore lock) {
     try {
+      if (lock.tryAcquire()) {
+        return true;
+      }
+      logger.warn("[QUEUE] user slot busy, waiting for the previous turn to finish");
       return lock.tryAcquire(userQueueWaitSeconds(), TimeUnit.SECONDS);
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
