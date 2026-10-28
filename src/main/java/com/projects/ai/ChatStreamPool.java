@@ -214,7 +214,7 @@ public final class ChatStreamPool {
         return null;
       }
       started = true;
-      final boolean finished = done.await(remaining(deadline), TimeUnit.NANOSECONDS);
+      final boolean finished = awaitTurn(done, live.session::lastActivityMs, deadline);
       final String sid = live.session.sessionId() != null
           ? live.session.sessionId() : resumeSessionId;
       if (!finished) {
@@ -297,6 +297,27 @@ public final class ChatStreamPool {
       }
     }
     return sb.toString().strip();
+  }
+
+  /** A live turn that prints nothing for this long is hung, not thinking. */
+  static final long STALL_MS = 4 * 60 * 1000L;
+
+  
+  static boolean awaitTurn(final CountDownLatch done, final java.util.function.LongSupplier lastActivityMs,
+      final long deadline) throws InterruptedException {
+    while (true) {
+      final long left = remaining(deadline);
+      if (left <= 0) {
+        return done.getCount() == 0;
+      }
+      if (done.await(Math.min(left, TimeUnit.SECONDS.toNanos(5)), TimeUnit.NANOSECONDS)) {
+        return true;
+      }
+      if (System.currentTimeMillis() - lastActivityMs.getAsLong() > STALL_MS) {
+        logger.warn("[CHAT-STREAM] no output for {}s - treating turn as hung", STALL_MS / 1000);
+        return false;
+      }
+    }
   }
 
   /** Waits for {@code live}'s turn (until the deadline) and closes it. False on timeout. */

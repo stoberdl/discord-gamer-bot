@@ -478,3 +478,7 @@ forward block, image fallback), `handleAiChat` (resume precedence, the `%%ASK` p
   instead of "Request timed out."/the fallback gif, so nothing is retried or duplicated.
 
 ## House rules (`rules/*.md`, `ai/RuleStore`, 2026-10-28)
+
+## Hung live process
+`ChatStreamPool.awaitTurn` polls every 5s and abandons a live turn after `STALL_MS` (4 min) with no
+stream output (instead of the full 20 min `TIMEOUT_SECONDS`), then interrupts + closes the process so

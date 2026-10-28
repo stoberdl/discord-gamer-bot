@@ -64,4 +64,22 @@ class ChatStreamPoolTest {
     assertEquals("hi", new ChatStreamPool.Outcome("s", env, false, false).resultText());
     assertEquals("", new ChatStreamPool.Outcome("s", null, false, true).resultText());
   }
+
+  @org.junit.jupiter.api.Test
+  void awaitTurnGivesUpOnSilentStream() throws Exception {
+    final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+    final long stale = System.currentTimeMillis() - ChatStreamPool.STALL_MS - 1000;
+    final long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(20);
+    org.junit.jupiter.api.Assertions.assertFalse(
+        ChatStreamPool.awaitTurn(done, () -> stale, deadline));
+  }
+
+  @org.junit.jupiter.api.Test
+  void awaitTurnReturnsTrueWhenDone() throws Exception {
+    final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+    done.countDown();
+    final long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(1);
+    org.junit.jupiter.api.Assertions.assertTrue(
+        ChatStreamPool.awaitTurn(done, System::currentTimeMillis, deadline));
+  }
 }
