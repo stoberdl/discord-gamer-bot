@@ -145,7 +145,8 @@ public final class RebuildSummaryReporter {
 
   private static void runReport(final JDA jda) {
     if (!Files.exists(REQUEST_FILE)) {
-      return;    }
+      return; // not a !rebuild restart - nothing to report
+    }
     final String request = readRequest();
     final String userId = parseRequestField(request, "userId");
     final String channelId = parseRequestField(request, "channelId");
@@ -329,7 +330,7 @@ public final class RebuildSummaryReporter {
   // ── state files ──────────────────────────────────────────────────────────
 
   /** Opens (or reuses) the DM channel to the rebuild requester, or null if it can't. */
-  private static MessageChannel resolveDmChannel(final JDA jda, final String userId) {
+  static MessageChannel resolveDmChannel(final JDA jda, final String userId) {
     if (userId == null || userId.isBlank()) {
       return null;
     }

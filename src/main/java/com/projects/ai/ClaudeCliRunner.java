@@ -557,6 +557,24 @@ public final class ClaudeCliRunner {
     AUTOMATION_SETTINGS = "{\"permissions\":{\"deny\":[" + deny + "]}}";
   }
 
+  /**
+   * Settings for the background code reviewer: the automation Edit/Write fences plus the
+   * lockdown Read denies (secrets, ~/.gamer-bot, ~/.claude, ~/.ssh...), since the code it reads
+   * is bot-written and can carry chatter text.
+   */
+  static String reviewSettings() {
+    final com.google.gson.JsonArray deny = new com.google.gson.JsonArray();
+    for (final String s : new String[] {AUTOMATION_SETTINGS, LOCKDOWN_SETTINGS}) {
+      com.google.gson.JsonParser.parseString(s).getAsJsonObject().getAsJsonObject("permissions")
+          .getAsJsonArray("deny").forEach(deny::add);
+    }
+    final com.google.gson.JsonObject perms = new com.google.gson.JsonObject();
+    perms.add("deny", deny);
+    final com.google.gson.JsonObject root = new com.google.gson.JsonObject();
+    root.add("permissions", perms);
+    return root.toString();
+  }
+
   
   static boolean isLockedDown(final String allowedTools) {
     return !java.util.Arrays.asList(allowedTools.split(",")).contains("Edit");
