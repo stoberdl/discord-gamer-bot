@@ -15,18 +15,20 @@ class ThinkingFlagTest {
   }
 
   @Test
-  void ultrathinkIsMaxEffort() {
-    final List<String> cmd = ClaudeCliRunner.buildCommand("sonnet-ultrathink", null, null, "x",
-        null, null, false);
-    assertFalse(cmd.contains("--ultrathink"));
-    assertEquals("max", effortOf(cmd));
+  void plainSonnetDefaultsToHighEffort() {
+    assertEquals("high", effortOf(ClaudeCliRunner.buildCommand("sonnet", null, null, "x",
+        null, null, false)));
+    assertEquals("medium", effortOf(ClaudeCliRunner.buildCommand("opus-medium", null, null, "x",
+        null, null, false)));
+    assertEquals(null, effortOf(ClaudeCliRunner.buildCommand("haiku", null, null, "x",
+        null, null, false)));
   }
 
   @Test
-  void thinkIsHighEffort() {
+  void thinkIsMediumEffort() {
     final List<String> cmd = ClaudeCliRunner.buildCommand("sonnet-think", null, null, "x",
         null, null, false);
     assertFalse(cmd.contains("--think"));
-    assertEquals("high", effortOf(cmd));
+    assertEquals("medium", effortOf(cmd));
   }
 }

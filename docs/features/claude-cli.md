@@ -89,7 +89,6 @@ Callers then detect failure with `FallbackGif.isFallback(text)` and, if `wasLimi
 ### 4.4 Model selection and opus downgrade (`effectiveModel` `:141-152`)
 
 
-
 ### 4.5 Tool tiers (`AiConfig.java`)
 
 - `canUseShell(u)` (`:57-59`): in `AI_TOOLS_FULL`.

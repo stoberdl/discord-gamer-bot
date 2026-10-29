@@ -1774,14 +1774,11 @@ public final class ClaudeCliRunner {
       cmd.add(resumeSessionId);
     }
 
-    final boolean ultrathink = model.endsWith("-ultrathink");
-    final boolean think = !ultrathink && model.endsWith("-think");
-    String baseModel = ultrathink
-        ? model.substring(0, model.length() - "-ultrathink".length())
-        : think ? model.substring(0, model.length() - "-think".length()) : model;
+    final boolean think = model.endsWith("-think");
+    String baseModel = think ? model.substring(0, model.length() - "-think".length()) : model;
     // Handle effort suffixes: "-low" / "-medium" / "-high" / "-max" map to --effort <level>.
     String effort = null;
-    if (!ultrathink && !think) {
+    if (!think) {
       for (final String lvl : new String[] {"low", "medium", "high", "max"}) {
         if (baseModel.endsWith("-" + lvl)) {
           effort = lvl;
@@ -1798,15 +1795,15 @@ public final class ClaudeCliRunner {
 
     cmd.add("--model");
     cmd.add(effectiveModel(actualModel));
-    if (ultrathink) {
+    if (think) {
       cmd.add("--effort");
-      cmd.add("max");
-    } else if (think) {
-      cmd.add("--effort");
-      cmd.add("high");
+      cmd.add("medium");
     } else if (effort != null) {
       cmd.add("--effort");
       cmd.add(effort);
+    } else if ("sonnet".equals(baseModel)) {
+      cmd.add("--effort");
+      cmd.add("high");
     }
     final String sysPrompt = systemPromptOverride != null ? systemPromptOverride : SYSTEM_PROMPT;
     cmd.add("--system-prompt");
