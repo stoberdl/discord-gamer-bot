@@ -1799,9 +1799,11 @@ public final class ClaudeCliRunner {
     cmd.add("--model");
     cmd.add(effectiveModel(actualModel));
     if (ultrathink) {
-      cmd.add("--ultrathink");
+      cmd.add("--effort");
+      cmd.add("max");
     } else if (think) {
-      cmd.add("--think");
+      cmd.add("--effort");
+      cmd.add("high");
     } else if (effort != null) {
       cmd.add("--effort");
       cmd.add(effort);
