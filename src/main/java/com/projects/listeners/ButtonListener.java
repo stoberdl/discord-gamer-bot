@@ -94,17 +94,24 @@ public final class ButtonListener extends ListenerAdapter {
       if (rcId != null && ReadyCheckManager.getActiveReadyCheck(rcId) == null) {
         if (!ReadyCheckManager.isRecoveryComplete()) {
           // Just restarted: saved checks are still loading - not dead, don't rescue (duplicates).
-          event.reply("[text kept private]")
+          event.reply("⏳ still loading saved ready checks after a restart - press that again "
+              + "in a few seconds").setEphemeral(true).queue(null, err -> {});
+          return;
+        }
+        if (ReadyCheckManager.isEnded(rcId)) {
+          // A late click on a check that just completed / was cancelled / expired: bringing it
+          // back would re-ping everyone for a finished check.
+          event.reply("that ready check already finished - start a new one with `r`")
               .setEphemeral(true).queue(null, err -> {});
           return;
         }
         final ReadyCheckRescue.Action action = ReadyCheckRescue.Action.ofButton(buttonId);
-        event.reply("[text kept private]"
-            + action.words).setEphemeral(true).queue(null, err -> {});
-        ReadyCheckRescue.request(event.getJDA(), event.getChannel(), event.getMessage(),
-            event.getUser(), event.getMember(), action, "they pressed '"
-                + event.getButton().getLabel() + "[text kept private]"
-                + "[text kept private]");
+        final ReadyCheckRescue.Outcome outcome = ReadyCheckRescue.request(event.getJDA(),
+            event.getChannel(), event.getMessage(), event.getUser(), event.getMember(), action,
+            "they pressed '" + event.getButton().getLabel() + "' on this ready check, but the bot "
+                + "has no live ready check for it (lost on a restart, or it broke)");
+        event.reply(ReadyCheckRescue.replyFor(outcome, action)).setEphemeral(true)
+            .queue(null, err -> {});
         return;
       }
       if (buttonId.startsWith(TOGGLE_READY_PREFIX)) {
@@ -130,11 +137,13 @@ public final class ButtonListener extends ListenerAdapter {
       }
     } catch (final Exception e) {
       logger.error("Unhandled exception in button interaction for buttonId={}", buttonId, e);
-      if (rcId != null) {
-        ReadyCheckRescue.request(event.getJDA(), event.getChannel(), event.getMessage(),
-            event.getUser(), event.getMember(), ReadyCheckRescue.Action.ofButton(buttonId),
+      if (rcId != null && ReadyCheckManager.getActiveReadyCheck(rcId) != null) {
+        // The check is live and the handler may already have changed state before it threw, so
+        // nothing is re-applied: refresh the embed and call R in to look at it.
+        ReadyCheckRescue.crashed(event.getJDA(), event.getChannel(), event.getMessage(),
+            event.getUser(), event.getMember(), rcId,
             "the ready check's '" + event.getButton().getLabel() + "' button crashed: " + e);
-        final String note = "[text kept private]";
+        final String note = "⚙️ that button broke - R is looking at the ready check";
         if (event.isAcknowledged()) {
           event.getHook().sendMessage(note).setEphemeral(true).queue(null, err -> {});
         } else {
@@ -265,7 +274,11 @@ public final class ButtonListener extends ListenerAdapter {
   private void handlePassButton(final ButtonInteractionEvent event, final String readyCheckId) {
     event.deferReply(true).queue();
     final String userId = event.getUser().getId();
-    ReadyCheckManager.markUserPassed(readyCheckId, userId);
+    if (!ReadyCheckManager.markUserPassedIfMember(readyCheckId, userId)) {
+      event.getHook().editOriginal("you're not in this ready check - nothing to pass")
+          .queue(msg -> scheduleEphemeralDeletion(event.getHook(), 15), err -> {});
+      return;
+    }
 
     if (ReadyCheckManager.checkIfAllReady(readyCheckId)) {
       ReadyCheckManager.notifyAllReady(readyCheckId, event.getJDA());
@@ -274,7 +287,7 @@ public final class ButtonListener extends ListenerAdapter {
     }
 
     final String response =
-        "[text kept private]";
+        "🚫 You passed - the check stays open until you're ready or maybe.";
 
     event.getHook().editOriginal(response)
         .queue(msg -> scheduleEphemeralDeletion(event.getHook(), 15),

@@ -46,9 +46,15 @@ public class CommandListener extends ListenerAdapter {
   @Override
   public void onSlashCommandInteraction(@NotNull SlashCommandInteractionEvent event) {
     switch (event.getName()) {
-      case "ready" -> handleReadyCommand(event);
-      case "rdungeon" -> handlePresetReadyCheck(event, DUNGEON_ROSTER);
-      case "rraid" -> handlePresetReadyCheck(event, RAID_ROSTER);
+      case "ready" -> {
+        if (inTextChannel(event)) handleReadyCommand(event);
+      }
+      case "rdungeon" -> {
+        if (inTextChannel(event)) handlePresetReadyCheck(event, DUNGEON_ROSTER);
+      }
+      case "rraid" -> {
+        if (inTextChannel(event)) handlePresetReadyCheck(event, RAID_ROSTER);
+      }
       case "usage" -> handleUsage(event);
       case "rg" -> handleRandomGame(event);
       case "addword" -> handleAddWord(event);
@@ -194,6 +200,20 @@ public class CommandListener extends ListenerAdapter {
     final GameOfTheDayProvider.Game game = GameOfTheDayProvider.getRandom();
     event.reply("🎮 **Random Game:** [" + game.name() + "](" + game.url() + ")")
         .setSuppressEmbeds(true).queue();
+  }
+
+  /**
+   * Ready checks post into plain text channels; in a thread or voice chat asTextChannel() threw
+   * before the command was answered ("The application did not respond").
+   */
+  private static boolean inTextChannel(final SlashCommandInteractionEvent event) {
+    if (event.getGuild() != null
+        && event.getChannelType() == net.dv8tion.jda.api.entities.channel.ChannelType.TEXT) {
+      return true;
+    }
+    event.reply("❌ Ready checks only work in a normal server text channel.").setEphemeral(true)
+        .queue();
+    return false;
   }
 
   private void handleReadyCommand(final SlashCommandInteractionEvent event) {

@@ -65,30 +65,34 @@ public final class ReadyCheckScheduler {
     cancelExistingScheduledUser(readyCheck, userId);
     readyCheck.getReadyUsers().remove(userId);
 
-    final LocalDateTime now = LocalDateTime.now(userZone);
-    LocalDateTime target = LocalDateTime.of(now.toLocalDate(), targetTime);
-
-    if (!target.isAfter(now)) {
-      target = target.plusDays(1);
-    }
-
-    final Duration delay = Duration.between(now, target);
-    long delayMinutes = delay.toMinutes();
-    if (delay.toSecondsPart() > 0) {
-      delayMinutes++;
-    }
-
+    final Instant target = smartTarget(java.time.ZonedDateTime.now(userZone), targetTime);
     final ScheduledFuture<?> reminderFuture = scheduler.schedule(
         () -> sendReadyReminder(readyCheck.getId(), userId, jda),
-        delayMinutes,
-        TimeUnit.MINUTES);
+        delayMillis(Instant.now(), target),
+        TimeUnit.MILLISECONDS);
 
     final ReadyCheckManager.ScheduledUser scheduledUser =
-        new ReadyCheckManager.ScheduledUser(
-            target.atZone(userZone).toInstant().toEpochMilli(), reminderFuture);
+        new ReadyCheckManager.ScheduledUser(target.toEpochMilli(), reminderFuture);
     readyCheck.getScheduledUsers().put(userId, scheduledUser);
 
     return targetTime.format(TIME_FORMATTER);
+  }
+
+  /**
+   * The next {@code time} on the user's clock, today or tomorrow. Zoned, so a "r at 1pm" set the
+   * day before a DST change still fires at 1pm local, not an hour off.
+   */
+  static Instant smartTarget(final java.time.ZonedDateTime now, final LocalTime time) {
+    java.time.ZonedDateTime target = now.toLocalDate().atTime(time).atZone(now.getZone());
+    if (!target.isAfter(now)) {
+      target = now.toLocalDate().plusDays(1).atTime(time).atZone(now.getZone());
+    }
+    return target.toInstant();
+  }
+
+  /** Milliseconds until {@code target} (at least 1 s); minutes truncated made "r in 30" fire at 29. */
+  static long delayMillis(final Instant now, final Instant target) {
+    return Math.max(1000L, Duration.between(now, target).toMillis());
   }
 
   private static final String KARRIGAN_CHANNEL_ID = "1094773741977600004";
@@ -155,7 +159,12 @@ public final class ReadyCheckScheduler {
         .map(java.util.Map.Entry::getKey)
         .collect(Collectors.toSet());
 
-    expiredUsers.forEach(userId -> readyCheck.getScheduledUsers().remove(userId));
+    expiredUsers.forEach(userId -> {
+      final ReadyCheckManager.ScheduledUser s = readyCheck.getScheduledUsers().remove(userId);
+      if (s != null) {
+        readyCheck.readyAtFired(s.readyTimestamp());
+      }
+    });
   }
 
   public static void cancelExistingScheduledUser(
@@ -252,13 +261,10 @@ public final class ReadyCheckScheduler {
     readyCheck.getReadyUsers().remove(userId);
     readyCheck.getPassedUsers().remove(userId);
 
-    final Duration delay = Duration.between(Instant.now(), targetTime);
-    final long delayMinutes = Math.max(1, delay.toMinutes());
-
     final ScheduledFuture<?> reminderFuture = scheduler.schedule(
         () -> sendReadyReminder(readyCheck.getId(), userId, jda),
-        delayMinutes,
-        TimeUnit.MINUTES);
+        delayMillis(Instant.now(), targetTime),
+        TimeUnit.MILLISECONDS);
 
     final ReadyCheckManager.ScheduledUser scheduledUser =
         new ReadyCheckManager.ScheduledUser(targetTime.toEpochMilli(), reminderFuture);
@@ -275,6 +281,10 @@ public final class ReadyCheckScheduler {
 
     final Member member = guild.getMemberById(userId);
     if (member == null) return;
+
+    final ReadyCheckManager.ScheduledUser due = readyCheck.getScheduledUsers().get(userId);
+    // Its time came: the check lives an hour past it, so the reminder repost isn't expired at once.
+    readyCheck.readyAtFired(due != null ? due.readyTimestamp() : System.currentTimeMillis());
 
     if (shouldAutoReadyUser(member)) {
       autoReadyUserFromReminder(readyCheck, userId, readyCheckId, jda);
@@ -350,7 +360,22 @@ public final class ReadyCheckScheduler {
 
     channel.sendMessageEmbeds(embed.build())
         .setComponents(ActionRow.of(mainButtons), ActionRow.of(saveButton))
-        .queue(newMessage -> readyCheck.setMessageId(newMessage.getId()));
+        .queue(newMessage -> {
+          if (!ReadyCheckManager.postedForLiveCheck(readyCheck, newMessage)) {
+            return;
+          }
+          readyCheck.setMessageId(newMessage.getId());
+          // Saved now, not on the next tick: a restart in between would fire the reminder twice.
+          com.projects.readycheck.SupabasePersistence.saveActiveReadyCheck(readyCheck);
+        }, error -> {
+          // The old message is already gone: without the repost the check is a ghost nobody can
+          // see or click, so end it quietly instead.
+          logger.warn("ready check {}: reminder repost failed, cancelling it: {}", readyCheckId,
+              error.getMessage());
+          ReadyCheckManager.cancelReadyCheck(readyCheckId, jda);
+          channel.sendMessage("⚠️ lost the ready check message - start a new one with `r`")
+              .queue(null, e -> { });
+        });
   }
 
   private static void ensureUserInTargets(final ReadyCheckManager.ReadyCheck readyCheck, final String userId) {
@@ -370,6 +395,9 @@ public final class ReadyCheckScheduler {
   private static void autoReadyUserInVoice(final ReadyCheckManager.ReadyCheck readyCheck, final String userId) {
     if (!readyCheck.getMaybeUsers().contains(userId)) {
       readyCheck.getReadyUsers().add(userId);
+    }
+    if (readyCheck.getScheduledUsers().containsKey(userId)) {
+      readyCheck.readyAtFired(System.currentTimeMillis());
     }
     cancelExistingScheduledUser(readyCheck, userId);
     readyCheck.getUserTimers().remove(userId);

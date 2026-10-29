@@ -2105,6 +2105,34 @@ public final class MessageListener extends ListenerAdapter {
 
   private void handleRMessage(
           final MessageReceivedEvent event, final String timeType, final String timeValue) {
+    // Ready checks live in plain text channels; in a thread asTextChannel() below would throw.
+    if (event.getChannelType() != net.dv8tion.jda.api.entities.channel.ChannelType.TEXT) {
+      return;
+    }
+    if (!ReadyCheckManager.isRecoveryComplete()) {
+      // Just restarted: saved checks are still loading. Run once they are, so `r` joins the
+      // restored check instead of posting a duplicate. "in N" counts from now, not from then.
+      final long queuedAt = System.currentTimeMillis();
+      ReadyCheckManager.runWhenRecovered(() -> handleRMessageNow(event, timeType,
+          "in".equals(timeType) ? remainingMinutes(timeValue, queuedAt) : timeValue));
+      return;
+    }
+    handleRMessageNow(event, timeType, timeValue);
+  }
+
+  /** "in N" minutes counted from {@code since}, at least 1; unparseable values pass through. */
+  static String remainingMinutes(final String minutes, final long since) {
+    try {
+      final long n = Long.parseLong(minutes.trim());
+      final long elapsed = (System.currentTimeMillis() - since) / 60_000L;
+      return String.valueOf(Math.max(1, n - elapsed));
+    } catch (final RuntimeException e) {
+      return minutes;
+    }
+  }
+
+  private void handleRMessageNow(
+          final MessageReceivedEvent event, final String timeType, final String timeValue) {
     final String guildId = event.getGuild().getId();
     final String channelId = event.getChannel().getId();
     final Member initiator = event.getMember();

@@ -36,6 +36,18 @@ public class SupabasePersistence {
 
   private SupabasePersistence() {}
 
+  /** `mvn test` loads this with the real .env: live ready_checks rows are never touched then. */
+  private static final boolean UNDER_TESTS = underTests();
+
+  private static boolean underTests() {
+    try {
+      Class.forName("org.junit.jupiter.api.Test");
+      return true; // test-scoped dependency: absent from the deployed jar
+    } catch (final ClassNotFoundException e) {
+      return false;
+    }
+  }
+
   static {
     if (SUPABASE_URL == null || SUPABASE_KEY == null) {
       throw new IllegalStateException(
@@ -104,6 +116,11 @@ public class SupabasePersistence {
   }
 
   public static void saveActiveReadyCheck(ReadyCheckManager.ReadyCheck readyCheck) {
+    // An ended check is never written back: a save racing its cancel used to re-create the row,
+    // and the next restart brought the cancelled check back.
+    if (UNDER_TESTS || !isLive(readyCheck)) {
+      return;
+    }
     try {
       Map<String, Object> scheduledUsersData = createScheduledUsersData(readyCheck);
       Map<String, Object> data = createActiveReadyCheckData(readyCheck, scheduledUsersData);
@@ -124,12 +141,21 @@ public class SupabasePersistence {
               response.code(), response.body() == null ? "" : response.body().string());
         }
       }
+      if (!isLive(readyCheck)) {
+        deleteActiveReadyCheck(readyCheck.getId()); // it ended while this save was in flight
+      }
 
     } catch (Exception e) {
       logger.error("Failed to save active ready check: {}", e.getMessage(), e);
     }
   }
 
+  private static boolean isLive(ReadyCheckManager.ReadyCheck readyCheck) {
+    return readyCheck.getStatus() == ReadyCheckManager.ReadyCheckStatus.ACTIVE
+        && ReadyCheckManager.getActiveReadyCheck(readyCheck.getId()) == readyCheck;
+  }
+
+  /** Every ACTIVE row, or null when the load failed (so recovery can retry instead of losing them). */
   public static List<ReadyCheckManager.ReadyCheck> loadActiveReadyChecks() {
     try {
       // Every ACTIVE row: live ones (by send time) are recovered, older ones expired by the
@@ -143,14 +169,52 @@ public class SupabasePersistence {
 
       try (Response response = client.newCall(request).execute()) {
         String responseBody = response.body().string();
+        if (!response.isSuccessful()) {
+          logger.error("Failed to load active ready checks: HTTP {} {}", response.code(), responseBody);
+          return null;
+        }
         Type listType = new TypeToken<List<Map<String, Object>>>() {}.getType();
         List<Map<String, Object>> checks = gson.fromJson(responseBody, listType);
-
-        return checks.stream().map(SupabasePersistence::mapToReadyCheck).toList();
+        if (checks == null) {
+          return List.of();
+        }
+        final List<ReadyCheckManager.ReadyCheck> out = new ArrayList<>();
+        for (final Map<String, Object> row : checks) {
+          try {
+            out.add(mapToReadyCheck(row));
+          } catch (final RuntimeException e) {
+            logger.warn("Skipping unreadable ready check row {}: {}", row.get("id"), e.toString());
+          }
+        }
+        return out;
       }
     } catch (Exception e) {
       logger.error("Failed to load active ready checks: {}", e.getMessage(), e);
-      return List.of();
+      return null;
+    }
+  }
+
+  /** The saved ACTIVE row for one check, or null when there is none (or it couldn't be read). */
+  public static ReadyCheckManager.ReadyCheck loadActiveReadyCheck(String readyCheckId) {
+    try {
+      Request request =
+          new Request.Builder()
+              .url(SUPABASE_URL + "/rest/v1/ready_checks?status=eq.ACTIVE&id=eq."
+                  + java.net.URLEncoder.encode(readyCheckId, java.nio.charset.StandardCharsets.UTF_8))
+              .header(API_KEY_HEADER, SUPABASE_KEY)
+              .header(AUTHORIZATION_HEADER, BEARER_PREFIX + SUPABASE_KEY)
+              .build();
+      try (Response response = client.newCall(request).execute()) {
+        if (!response.isSuccessful()) {
+          return null;
+        }
+        Type listType = new TypeToken<List<Map<String, Object>>>() {}.getType();
+        List<Map<String, Object>> rows = gson.fromJson(response.body().string(), listType);
+        return rows == null || rows.isEmpty() ? null : mapToReadyCheck(rows.get(0));
+      }
+    } catch (Exception e) {
+      logger.warn("Could not load ready check {}: {}", readyCheckId, e.getMessage());
+      return null;
     }
   }
 
@@ -219,6 +283,9 @@ public class SupabasePersistence {
   }
 
   public static void deleteActiveReadyCheck(String readyCheckId) {
+    if (UNDER_TESTS) {
+      return;
+    }
     try {
       Request request =
           new Request.Builder()
@@ -228,7 +295,11 @@ public class SupabasePersistence {
               .delete()
               .build();
 
-      client.newCall(request).execute().close();
+      try (Response response = client.newCall(request).execute()) {
+        if (!response.isSuccessful()) {
+          logger.error("Failed to delete ready check {}: HTTP {}", readyCheckId, response.code());
+        }
+      }
     } catch (Exception e) {
       logger.error("Failed to delete ready check: {}", e.getMessage(), e);
     }
@@ -244,10 +315,18 @@ public class SupabasePersistence {
       userData.put("reminderFuture", new HashMap<>());
       scheduledUsersData.put(entry.getKey(), userData);
     }
+    // Maybe users and the fired ready-at time ride along under a reserved key (Discord ids are
+    // numeric, so no clash; the loader skips entries without a readyTimestamp). No schema change.
+    Map<String, Object> meta = new HashMap<>();
+    meta.put("maybe", readyCheck.getMaybeUsers().toArray(new String[0]));
+    meta.put("firedReadyAt", readyCheck.getFiredReadyAt());
+    scheduledUsersData.put(META_KEY, meta);
     return scheduledUsersData;
   }
 
-  private static Map<String, Object> createActiveReadyCheckData(
+  static final String META_KEY = "_meta";
+
+  static Map<String, Object> createActiveReadyCheckData(
       ReadyCheckManager.ReadyCheck readyCheck, Map<String, Object> scheduledUsersData) {
     Map<String, Object> data = new HashMap<>();
     data.put("id", readyCheck.getId());
@@ -279,7 +358,7 @@ public class SupabasePersistence {
     }
   }
 
-  private static ReadyCheckManager.ReadyCheck mapToReadyCheck(Map<String, Object> data) {
+  static ReadyCheckManager.ReadyCheck mapToReadyCheck(Map<String, Object> data) {
     ReadyCheckManager.ReadyCheck readyCheck = createBasicReadyCheck(data);
     populateReadyCheckUsers(readyCheck, data);
     populateScheduledUsers(readyCheck, data);
@@ -314,12 +393,12 @@ public class SupabasePersistence {
       ReadyCheckManager.ReadyCheck readyCheck, Map<String, Object> data) {
     List<String> readyUsers = (List<String>) data.get("ready_users");
     if (readyUsers != null) {
-      readyCheck.getReadyUsers().addAll(readyUsers);
+      readyUsers.stream().filter(java.util.Objects::nonNull).forEach(readyCheck.getReadyUsers()::add);
     }
 
     List<String> passedUsers = (List<String>) data.get("passed_users");
     if (passedUsers != null) {
-      readyCheck.getPassedUsers().addAll(passedUsers);
+      passedUsers.stream().filter(java.util.Objects::nonNull).forEach(readyCheck.getPassedUsers()::add);
     }
   }
 
@@ -330,8 +409,12 @@ public class SupabasePersistence {
       try {
         Type mapType = new TypeToken<Map<String, Map<String, Object>>>() {}.getType();
         Map<String, Map<String, Object>> scheduledData = gson.fromJson(scheduledUsersJson, mapType);
+        readMeta(readyCheck, scheduledData.get(META_KEY));
         for (Map.Entry<String, Map<String, Object>> entry : scheduledData.entrySet()) {
           String userId = entry.getKey();
+          if (META_KEY.equals(userId) || entry.getValue() == null) {
+            continue;
+          }
           Map<String, Object> userData = entry.getValue();
           Object timestampObj = userData.get("readyTimestamp");
           if (timestampObj instanceof Number number) {
@@ -347,6 +430,26 @@ public class SupabasePersistence {
     }
   }
 
+  private static void readMeta(ReadyCheckManager.ReadyCheck readyCheck, Map<String, Object> meta) {
+    if (meta == null) {
+      return;
+    }
+    try {
+      if (meta.get("maybe") instanceof List<?> maybe) {
+        for (final Object id : maybe) {
+          if (id instanceof String s) {
+            readyCheck.getMaybeUsers().add(s);
+          }
+        }
+      }
+      if (meta.get("firedReadyAt") instanceof Number n) {
+        readyCheck.setFiredReadyAt(n.longValue());
+      }
+    } catch (final RuntimeException e) {
+      logger.debug("Failed to parse ready check meta: {}", e.getMessage());
+    }
+  }
+
   private static void populateUserTimers(
       ReadyCheckManager.ReadyCheck readyCheck, Map<String, Object> data) {
     String userTimersJson = (String) data.get("user_timers");
@@ -354,7 +457,13 @@ public class SupabasePersistence {
       try {
         Type mapType = new TypeToken<Map<String, Integer>>() {}.getType();
         Map<String, Integer> userTimers = gson.fromJson(userTimersJson, mapType);
-        readyCheck.getUserTimers().putAll(userTimers);
+        if (userTimers != null) {
+          userTimers.forEach((k, v) -> {
+            if (k != null && v != null) {
+              readyCheck.getUserTimers().put(k, v);
+            }
+          });
+        }
       } catch (Exception e) {
         logger.debug("Failed to parse user timers: {}", e.getMessage());
       }

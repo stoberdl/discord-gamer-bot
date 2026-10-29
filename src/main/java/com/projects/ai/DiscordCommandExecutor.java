@@ -250,9 +250,12 @@ public final class DiscordCommandExecutor {
           case "set_reminder" -> resultText = executeSetReminder(cmd, channelId);
 
           // === READY CHECKS ===
-          case "set_ready_check" -> resultText = executeSetReadyCheck(jda, channelId, cmd, requestingUser);
-          case "cancel_ready_check" -> resultText = executeCancelReadyCheck(jda, channelId, cmd);
-          case "add_to_ready_check" -> resultText = executeAddToReadyCheck(jda, channelId, cmd);
+          case "set_ready_check" -> resultText = executeSetReadyCheck(jda, channelId, cmd,
+              requestingUser, triggerMessageId, owner);
+          case "cancel_ready_check" -> resultText = executeCancelReadyCheck(jda, channelId, cmd,
+              requestingUser, owner);
+          case "add_to_ready_check" -> resultText = executeAddToReadyCheck(jda, channelId, cmd,
+              requestingUser, owner);
 
           // === PERSONA ===
           case "set_persona" -> resultText = executeSetPersona(cmd);
@@ -1913,8 +1916,25 @@ public final class DiscordCommandExecutor {
 
   // ========== READY CHECKS ==========
 
+  /**
+   * Null when {@code requester} may act on ready checks in {@code target}: the owner anywhere,
+   * everyone else only in the server they asked from.
+   */
+  static String readyCheckScopeError(final Member requester, final boolean owner,
+      final net.dv8tion.jda.api.entities.channel.middleman.GuildChannel target) {
+    if (owner) {
+      return null;
+    }
+    if (requester == null || target == null
+        || !requester.getGuild().getId().equals(target.getGuild().getId())) {
+      return "[ready checks can only be changed in your own server]";
+    }
+    return null;
+  }
+
   private static String executeSetReadyCheck(final JDA jda, final String channelId,
-      final JsonObject cmd, final Member requester) {
+      final JsonObject cmd, final Member requester, final String triggerMessageId,
+      final boolean owner) {
     if (requester == null) {
       return "[set_ready_check needs a requesting user]";
     }
@@ -1924,8 +1944,18 @@ public final class DiscordCommandExecutor {
     if (channel == null) {
       return "[set_ready_check: channel not found]";
     }
+    final String scopeError = readyCheckScopeError(requester, owner, channel);
+    if (scopeError != null) {
+      return scopeError;
+    }
     final Guild guild = channel.getGuild();
     final String guildId = guild.getId();
+    // Part of a ready-check rescue where the clicker pressed Maybe/Pass: don't auto-ready them
+    // (the rescue applies their real pick afterwards, and a ready could complete the check).
+    final com.projects.listeners.ReadyCheckRescue.Action rescuePick =
+        com.projects.listeners.ReadyCheckRescue.pendingAction(triggerMessageId, requester.getId());
+    final boolean autoReady = rescuePick == null
+        || rescuePick == com.projects.listeners.ReadyCheckRescue.Action.READY;
 
     // If a check is already running in this channel, join it instead of posting a
     // duplicate - mirrors what typing 'r' does.
@@ -1933,7 +1963,9 @@ public final class DiscordCommandExecutor {
         com.projects.ReadyCheckManager.findActiveReadyCheckInChannel(guildId, targetChannelId);
     if (existing != null) {
       com.projects.ReadyCheckManager.ensureUserInReadyCheck(existing, requester.getId());
-      com.projects.ReadyCheckManager.markUserReady(existing, requester.getId());
+      if (autoReady) {
+        com.projects.ReadyCheckManager.markUserReady(existing, requester.getId());
+      }
       com.projects.ReadyCheckManager.updateReadyCheckEmbed(existing, jda);
       if (com.projects.ReadyCheckManager.checkIfAllReady(existing)) {
         com.projects.ReadyCheckManager.notifyAllReady(existing, jda);
@@ -1946,7 +1978,11 @@ public final class DiscordCommandExecutor {
     // normal default server ready check rather than a bespoke one.
     final List<Member> targets;
     String roleId = null;
-    if (cmd.has("role_id") && !cmd.get("role_id").getAsString().isBlank()) {
+    final List<String> userIds = readyCheckUserIds(cmd);
+    if (!userIds.isEmpty()) {
+      // Exact people (the ready-check rescue rebuilding a lost check) - never the saved default.
+      targets = membersFromIds(guild, userIds, requester);
+    } else if (cmd.has("role_id") && !cmd.get("role_id").getAsString().isBlank()) {
       roleId = cmd.get("role_id").getAsString();
       final Role role = guild.getRoleById(roleId);
       if (role == null) {
@@ -1984,6 +2020,10 @@ public final class DiscordCommandExecutor {
               guildId, targetChannelId, requester.getId(), roleId, targets)
           : com.projects.ReadyCheckManager.createUserReadyCheck(
               guildId, targetChannelId, requester.getId(), targets);
+      if (!autoReady) {
+        com.projects.ReadyCheckManager.getActiveReadyCheck(rcId).getReadyUsers()
+            .remove(requester.getId());
+      }
       final Long timerMinutes = readyTimerMinutes(cmd, requester.getId(), OffsetDateTime.now());
       if (timerMinutes != null) {
         com.projects.ReadyCheckManager.scheduleReadyAt(
@@ -2010,6 +2050,28 @@ public final class DiscordCommandExecutor {
       }
     }
     return null;
+  }
+
+  /** set_ready_check's optional "user_ids": a JSON array or a comma/space list of ids/mentions. */
+  static List<String> readyCheckUserIds(final JsonObject cmd) {
+    final List<String> out = new ArrayList<>();
+    if (!cmd.has("user_ids") || cmd.get("user_ids").isJsonNull()) {
+      return out;
+    }
+    final var v = cmd.get("user_ids");
+    final List<String> raw = new ArrayList<>();
+    if (v.isJsonArray()) {
+      v.getAsJsonArray().forEach(e -> raw.add(e.getAsString()));
+    } else {
+      raw.addAll(java.util.Arrays.asList(v.getAsString().split("[,\\s]+")));
+    }
+    for (final String r : raw) {
+      final String id = r.replaceAll("\\D", "");
+      if (!id.isEmpty() && !out.contains(id)) {
+        out.add(id);
+      }
+    }
+    return out;
   }
 
   /** Non-bot holders of {@code role}, excluding the initiator (added back on creation). */
@@ -2083,7 +2145,7 @@ public final class DiscordCommandExecutor {
   }
 
   private static String executeAddToReadyCheck(final JDA jda, final String channelId,
-      final JsonObject cmd) {
+      final JsonObject cmd, final Member requester, final boolean owner) {
     if (!cmd.has("user_id")) {
       return "[add_to_ready_check requires 'user_id']";
     }
@@ -2098,6 +2160,11 @@ public final class DiscordCommandExecutor {
     if (rcId == null || com.projects.ReadyCheckManager.getActiveReadyCheck(rcId) == null) {
       return "[no active ready check in that channel]";
     }
+    final String scopeError = readyCheckScopeError(requester, owner,
+        jda.getGuildChannelById(com.projects.ReadyCheckManager.getActiveReadyCheck(rcId).getChannelId()));
+    if (scopeError != null) {
+      return scopeError;
+    }
     if (!com.projects.ReadyCheckManager.addUserToReadyCheck(rcId, userId)) {
       return "[user " + userId + " is already in ready check " + rcId + "]";
     }
@@ -2107,7 +2174,7 @@ public final class DiscordCommandExecutor {
   }
 
   private static String executeCancelReadyCheck(final JDA jda, final String channelId,
-      final JsonObject cmd) {
+      final JsonObject cmd, final Member requester, final boolean owner) {
     final net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel channel = com.projects.util.MsgChannels.byId(jda, 
         cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId);
     String rcId = cmd.has("id") ? cmd.get("id").getAsString() : null;
@@ -2123,9 +2190,26 @@ public final class DiscordCommandExecutor {
     if (check == null) {
       return "[no active ready check to cancel]";
     }
+    final var checkChannel = jda.getGuildChannelById(check.getChannelId());
+    final String scopeError = readyCheckScopeError(requester, owner, checkChannel);
+    if (scopeError != null) {
+      return scopeError;
+    }
+    // Anyone in the check (or a mod) can call it off - not a stranger from another channel.
+    if (!owner && !inReadyCheck(check, requester.getId())
+        && !(checkChannel != null && requester.hasPermission(checkChannel,
+            net.dv8tion.jda.api.Permission.MESSAGE_MANAGE))) {
+      return "[only people in that ready check (or a mod) can cancel it]";
+    }
     com.projects.ReadyCheckManager.cancelReadyCheck(rcId, jda);
     logger.info("Cancelled ready check {}", rcId);
     return null;
+  }
+
+  static boolean inReadyCheck(final com.projects.ReadyCheckManager.ReadyCheck check,
+      final String userId) {
+    return userId.equals(check.getInitiatorId()) || check.getTargetUsers().contains(userId)
+        || check.getPassedUsers().contains(userId);
   }
 
   // ========== EXISTING UTILITY METHODS ==========

@@ -69,7 +69,6 @@ No files under `data/` are used. All persistence goes to Supabase.
 
 ### 2. `/ready targets:<...>` (explicit targets)
 
-
 `handleMixedTargetsReadyCheck` (`:269-296`):
 1. `parseTargetsInput` (`:355-367`) builds the target set:
    - Role mentions `<@&id>` (`:369-383`): each resolved role and all its members (bots included) go into `allMembers`. Roles are recorded separately.
@@ -175,6 +174,7 @@ Same dispatch on a newly created check. If parsing throws, the initiator falls b
 
 ### 8. Buttons
 
+Dispatch is by prefix in `ButtonListener.onButtonInteraction`. The id suffix is the check UUID (`extractReadyCheckId` uses `String.replace`). Before dispatch, a Ready/Maybe/Pass/Ready-at click on an id the bot doesn't hold goes to the rescue (see "Adversarial review fixes" at the end): "still loading" while recovery runs, "already finished" for an ended check, else `ReadyCheckRescue.request` and an ephemeral worded from its `Outcome`. An exception in a ready-check handler calls `ReadyCheckRescue.crashed` (embed refresh + R, nothing re-applied); any other exception gets "something broke - try again".
 
 - **Toggle Ready** (`:387-413`):
   1. `deferEdit()` first (the comment cites the 3 s budget under swap pressure).
@@ -282,6 +282,7 @@ The model sees the tool descriptions at `ClaudeCliRunner.java:1076-1079`. It rea
 
 ### 16. Message deletion
 
+`MessageDeleteListener` → `ReadyCheckManager.handleMessageDeletion(messageId)`. For the first check whose `messageId` equals the deleted id: `claim` it (atomic remove from the map, COMPLETED, futures cancelled, tombstoned in `ENDED`), then a **synchronous** Supabase delete on the JDA event thread.
 
 `removeReadyCheckByMessageId` (`:424-445`) also matches `completionMessageId`, but only tests call it.
 
@@ -291,6 +292,12 @@ The model sees the tool descriptions at `ClaudeCliRunner.java:1076-1079`. It rea
 
 ### 18. Restart recovery
 
+`scheduleRecovery` → `recover(attempt)` at +10 s (skipped under JUnit).
+1. `SupabasePersistence.loadActiveReadyChecks()` GETs every `ready_checks?status=eq.ACTIVE` row. It returns **null** on a non-2xx/IO error (an empty list only for a real empty result); recovery then retries at +5 s, 3 attempts in all. Unreadable rows are skipped one by one. `mapToReadyCheck` restores `createdTime` from `created_at` (UTC), ready/passed users, `scheduled_users` (→ `ScheduledUser(ts, null)`), the `_meta` entry (maybe users, `firedReadyAt`), timers (null values dropped), description, message id and status.
+2. Per row, in its own try/catch: a null `message_id` → row deleted; past `expiresAt` → `expireRow` (message + row deleted, tombstoned); else `verifyAndRecoverCheck`.
+3. `verifyAndRecoverCheck`: guild/channel missing → row deleted. `retrieveMessageById` success → `adopt`. Error: only `UNKNOWN_MESSAGE`/`UNKNOWN_CHANNEL` delete the row; any other error (timeout, hiccup at boot) keeps the check and adopts it.
+4. `adopt(check)`: `recovered=true` (♻️ footer), `putIfAbsent` into the map, and **re-arms reminders**: each scheduled user is rescheduled at `ts - now` ms; one that fired under 10 min ago (`MISSED_REMINDER_GRACE_MS`) fires now; older ones are dropped (and counted as fired for expiry).
+5. `recoveryComplete` flips via `markRecovered()` when the last outstanding retrieve lands (counter starts at 1 as a sentinel), on the 8 s fallback, or when loading finally gives up. `markRecovered` drains `runWhenRecovered` runnables one at a time in arrival order on a virtual thread; anything arriving while it drains queues behind it (`draining`), so two `r`s never race find-then-create.
 
 ### 19. Embed rendering
 
@@ -317,8 +324,6 @@ The model sees the tool descriptions at `ClaudeCliRunner.java:1076-1079`. It rea
 
 **In memory**
 - `ReadyCheckManager.activeReadyChecks`: a `ConcurrentHashMap<String, ReadyCheck>` (`:29`). Entries leave only on completion, cancel, delete of the live message, or restart. There is no age-based eviction.
-- `ReadyCheck` (`:755-824`):
-  - Immutable fields: id, guild, channel, initiator, roleId, style, createdTime.
 - `ScheduledUser(readyTimestamp, reminderFuture)` (`:747-753`): `cancel()` handles a null future.
 - `GrindTheme.EMOJI_CACHE`: a `ConcurrentHashMap` per guild. `invalidate()` has no callers.
 - `ButtonListener.scheduler`: a 2-thread pool used only for deleting ephemeral replies.
@@ -328,8 +333,12 @@ The model sees the tool descriptions at `ClaudeCliRunner.java:1076-1079`. It rea
   - Written by `saveReadyCheck` (💾 only), as a POST with `merge-duplicates`. Whether that dedupes depends on a unique constraint that isn't visible here.
   - Read by `/ready`, the select menu, `r`, and `set_ready_check`.
   - Never deleted by the bot.
+- `ready_checks`: `id`, `guild_id`, `channel_id`, `initiator_id`, `role_id`, `target_users`, `ready_users`, `passed_users` (arrays), `scheduled_users` (JSON string `{uid:{readyTimestamp, reminderFuture:{}}, "_meta":{maybe:[ids], firedReadyAt:ms}}` - `_meta` is a reserved key, skipped as a user), `user_timers` (JSON string), `description`, `status`, `message_id`, `created_at` (filtered on; presumably a DB default).
   - Upserted on create (after the message id is known), on every `updateReadyCheckEmbed` (so once a minute per check), and after a toggle.
+  - Deleted on completion, cancel, expiry, message delete, and recovery when the message is really gone. `saveActiveReadyCheck` skips a check that is no longer ACTIVE and in the map, and re-deletes the row if the check ended while its save was in flight. DELETE logs non-2xx.
+- Not persisted: `completionMessageId`, `style`, `recovered`, and the scheduled futures (re-armed on recovery).
 
+**On restart**: every ACTIVE row is loaded (path 18); expired ones are deleted, live ones re-adopted with their reminders.
 
 ## Timing & concurrency
 
@@ -346,6 +355,8 @@ The model sees the tool descriptions at `ClaudeCliRunner.java:1076-1079`. It rea
   - On virtual threads: in `updateReadyCheckEmbed`, toggle, `notifyAllReady` and `cancelReadyCheck`.
   - Inline in a JDA callback: `sendReadyCheck` and the slash/select reply callbacks.
   - Inline on the JDA event thread: `handleMessageDeletion` and `saveReadyCheck`.
+- Lifetime: `expiresAt` = max(send + 8 h, min(send + 24 h, latest pending-or-fired ready-at + 1 h)). The lookups and `expireOld` (minute tick) use the same value. `createdTime` comes from the row's `created_at` on recovery.
+- Reminder delays are in milliseconds (`ReadyCheckScheduler.delayMillis`, min 1 s); `r at` targets are zoned (`smartTarget`), so DST doesn't shift them.
 - Ordering assumption: `deleteOldMessageAndSendReminder` nulls `messageId` before deleting the message, so the delete listener can't match it.
 
 ## External dependencies
@@ -419,3 +430,38 @@ The model sees the tool descriptions at `ClaudeCliRunner.java:1076-1079`. It rea
   the bot deletes the dead message itself once a live check exists; failures post a visible
   "couldn't bring it back" note. Clicks before restart recovery finishes (`isRecoveryComplete`,
   ~8 s after it starts) get "press again in a few seconds" instead of a rescue (no duplicates).
+  Recovery is skipped when JUnit is on the classpath so `mvn test` can't touch live Supabase rows.
+
+## Adversarial review fixes (2026-10-29)
+
+An adversarial review (reviewers + refuters) of the whole feature found 22 surviving bugs; all fixed:
+
+- **Recovery gate covers `r` and 👍**, not only buttons: `handleRMessage` (live and startup replay) and
+  `handleThumbsUpReply` run through `ReadyCheckManager.runWhenRecovered`, so the first seconds after a
+  restart neither drop them nor post a duplicate. A queued `r in N` subtracts the time it waited
+  (`MessageListener.remainingMinutes`).
+- **Ready-at grace survives the reminder**: `firedReadyAt` keeps the check alive an hour past a ready-at
+  that already fired (the repost used to be deleted a minute later); capped at 24 h from send.
+- **Atomic end + tombstones**: `claim()` makes completion / cancel / expiry / delete happen once (no
+  double "Ready Check Complete" ping). `ENDED` remembers ended ids for 2 h: a late click gets "that ready
+  check already finished" instead of a rescue that re-pings everyone.
+- **Crash path** (`ReadyCheckRescue.crashed`): the check is live and the handler may have half-run, so
+  nothing is re-applied and nothing is deleted - the embed is refreshed and R is told (2-min cooldown).
+- **👍**: matches U+FE0F and repeated thumbs; the check id comes from the target's buttons, so a 👍 on a
+  refreshed check's older message readies them on the live check.
+- **Restarts**: load errors retry (3 attempts) instead of looking like "no checks"; a retrieve error only
+  deletes the row for UNKNOWN_MESSAGE / UNKNOWN_CHANNEL; reminders re-armed; maybe users persisted.
+- **Timing**: `r in N` fired a minute early (minutes truncated) - now milliseconds; `r at` is DST-safe.
+- **R's actions** (`DiscordCommandExecutor`): `set_ready_check` / `add_to_ready_check` /
+  `cancel_ready_check` only act in the requester's own server (owner exempt); cancel needs someone in
+  the check, a mod (MESSAGE_MANAGE) or the owner. `set_ready_check` takes `user_ids`.
+- **Reminder repost failure** (old message already deleted) cancels the check with a one-line note
+  instead of leaving an invisible one; a message that posts after its check already ended is deleted
+  (`postedForLiveCheck`); completion with no posted message still sends the summary + ping.
+- **Tests never touch live `ready_checks`**: `SupabasePersistence` skips save/delete under JUnit.
+- **Discord limits**: mention content capped at 1900 chars ("+N more"), descriptions at 4000 ("…and
+  more") in the live, summary and cancelled embeds; a check whose message fails to post is dropped
+  from the map instead of lingering invisibly.
+- **`r` after Maybe** = ready (maybe cleared). **Pass by a stranger** is ignored.
+- Tests: `ReadyCheckManagerTest$ReviewFixes`, `ReadyCheckSchedulerTimingTest`,
+  `SupabaseMetaRoundTripTest`, `ReadyCheckRescueTest`, `ReadyCheckActionScopeTest`, `QueuedReadyTimeTest`.

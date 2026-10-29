@@ -799,4 +799,123 @@ class ReadyCheckManagerTest {
         }
     }
 
+
+    @Nested
+    @DisplayName("Review fixes")
+    class ReviewFixes {
+
+        @Test
+        @DisplayName("typing r after Maybe leaves them ready, not maybe")
+        void readyClearsMaybe() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserMaybe(id, USER_A);
+            ReadyCheckManager.markUserReady(id, USER_A);
+            ReadyCheckManager.ReadyCheck c = ReadyCheckManager.getActiveReadyCheck(id);
+            assertTrue(c.getReadyUsers().contains(USER_A));
+            assertFalse(c.getMaybeUsers().contains(USER_A));
+        }
+
+        @Test
+        @DisplayName("a stranger's Pass is ignored; a member's Pass sticks")
+        void strangerPassIgnored() {
+            String id = createTestReadyCheck(USER_A);
+            assertFalse(ReadyCheckManager.markUserPassedIfMember(id, USER_C));
+            ReadyCheckManager.ReadyCheck c = ReadyCheckManager.getActiveReadyCheck(id);
+            assertFalse(c.getTargetUsers().contains(USER_C));
+            assertFalse(c.getPassedUsers().contains(USER_C));
+            assertTrue(ReadyCheckManager.markUserPassedIfMember(id, USER_A));
+            assertTrue(c.getPassedUsers().contains(USER_A));
+        }
+
+        @Test
+        @DisplayName("a fired ready-at keeps the check an hour past it, capped at 24 h")
+        void expiryGraceAfterReadyAtFires() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.ReadyCheck c = ReadyCheckManager.getActiveReadyCheck(id);
+            long sent = c.getCreatedTime();
+            assertEquals(sent + ReadyCheckManager.LIFETIME_MS, ReadyCheckManager.expiresAt(c));
+
+            long elevenPm = sent + java.util.concurrent.TimeUnit.HOURS.toMillis(9);
+            c.getScheduledUsers().put(USER_A, new ReadyCheckManager.ScheduledUser(elevenPm, null));
+            long hour = java.util.concurrent.TimeUnit.HOURS.toMillis(1);
+            assertEquals(elevenPm + hour, ReadyCheckManager.expiresAt(c));
+
+            // The reminder fired and the entry is gone: the grace must survive it.
+            c.getScheduledUsers().remove(USER_A);
+            c.readyAtFired(elevenPm);
+            assertEquals(elevenPm + hour, ReadyCheckManager.expiresAt(c));
+
+            c.readyAtFired(sent + java.util.concurrent.TimeUnit.HOURS.toMillis(40));
+            assertEquals(sent + ReadyCheckManager.MAX_LIFETIME_MS, ReadyCheckManager.expiresAt(c));
+        }
+
+        @Test
+        @DisplayName("a check kept alive past 8 h is still found in its channel")
+        void extendedCheckStillFound() {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.ReadyCheck c = ReadyCheckManager.getActiveReadyCheck(id);
+            long now = System.currentTimeMillis();
+            c.setCreatedTime(now - java.util.concurrent.TimeUnit.HOURS.toMillis(9));
+            c.getScheduledUsers().put(USER_A, new ReadyCheckManager.ScheduledUser(now + 600_000, null));
+            assertEquals(id, ReadyCheckManager.findActiveReadyCheckInChannel(GUILD_ID, CHANNEL_ID));
+            c.getScheduledUsers().clear();
+            assertNull(ReadyCheckManager.findActiveReadyCheckInChannel(GUILD_ID, CHANNEL_ID));
+        }
+
+        @Test
+        @DisplayName("completion is claimed once even when several threads finish it together")
+        void notifyAllReadyOnlyOnce() throws Exception {
+            String id = createTestReadyCheck(USER_A);
+            ReadyCheckManager.markUserReady(id, USER_A);
+            ReadyCheckManager.setReadyCheckMessageId(id, "777");
+            // Plain mocks: deep stubs mixed up getMemberById / getTextChannelById return types.
+            JDA jda = mock(JDA.class);
+            net.dv8tion.jda.api.entities.Guild guild = mock(net.dv8tion.jda.api.entities.Guild.class);
+            var channel = mock(net.dv8tion.jda.api.entities.channel.concrete.TextChannel.class);
+            when(jda.getGuildById(GUILD_ID)).thenReturn(guild);
+            when(guild.getTextChannelById(CHANNEL_ID)).thenReturn(channel);
+            @SuppressWarnings("unchecked")
+            net.dv8tion.jda.api.requests.RestAction<net.dv8tion.jda.api.entities.Message> retrieve =
+                mock(net.dv8tion.jda.api.requests.RestAction.class);
+            when(channel.retrieveMessageById(anyString())).thenReturn(retrieve);
+            JDA before = ReadyCheckManager.getJDA();
+            ReadyCheckManager.setJDA(jda);            java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+            List<Thread> threads = new java.util.ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                threads.add(Thread.startVirtualThread(() -> {
+                    try {
+                        go.await();
+                    } catch (InterruptedException ignored) {
+                        return;
+                    }
+                    ReadyCheckManager.notifyAllReady(id, jda);
+                }));
+            }
+            go.countDown();
+            for (Thread t : threads) t.join();
+            ReadyCheckManager.setJDA(before);
+            verify(channel, times(1)).retrieveMessageById(anyString());
+            assertNull(ReadyCheckManager.getActiveReadyCheck(id));
+            assertTrue(ReadyCheckManager.isEnded(id));
+        }
+
+        @Test
+        @DisplayName("a cancelled check is remembered as ended, so late clicks aren't rescued")
+        void cancelMarksEnded() {
+            String id = createTestReadyCheck(USER_A);
+            assertFalse(ReadyCheckManager.isEnded(id));
+            ReadyCheckManager.cancelReadyCheck(id, mock(JDA.class));
+            assertTrue(ReadyCheckManager.isEnded(id));
+        }
+
+        @Test
+        @DisplayName("runWhenRecovered runs immediately once recovery is done (always under tests)")
+        void runWhenRecoveredImmediate() {
+            assertTrue(ReadyCheckManager.isRecoveryComplete());
+            boolean[] ran = {false};
+            ReadyCheckManager.runWhenRecovered(() -> ran[0] = true);
+            assertTrue(ran[0]);
+        }
+    }
+
 }

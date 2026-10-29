@@ -44,16 +44,6 @@ public final class ReadyCheckManager {
             new ReadyCheckStyle("Team Status", "👍", "👎", "🕐", "✋", Color.BLUE)
     );
 
-    static {
-        ReadyCheckScheduler.startPeriodicUpdater();
-        scheduleRecovery();
-        // Karrigan birthday - April 25 10am (shoutout) + 12:17pm (trivia)
-        ReadyCheckScheduler.getScheduler().schedule(() -> {
-            final JDA jda = getJDA();
-            if (jda != null) ReadyCheckScheduler.scheduleKarriganBirthday(jda);
-        }, 60, TimeUnit.SECONDS);
-    }
-
     private ReadyCheckManager() {}
 
     public enum ReadyCheckStatus {
@@ -120,6 +110,21 @@ public final class ReadyCheckManager {
         readyCheck.getUserTimers().remove(userId);
         readyCheck.getReadyUsers().add(userId);
         readyCheck.getPassedUsers().remove(userId);
+        // Typing `r` after Maybe means ready, not both (the summary showed them as 🤷).
+        readyCheck.getMaybeUsers().remove(userId);
+    }
+
+    /**
+     * Pass, but only for someone already in the check (target, initiator or passed): a stranger's
+     * Pass would otherwise join them just to hold the check open forever.
+     */
+    public static boolean markUserPassedIfMember(final String readyCheckId, final String userId) {
+        final ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);
+        if (readyCheck == null || !userCanEngageWithReadyCheck(readyCheck, userId)) {
+            return false;
+        }
+        markUserPassed(readyCheckId, userId);
+        return true;
     }
 
     public static boolean toggleUserReady(final String readyCheckId, final String userId) {
@@ -212,12 +217,14 @@ public final class ReadyCheckManager {
     }
 
     public static String findActiveReadyCheckInChannel(final String guildId, final String channelId) {
-        final long eightHoursAgo = System.currentTimeMillis() - EIGHT_HOURS_MS;
+        // Same lifetime as expireOld (a ready-at can keep a check past 8 h), so a live check is
+        // never invisible here - that made `r` post a duplicate in the same channel.
+        final long now = System.currentTimeMillis();
 
         return activeReadyChecks.values().stream()
                 .filter(readyCheck -> readyCheck.getGuildId().equals(guildId))
                 .filter(readyCheck -> readyCheck.getChannelId().equals(channelId))
-                .filter(readyCheck -> readyCheck.getCreatedTime() >= eightHoursAgo)
+                .filter(readyCheck -> now <= expiresAt(readyCheck))
                 .filter(readyCheck -> readyCheck.getStatus() == ReadyCheckStatus.ACTIVE)
                 .map(ReadyCheck::getId)
                 .filter(ReadyCheckManager::isReadyCheckOngoing)
@@ -244,12 +251,12 @@ public final class ReadyCheckManager {
 
     public static String findActiveReadyCheckForUser(
             final String guildId, final String channelId, final String userId) {
-        final long eightHoursAgo = System.currentTimeMillis() - EIGHT_HOURS_MS;
+        final long now = System.currentTimeMillis();
 
         return activeReadyChecks.values().stream()
                 .filter(readyCheck -> readyCheck.getGuildId().equals(guildId))
                 .filter(readyCheck -> readyCheck.getChannelId().equals(channelId))
-                .filter(readyCheck -> readyCheck.getCreatedTime() >= eightHoursAgo)
+                .filter(readyCheck -> now <= expiresAt(readyCheck))
                 .filter(readyCheck -> readyCheck.getStatus() == ReadyCheckStatus.ACTIVE)
                 .filter(readyCheck -> userCanEngageWithReadyCheck(readyCheck, userId))
                 .filter(readyCheck -> !allNonPassedReady(readyCheck))
@@ -279,9 +286,30 @@ public final class ReadyCheckManager {
                 .setContent(mentions.isEmpty() ? null : mentions)
                 .setComponents(ActionRow.of(mainButtons), ActionRow.of(saveButton))
                 .queue(message -> {
+                    if (!postedForLiveCheck(readyCheck, message)) return;
                     readyCheck.setMessageId(message.getId());
                     SupabasePersistence.saveActiveReadyCheck(readyCheck);
-                });
+                }, error -> dropUnsent(readyCheckId, error));
+    }
+
+    /**
+     * The check ended while its message was being posted (completed by a voice tick, cancelled):
+     * delete the fresh message so no live-looking buttons are left behind. False then.
+     */
+    public static boolean postedForLiveCheck(final ReadyCheck check,
+            final net.dv8tion.jda.api.entities.Message posted) {
+        if (check.getStatus() == ReadyCheckStatus.ACTIVE && activeReadyChecks.get(check.getId()) == check) {
+            return true;
+        }
+        posted.delete().queue(null, e -> { });
+        return false;
+    }
+
+    /** The check's message never posted: don't leave an invisible check that `r` keeps joining. */
+    private static void dropUnsent(final String readyCheckId, final Throwable error) {
+        logger.error("Ready check {} could not be posted, dropping it: {}", readyCheckId,
+                error.getMessage());
+        activeReadyChecks.remove(readyCheckId);
     }
 
     public static void createReadyCheckResponse(
@@ -330,15 +358,44 @@ public final class ReadyCheckManager {
         final TextChannel channel = getChannelFromGuild(guild, readyCheck.getChannelId());
         if (channel == null) return;
 
-        readyCheck.setStatus(ReadyCheckStatus.COMPLETED);
+        // Claim it first: a click racing the minute tick (or a reminder auto-ready) used to post
+        // two "Ready Check Complete" summaries and ping everyone twice.
+        if (!claim(readyCheck)) return;
         final Set<String> allUsers = getAllUsers(readyCheck);
         final List<String> readyUserNames = getReadyUserNames(readyCheck, allUsers, guild);
         final String readyUserMentions = createReadyUserMentions(readyCheck, allUsers, guild);
 
-        replaceReadyCheckWithSummary(readyCheckId, jda, readyUserNames, readyUserMentions);
-        final String idToDelete = readyCheckId;
-        Thread.startVirtualThread(() -> SupabasePersistence.deleteActiveReadyCheck(idToDelete));
-        activeReadyChecks.remove(readyCheckId);
+        replaceReadyCheckWithSummary(readyCheck, jda, readyUserNames, readyUserMentions);
+        Thread.startVirtualThread(() -> SupabasePersistence.deleteActiveReadyCheck(readyCheck.getId()));
+    }
+
+    /** Recently ended check ids -> when they ended, so a late click isn't treated as a dead check. */
+    private static final Map<String, Long> ENDED = new ConcurrentHashMap<>();
+    private static final long ENDED_KEEP_MS = TimeUnit.HOURS.toMillis(2);
+
+    /**
+     * Atomically takes the check out of the live map (only one caller wins), marks it COMPLETED
+     * and remembers it as ended. False when someone else already ended it.
+     */
+    private static boolean claim(final ReadyCheck check) {
+        if (!activeReadyChecks.remove(check.getId(), check)) {
+            return false;
+        }
+        markEnded(check);
+        return true;
+    }
+
+    private static void markEnded(final ReadyCheck check) {
+        check.setStatus(ReadyCheckStatus.COMPLETED);
+        check.getScheduledUsers().values().forEach(ScheduledUser::cancel);
+        final long now = System.currentTimeMillis();
+        ENDED.values().removeIf(t -> now - t > ENDED_KEEP_MS);
+        ENDED.put(check.getId(), now);
+    }
+
+    /** True when the check finished, was cancelled or expired in the last couple of hours. */
+    public static boolean isEnded(final String readyCheckId) {
+        return readyCheckId != null && ENDED.containsKey(readyCheckId);
     }
 
     /**
@@ -349,10 +406,7 @@ public final class ReadyCheckManager {
      */
     public static void cancelReadyCheck(final String readyCheckId, final JDA jda) {
         final ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);
-        if (readyCheck == null) return;
-
-        readyCheck.setStatus(ReadyCheckStatus.COMPLETED);
-        readyCheck.getScheduledUsers().values().forEach(ScheduledUser::cancel);
+        if (readyCheck == null || !claim(readyCheck)) return;
 
         final Guild guild = jda.getGuildById(readyCheck.getGuildId());
         final TextChannel channel = getChannelFromGuild(guild, readyCheck.getChannelId());
@@ -366,7 +420,6 @@ public final class ReadyCheckManager {
 
         final String idToRemove = readyCheckId;
         Thread.startVirtualThread(() -> SupabasePersistence.deleteActiveReadyCheck(idToRemove));
-        activeReadyChecks.remove(readyCheckId);
     }
 
     public static void resendExistingReadyCheck(final String readyCheckId, final JDA jda) {
@@ -429,9 +482,7 @@ public final class ReadyCheckManager {
             final boolean matchesEmbed = messageId.equals(check.getMessageId());
             final boolean matchesCompletion = messageId.equals(check.getCompletionMessageId());
             if (matchesEmbed || matchesCompletion) {
-                check.getScheduledUsers().values().forEach(ScheduledUser::cancel);
-                // Remove from Supabase
-                try {
+                markEnded(check);                try {
                     SupabasePersistence.deleteActiveReadyCheck(check.getId());
                 } catch (final Exception e) {
                     logger.warn("Failed to delete ready check {} from Supabase on message delete: {}",
@@ -451,41 +502,147 @@ public final class ReadyCheckManager {
         return NORMAL_STYLES.get(0);
     }
 
+    /** Load attempts before recovery gives up (a transient Supabase error at boot). */
+    private static final int RECOVERY_LOAD_ATTEMPTS = 3;
+
     private static void scheduleRecovery() {
         // Unit tests load this class with the real .env: never let them touch live Supabase rows.
         if (runningUnderTests()) {
-            recoveryComplete = true;
+            markRecovered();
             return;
         }
-        ReadyCheckScheduler.getScheduler().schedule(() -> {
+        ReadyCheckScheduler.getScheduler().schedule(() -> recover(1), 10, TimeUnit.SECONDS);
+    }
+
+    private static void recover(final int attempt) {
+        // 1 = the loop's own sentinel, so callbacks landing mid-loop can't reach 0 early.
+        final java.util.concurrent.atomic.AtomicInteger outstanding =
+                new java.util.concurrent.atomic.AtomicInteger(1);
+        try {
             if (globalJDA == null) {
-                recoveryComplete = true;
+                markRecovered();
                 return;
             }
-            if (globalJDA != null) {
-                List<ReadyCheck> recoveredChecks = SupabasePersistence.loadActiveReadyChecks();
-                int restored = 0;
-                int pruned = 0;
-                for (ReadyCheck check : recoveredChecks) {
-                    if (System.currentTimeMillis() > expiresAt(check)) {
-                        expire(check);
-                    } else {
-                        verifyAndRecoverCheck(check);
-                    }
+            final List<ReadyCheck> recoveredChecks = SupabasePersistence.loadActiveReadyChecks();
+            if (recoveredChecks == null) {
+                if (attempt < RECOVERY_LOAD_ATTEMPTS) {
+                    logger.warn("Could not load saved ready checks (attempt {}), retrying in 5 s", attempt);
+                    outstanding.set(-1);                    ReadyCheckScheduler.getScheduler().schedule(() -> recover(attempt + 1),
+                            5, TimeUnit.SECONDS);
+                } else {
+                    logger.error("Could not load saved ready checks after {} attempts", attempt);
                 }
-                logger.info("Started recovery verification for {} active ready checks from database", recoveredChecks.size());
-                ReadyCheckScheduler.getScheduler().schedule(() -> recoveryComplete = true,
-                        8, TimeUnit.SECONDS);
+                return;
             }
-        }, 10, TimeUnit.SECONDS);
+            for (final ReadyCheck check : recoveredChecks) {
+                try {
+                    if (check.getMessageId() == null) {
+                        SupabasePersistence.deleteActiveReadyCheck(check.getId());
+                    } else if (System.currentTimeMillis() > expiresAt(check)) {
+                        expireRow(check);
+                    } else {
+                        outstanding.incrementAndGet();
+                        verifyAndRecoverCheck(check, () -> {
+                            if (outstanding.decrementAndGet() == 0) markRecovered();
+                        });
+                    }
+                } catch (final RuntimeException e) {
+                    logger.warn("Ready check {} could not be recovered: {}", check.getId(), e.toString());
+                }
+            }
+            logger.info("Started recovery verification for {} active ready checks from database",
+                    recoveredChecks.size());
+            // Fallback: a retrieve callback that never lands must not keep clicks waiting.
+            ReadyCheckScheduler.getScheduler().schedule(ReadyCheckManager::markRecovered,
+                    8, TimeUnit.SECONDS);
+        } catch (final RuntimeException e) {
+            logger.error("Ready check recovery failed: {}", e.toString());
+        } finally {
+            if (outstanding.get() >= 0 && outstanding.decrementAndGet() <= 0) {
+                markRecovered();
+            }
+        }
+    }
+
+    /** Runnables waiting for recovery (`r` and 👍 that arrived while saved checks were loading). */
+    private static final List<Runnable> AFTER_RECOVERY = new ArrayList<>();
+    /** True while the queue drains; new arrivals queue behind it so `r`s stay in order. */
+    private static boolean draining = false;
+
+    /**
+     * Runs {@code r} now when saved checks are loaded, else as soon as they are - so an `r` or 👍
+     * in the first seconds after a restart doesn't miss (or duplicate) a check still loading.
+     * Never blocks the caller.
+     */
+    public static void runWhenRecovered(final Runnable r) {
+        synchronized (AFTER_RECOVERY) {
+            if (!recoveryComplete || draining) {
+                AFTER_RECOVERY.add(r);
+                return;
+            }
+        }
+        r.run();
+    }
+
+    /** Opens the gate and runs everything queued, once, off the caller's thread. */
+    static void markRecovered() {
+        synchronized (AFTER_RECOVERY) {
+            recoveryComplete = true;
+            if (AFTER_RECOVERY.isEmpty() || draining) return;
+            draining = true;
+        }
+        // One at a time, in arrival order; `r`s arriving meanwhile queue behind (no two `r`s
+        // racing find-then-create in one channel).
+        Thread.startVirtualThread(() -> {
+            while (true) {
+                final Runnable r;
+                synchronized (AFTER_RECOVERY) {
+                    if (AFTER_RECOVERY.isEmpty()) {
+                        draining = false;
+                        return;
+                    }
+                    r = AFTER_RECOVERY.remove(0);
+                }
+                try {
+                    r.run();
+                } catch (final Throwable e) {                    logger.warn("Queued ready-check action failed: {}", e.toString());
+                }
+            }
+        });
+    }
+
+    /**
+     * Blocks (virtual threads only) until the check's message is posted. False when it never
+     * posted or the check is gone - a rebuilt check must not take clicks before it has a message.
+     */
+    public static boolean awaitPosted(final String readyCheckId, final long timeoutMs) {
+        final long end = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < end) {
+            final ReadyCheck c = activeReadyChecks.get(readyCheckId);
+            if (c == null) return false;
+            if (c.getMessageId() != null) return true;
+            try {
+                Thread.sleep(200);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return false;
     }
 
     /** Past its lifetime: delete the Discord message and the row, drop it from memory. */
     public static void expire(final ReadyCheck check) {
+        if (claim(check)) {
+            expireRow(check);
+        }
+    }
+
+    /** Deletes an expired check's row and message (recovery rows were never in the live map). */
+    private static void expireRow(final ReadyCheck check) {
         logger.info("Ready check {} expired ({} h after it was sent) - deleting its message",
                 check.getId(), (System.currentTimeMillis() - check.getCreatedTime()) / 3_600_000);
-        activeReadyChecks.remove(check.getId());
-        check.getScheduledUsers().values().forEach(ScheduledUser::cancel);
+        markEnded(check);
         SupabasePersistence.deleteActiveReadyCheck(check.getId());
         if (globalJDA != null && check.getMessageId() != null) {
             final var channel = com.projects.util.MsgChannels.messageChannel(globalJDA, check.getChannelId());
@@ -498,18 +655,38 @@ public final class ReadyCheckManager {
     /** Expires every live check older than {@link #LIFETIME_MS}; run by the minute updater. */
     public static void expireOld() {
         final long now = System.currentTimeMillis();
-        List.copyOf(activeReadyChecks.values()).stream()
-                .filter(c -> now > expiresAt(c))
-                .forEach(ReadyCheckManager::expire);
+        for (final ReadyCheck c : List.copyOf(activeReadyChecks.values())) {
+            try {
+                if (now > expiresAt(c)) {
+                    expire(c);
+                }
+            } catch (final RuntimeException e) {
+                logger.warn("Could not expire ready check {}: {}", c.getId(), e.toString());
+            }
+        }
     }
 
-    
+    public static boolean isExpired(final ReadyCheck c) {
+        return System.currentTimeMillis() > expiresAt(c);
+    }
+
+    /** Ready-at times never keep a check alive past this long after it was sent. */
+    public static final long MAX_LIFETIME_MS = TimeUnit.HOURS.toMillis(24);
+    private static final long READY_AT_GRACE_MS = TimeUnit.HOURS.toMillis(1);
+
+    /**
+     * Send time + lifetime, but never before an hour after a pending "ready at" time - or one that
+     * just fired (its reminder repost must not vanish a minute later) - so a check made at 2pm with
+     * someone ready at 11pm isn't deleted at 10pm. Capped at {@link #MAX_LIFETIME_MS}.
+     */
     static long expiresAt(final ReadyCheck c) {
-        long end = c.getCreatedTime() + LIFETIME_MS;
+        long latest = c.getFiredReadyAt();
         for (final ScheduledUser s : c.getScheduledUsers().values()) {
-            end = Math.max(end, s.readyTimestamp() + TimeUnit.HOURS.toMillis(1));
+            latest = Math.max(latest, s.readyTimestamp());
         }
-        return end;
+        final long extended = latest <= 0 ? 0
+                : Math.min(c.getCreatedTime() + MAX_LIFETIME_MS, latest + READY_AT_GRACE_MS);
+        return Math.max(c.getCreatedTime() + LIFETIME_MS, extended);
     }
 
     private static boolean runningUnderTests() {
@@ -527,30 +704,67 @@ public final class ReadyCheckManager {
         return recoveryComplete;
     }
 
-    private static void verifyAndRecoverCheck(final ReadyCheck check) {
+    private static void verifyAndRecoverCheck(final ReadyCheck check, final Runnable done) {
         final Guild guild = globalJDA.getGuildById(check.getGuildId());
-        if (guild == null) {
-            SupabasePersistence.deleteActiveReadyCheck(check.getId());
-            return;
-        }
-
-        final TextChannel channel = guild.getTextChannelById(check.getChannelId());
+        final TextChannel channel = guild == null ? null : guild.getTextChannelById(check.getChannelId());
         if (channel == null) {
+            // Guild/channel not in cache (left the server, or deleted): nothing to recover into.
             SupabasePersistence.deleteActiveReadyCheck(check.getId());
+            done.run();
             return;
         }
 
         channel.retrieveMessageById(check.getMessageId()).queue(
                 success -> {
-                    check.setRecovered(true);
-                    activeReadyChecks.put(check.getId(), check);
-                    logger.debug("Successfully recovered and verified ready check {}", check.getId());
+                    adopt(check);
+                    done.run();
                 },
                 error -> {
-                    logger.warn("Ready check {} message not found during recovery, deleting from database", check.getId());
-                    SupabasePersistence.deleteActiveReadyCheck(check.getId());
+                    // Only a message that is really gone ends the check; a timeout or a Discord
+                    // hiccup at boot used to delete live checks for good.
+                    if (error instanceof net.dv8tion.jda.api.exceptions.ErrorResponseException ere
+                            && (ere.getErrorResponse() == net.dv8tion.jda.api.requests.ErrorResponse.UNKNOWN_MESSAGE
+                                || ere.getErrorResponse() == net.dv8tion.jda.api.requests.ErrorResponse.UNKNOWN_CHANNEL)) {
+                        logger.warn("Ready check {} message is gone, deleting it from the database", check.getId());
+                        SupabasePersistence.deleteActiveReadyCheck(check.getId());
+                    } else {
+                        logger.warn("Ready check {}: could not verify its message ({}), keeping it",
+                                check.getId(), error.toString());
+                        adopt(check);
+                    }
+                    done.run();
                 }
         );
+    }
+
+    /** A late "ready at" that fired this long ago at most still pings on recovery; older is dropped. */
+    static final long MISSED_REMINDER_GRACE_MS = TimeUnit.MINUTES.toMillis(10);
+
+    /**
+     * Puts a saved check back in the live map and re-arms its "ready at" reminders, which only
+     * lived in memory (a restart before 11pm meant the 11pm ping never came).
+     */
+    public static boolean adopt(final ReadyCheck check) {
+        check.setRecovered(true);
+        if (activeReadyChecks.putIfAbsent(check.getId(), check) != null) {
+            return false;
+        }
+        final long now = System.currentTimeMillis();
+        for (final Map.Entry<String, ScheduledUser> e : List.copyOf(check.getScheduledUsers().entrySet())) {
+            final long ts = e.getValue().readyTimestamp();
+            if (ts < now - MISSED_REMINDER_GRACE_MS) {
+                check.getScheduledUsers().remove(e.getKey());
+                check.setFiredReadyAt(Math.max(check.getFiredReadyAt(), ts));
+                continue;
+            }
+            final String userId = e.getKey();
+            final ScheduledFuture<?> f = ReadyCheckScheduler.getScheduler().schedule(
+                    () -> ReadyCheckScheduler.sendReadyReminder(check.getId(), userId, globalJDA),
+                    Math.max(0, ts - now), TimeUnit.MILLISECONDS);
+            check.getScheduledUsers().put(userId, new ScheduledUser(ts, f));
+        }
+        logger.debug("Recovered ready check {}", check.getId());
+        return true;
     }
 
     public static void handleMessageDeletion(final String messageId) {
@@ -559,9 +773,9 @@ public final class ReadyCheckManager {
                 .findFirst()
                 .ifPresent(check -> {
                     logger.info("Ready check message {} deleted, clearing check {}", messageId, check.getId());
-                    check.getScheduledUsers().values().forEach(ScheduledUser::cancel);
-                    activeReadyChecks.remove(check.getId());
-                    SupabasePersistence.deleteActiveReadyCheck(check.getId());
+                    if (claim(check)) {
+                        SupabasePersistence.deleteActiveReadyCheck(check.getId());
+                    }
                 });
     }
 
@@ -627,7 +841,7 @@ public final class ReadyCheckManager {
                     if (readyCheck != null) {
                         SupabasePersistence.saveActiveReadyCheck(readyCheck);
                     }
-                }));
+                }), error -> dropUnsent(readyCheckId, error));
     }
 
     private static void handleSelectMenuResponse(final StringSelectInteractionEvent event, final EmbedBuilder embed,
@@ -645,7 +859,7 @@ public final class ReadyCheckManager {
                     if (readyCheck != null) {
                         SupabasePersistence.saveActiveReadyCheck(readyCheck);
                     }
-                }));
+                }), error -> dropUnsent(readyCheckId, error));
     }
 
     private static void updateMessage(ReadyCheck readyCheck, TextChannel channel, String readyCheckId) {
@@ -681,16 +895,18 @@ public final class ReadyCheckManager {
         return VoiceChannelMentionFilter.createCompletionMentions(readyUsers, guild);
     }
 
-    private static void replaceReadyCheckWithSummary(final String readyCheckId, final JDA jda,
+    private static void replaceReadyCheckWithSummary(final ReadyCheck readyCheck, final JDA jda,
                                                      final List<String> readyUserNames, final String mentions) {
-        final ReadyCheck readyCheck = activeReadyChecks.get(readyCheckId);
-        if (readyCheck == null || readyCheck.getMessageId() == null) return;
-
         final Guild guild = jda.getGuildById(readyCheck.getGuildId());
         final TextChannel channel = getChannelFromGuild(guild, readyCheck.getChannelId());
         if (channel == null) return;
 
         final EmbedBuilder summaryEmbed = createSummaryEmbed(readyCheck, readyUserNames);
+        if (readyCheck.getMessageId() == null) {
+            // Its message isn't posted (yet) - the summary and the ping must still go out.
+            sendSummaryMessage(channel, readyCheck, summaryEmbed, mentions);
+            return;
+        }
         replaceMessageWithSummary(channel, readyCheck, summaryEmbed, mentions);
     }
 
@@ -716,7 +932,8 @@ public final class ReadyCheckManager {
 
         return new EmbedBuilder()
                 .setTitle("✅ Ready Check Complete")
-                .setDescription(readyCheck.getDescription() + "\n\n" + memberList)
+                .setDescription(ReadyCheckEmbedBuilder.capDescription(
+                        readyCheck.getDescription() + "\n\n" + memberList))
                 .setColor(Color.GREEN)
                 .setTimestamp(Instant.now());
     }
@@ -733,7 +950,7 @@ public final class ReadyCheckManager {
 
     private static void sendSummaryMessage(final TextChannel channel, final ReadyCheck readyCheck,
                                            final EmbedBuilder summaryEmbed, final String mentions) {
-        channel.sendMessage(mentions)
+        channel.sendMessage(ReadyCheckEmbedBuilder.capMentions(mentions))
                 .setEmbeds(summaryEmbed.build())
                 .queue(newMessage -> readyCheck.setCompletionMessageId(newMessage.getId()));
     }
@@ -805,6 +1022,18 @@ public final class ReadyCheckManager {
         }
     }
 
+    // Last in the file on purpose: static fields initialize in source order, and recovery uses
+    // ENDED / AFTER_RECOVERY / recoveryComplete, which must exist before it runs.
+    static {
+        ReadyCheckScheduler.startPeriodicUpdater();
+        scheduleRecovery();
+        // Karrigan birthday - April 25 10am (shoutout) + 12:17pm (trivia)
+        ReadyCheckScheduler.getScheduler().schedule(() -> {
+            final JDA jda = getJDA();
+            if (jda != null) ReadyCheckScheduler.scheduleKarriganBirthday(jda);
+        }, 60, TimeUnit.SECONDS);
+    }
+
     // Inner classes
     public record ScheduledUser(long readyTimestamp, ScheduledFuture<?> reminderFuture) {
         public void cancel() {
@@ -833,6 +1062,8 @@ public final class ReadyCheckManager {
         private ReadyCheckStatus status;
         private String description;
         private boolean recovered = false;
+        /** The latest "ready at" time that already fired; keeps the check alive an hour past it. */
+        private volatile long firedReadyAt = 0;
 
         public ReadyCheck(final String id, final String guildId, final String channelId, final String initiatorId,
                           final String roleId, final List<String> targetUserIds, final ReadyCheckStyle style) {
@@ -841,14 +1072,19 @@ public final class ReadyCheckManager {
             this.channelId = channelId;
             this.initiatorId = initiatorId;
             this.roleId = roleId;
-            this.targetUsers = new HashSet<>(targetUserIds);
-            this.readyUsers = new HashSet<>();
-            this.userTimers = new HashMap<>();
-            this.passedUsers = new HashSet<>();
-            this.maybeUsers = new HashSet<>();
+            // Concurrent: button clicks, the minute tick and reminders touch these from different
+            // threads, and a plain HashMap iteration could throw mid-tick.
+            this.targetUsers = ConcurrentHashMap.newKeySet();
+            if (targetUserIds != null) {
+                targetUserIds.stream().filter(Objects::nonNull).forEach(this.targetUsers::add);
+            }
+            this.readyUsers = ConcurrentHashMap.newKeySet();
+            this.userTimers = new ConcurrentHashMap<>();
+            this.passedUsers = ConcurrentHashMap.newKeySet();
+            this.maybeUsers = ConcurrentHashMap.newKeySet();
             this.status = ReadyCheckStatus.ACTIVE;
             this.createdTime = System.currentTimeMillis();
-            this.scheduledUsers = new HashMap<>();
+            this.scheduledUsers = new ConcurrentHashMap<>();
             this.style = style;
         }
 
@@ -885,6 +1121,10 @@ public final class ReadyCheckManager {
         public void setStatus(final ReadyCheckStatus status) { this.status = status; }
         public void setDescription(final String description) { this.description = description; }
         public void setRecovered(final boolean recovered) { this.recovered = recovered; }
+        public long getFiredReadyAt() { return firedReadyAt; }
+        public void setFiredReadyAt(final long millis) { this.firedReadyAt = millis; }
+        /** A "ready at" time was reached (reminder sent / auto-readied): remember it for expiry. */
+        public void readyAtFired(final long millis) { this.firedReadyAt = Math.max(firedReadyAt, millis); }
     }
 
     public static final class SavedReadyCheck {

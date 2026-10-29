@@ -29,7 +29,8 @@ public class ReadyCheckEmbedBuilder {
       color = Color.GREEN;
     } else {
       int readyCount = getReadyCount(readyCheck);
-      int totalCount = getAllUsers(readyCheck).size();      status = String.format("⏳ %d/%d ready", readyCount, totalCount);
+      int totalCount = getAllUsers(readyCheck).size(); // passers count, they block completion
+      status = String.format("⏳ %d/%d ready", readyCount, totalCount);
       color = readyCheck.getStyle().color;
     }
 
@@ -45,7 +46,7 @@ public class ReadyCheckEmbedBuilder {
 
     EmbedBuilder embedBuilder = new EmbedBuilder()
         .setTitle(themedTitle != null ? themedTitle : readyCheck.getStyle().title)
-        .setDescription(fullDescription)
+        .setDescription(capDescription(fullDescription))
         .setColor(color)
         .setTimestamp(Instant.now());
 
@@ -68,7 +69,7 @@ public class ReadyCheckEmbedBuilder {
 
     return new EmbedBuilder()
         .setTitle("🚫 Cancelled Ready Check")
-        .setDescription(fullDescription)
+        .setDescription(capDescription(fullDescription))
         .setColor(Color.GRAY)
         .setTimestamp(Instant.now());
   }
@@ -219,7 +220,7 @@ public class ReadyCheckEmbedBuilder {
     Guild guild = jda.getGuildById(readyCheck.getGuildId());
     if (guild == null) return "";
 
-    return allUsers.stream()
+    return capMentions(allUsers.stream()
         .filter(userId -> !readyCheck.getReadyUsers().contains(userId))
         .filter(userId -> !readyCheck.getMaybeUsers().contains(userId))
         .filter(userId -> !readyCheck.getPassedUsers().contains(userId))
@@ -229,6 +230,41 @@ public class ReadyCheckEmbedBuilder {
           return member != null ? member.getAsMention() : null;
         })
         .filter(Objects::nonNull)
-        .collect(Collectors.joining(" "));
+        .collect(Collectors.joining(" ")));
+  }
+
+  /** Discord caps message content at 2000 chars; a big role check's mentions went past it. */
+  static final int MAX_MENTIONS = 1900;
+  /** Embed descriptions are capped at 4096. */
+  static final int MAX_DESCRIPTION = 4000;
+
+  /** Space-separated mentions cut to fit one message, with "+N more". */
+  public static String capMentions(final String mentions) {
+    if (mentions == null || mentions.length() <= MAX_MENTIONS) {
+      return mentions;
+    }
+    final String[] parts = mentions.split(" ");
+    final StringBuilder sb = new StringBuilder();
+    int used = 0;
+    for (final String p : parts) {
+      if (sb.length() + p.length() + 1 > MAX_MENTIONS - 12) {
+        break;
+      }
+      if (sb.length() > 0) {
+        sb.append(' ');
+      }
+      sb.append(p);
+      used++;
+    }
+    return sb + " +" + (parts.length - used) + " more";
+  }
+
+  /** An embed description cut at a line break to stay under Discord's limit. */
+  public static String capDescription(final String text) {
+    if (text == null || text.length() <= MAX_DESCRIPTION) {
+      return text;
+    }
+    final int cut = text.lastIndexOf('\n', MAX_DESCRIPTION - 20);
+    return text.substring(0, cut > 0 ? cut : MAX_DESCRIPTION - 20) + "\n…and more";
   }
 }
