@@ -573,6 +573,7 @@ public class CommandListener extends ListenerAdapter {
           conversationContext = (conversationContext == null || conversationContext.isEmpty())
               ? serverContext : conversationContext + "\n\n" + serverContext;
         }
+        conversationContext = com.projects.ai.RuleStore.inject(conversationContext, message);
 
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
             "slash-member9", channelId, userId);

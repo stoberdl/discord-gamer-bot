@@ -67,4 +67,12 @@ class RuleStoreTest {
     assertTrue(!evil.appliesTo("a".repeat(1500) + "!"));
     assertTrue(System.nanoTime() - t0 < 2_000_000_000L);
   }
+
+  
+  @Test
+  void shippedWordleRuleFiresOnHintAndBansAnswer() {
+    final String block = RuleStore.render(RuleStore.load(Paths.get("rules")), "hint");
+    assertTrue(block.contains("NEVER name any letter"));
+    assertTrue(block.contains("NEVER reveal the actual word"));
+  }
 }
