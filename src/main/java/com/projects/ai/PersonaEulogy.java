@@ -10,8 +10,7 @@ public final class PersonaEulogy {
   private static final Logger logger = LoggerFactory.getLogger(PersonaEulogy.class);
 
   /** High effort: this is the one message per character nobody gets to re-roll. */
-  private static final String MODEL = "opus-high";
-
+  private static final String MODEL = "opus-medium";
   private static final int MAX_DISCORD_LENGTH = 2000;
 
   /**

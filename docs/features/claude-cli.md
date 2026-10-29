@@ -35,6 +35,7 @@ Public API of `ClaudeCliRunner` and the callers that use it (callers' internals 
 |---|---|
 | `run(message, model, tools, ctx, userId)` `:430` | Channel rename theme `MessageListener.java:632` (sonnet, tools `"none"`) |
 | `runWaiting(...)` 5-arg `:448`, 6-arg `:457` | Nightly compaction `NightlyCompactionScheduler.java:229` (sonnet, `Read,Write,Edit,Glob,Grep`, 300 s); persona mood `PersonaMood.java:113` (sonnet, `Read,Grep,Glob`, 300 s); persona refine `PersonaRefine.java:80` (opus, `Read,Grep,Glob,Edit`, 900 s); persona avatar `PersonaRefine.java:155` (sonnet, `...,Bash`, 600 s); League analysis `LeagueAnalyzer.java:165,207` (opus, tools null, 180 s); daily message `DailyMessageScheduler.java:331` (disabled, `Bot.java:95-96`) |
+| `runAsPersona(persona, prompt, model)` `:1484` | Persona death eulogy `PersonaEulogy.java:108` (model `opus-medium`) |
 | `stopAllRunning()` `:112` | `re` text command -> `MessageListener.java:328` -> `handleStopClaudes` `:494-507` (gated by `canRebuild`: opus guild or `canCode`) |
 | `runCodingTurn`, `runWithTracking`, `runWithTrackingOverride` | **No callers** (dead) |
 

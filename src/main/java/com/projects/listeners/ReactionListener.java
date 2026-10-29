@@ -238,7 +238,7 @@ public final class ReactionListener extends ListenerAdapter {
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
             "reroll-reaction", event.getChannel().getId(), userId);
         final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
-            REROLL_NUDGE, "opus-high", AiConfig.getChatToolsFlag(userId), null, userId,
+            REROLL_NUDGE, "opus-medium", AiConfig.getChatToolsFlag(userId), null, userId,
             sessionId, null, event.getChannel().getId(),
             event.isFromGuild() ? event.getGuild().getId() : null);
         ChatSessionStore.putChannelSession(event.getChannel().getId(), turn.sessionId());
@@ -253,7 +253,7 @@ public final class ReactionListener extends ListenerAdapter {
           }
         }
         if (result.hasText() && !result.text().isBlank()) {
-          ConversationLogger.logResponse("[reroll] " + result.text(), "opus-high");
+          ConversationLogger.logResponse("[reroll] " + result.text(), "opus-medium");
           String text = PersonaStore.appendPersonaFooter(result.text(), turn.sessionId());
           if (text.length() > MAX_DISCORD_LENGTH) {
             text = text.substring(0, MAX_DISCORD_LENGTH);

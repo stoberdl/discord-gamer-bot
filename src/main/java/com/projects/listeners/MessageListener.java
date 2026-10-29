@@ -943,9 +943,6 @@ public final class MessageListener extends ListenerAdapter {
     if (workingText.startsWith("f ") || workingText.equals("f")) {
       return new ModelChoice("fable", workingText.substring(1).trim());
     }
-    if (workingText.startsWith("t ") || workingText.equals("t")) {
-      return new ModelChoice("sonnet-think", workingText.substring(1).trim());
-    }
     return new ModelChoice(defaultModel, workingText);
   }
 

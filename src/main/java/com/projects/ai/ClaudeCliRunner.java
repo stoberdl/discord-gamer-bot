@@ -1774,17 +1774,14 @@ public final class ClaudeCliRunner {
       cmd.add(resumeSessionId);
     }
 
-    final boolean think = model.endsWith("-think");
-    String baseModel = think ? model.substring(0, model.length() - "-think".length()) : model;
+    String baseModel = model;
     // Handle effort suffixes: "-low" / "-medium" / "-high" / "-max" map to --effort <level>.
     String effort = null;
-    if (!think) {
-      for (final String lvl : new String[] {"low", "medium", "high", "max"}) {
-        if (baseModel.endsWith("-" + lvl)) {
-          effort = lvl;
-          baseModel = baseModel.substring(0, baseModel.length() - lvl.length() - 1);
-          break;
-        }
+    for (final String lvl : new String[] {"low", "medium", "high", "max"}) {
+      if (baseModel.endsWith("-" + lvl)) {
+        effort = lvl;
+        baseModel = baseModel.substring(0, baseModel.length() - lvl.length() - 1);
+        break;
       }
     }
     // Resolve short aliases to explicit model names
@@ -1795,15 +1792,12 @@ public final class ClaudeCliRunner {
 
     cmd.add("--model");
     cmd.add(effectiveModel(actualModel));
-    if (think) {
-      cmd.add("--effort");
-      cmd.add("medium");
-    } else if (effort != null) {
+    if (effort == null) {
+      effort = "sonnet".equals(baseModel) ? "high" : "opus".equals(baseModel) ? "medium" : null;
+    }
+    if (effort != null) {
       cmd.add("--effort");
       cmd.add(effort);
-    } else if ("sonnet".equals(baseModel)) {
-      cmd.add("--effort");
-      cmd.add("high");
     }
     final String sysPrompt = systemPromptOverride != null ? systemPromptOverride : SYSTEM_PROMPT;
     cmd.add("--system-prompt");
