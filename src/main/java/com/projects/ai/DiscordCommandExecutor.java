@@ -100,7 +100,6 @@ public final class DiscordCommandExecutor {
     final List<String> postedIds = new ArrayList<>();
     // Non-owner message sends (send_to_channel + dm_user) allowed per reply, matching the bridge.
     int sendsLeft = owner ? Integer.MAX_VALUE : PostGuard.MAX_POSTS_PER_TURN - priorSends;
-    boolean codingSessionStarted = false;
     boolean rebuildRequested = false;
     int lastEnd = 0;
 
@@ -289,19 +288,6 @@ public final class DiscordCommandExecutor {
           // === LEAGUE DATA ===
           case "league_fetch" -> resultText = executeLeagueFetch();
 
-          case "start_coding_session" -> {
-            final String request = cmd.has("request") ? cmd.get("request").getAsString() : "code change requested";
-            final String reqUserId = requestingUser != null ? requestingUser.getId() : null;
-            if (!com.projects.botconfig.AiConfig.areCodingSessionsEnabled()) {
-              resultText = "[text kept private]";
-            } else if (reqUserId != null && com.projects.botconfig.AiConfig.canCode(reqUserId)) {
-              com.projects.coding.CodingFlow.startFromChannel(jda, channelId, triggerMessageId, reqUserId, request);
-              codingSessionStarted = true;
-            } else {
-              resultText = "[text kept private]";
-            }
-          }
-
           // === REBUILD (after a direct in-chat code edit) ===
           // The chat agent emits this once it has finished editing files; MessageListener runs
           // the same rebuild step the coding session used to (build + restart + auto-commit).
@@ -363,7 +349,7 @@ public final class DiscordCommandExecutor {
     cleanedText.append(rawResponse, lastEnd, rawResponse.length());
     final String substituted = FlairWordList.applySubstitution(cleanedText.toString().trim());
     final String finalText = suppressUrlEmbeds(substituted);
-    return new Result(finalText, embeds, imagePaths, gifUrls, codingSessionStarted,
+    return new Result(finalText, embeds, imagePaths, gifUrls,
         rebuildRequested, postedIds);
   }
 
@@ -2907,7 +2893,7 @@ public final class DiscordCommandExecutor {
   }
 
   public record Result(String text, List<MessageEmbed> embeds, List<String> imagePaths,
-      List<String> gifUrls, boolean codingSessionStarted, boolean rebuildRequested,
+      List<String> gifUrls, boolean rebuildRequested,
       List<String> postedIds) {
     public boolean hasEmbeds() { return embeds != null && !embeds.isEmpty(); }
     public boolean hasText() { return text != null && !text.isEmpty(); }

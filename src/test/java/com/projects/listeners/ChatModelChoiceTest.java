@@ -33,20 +33,10 @@ class ChatModelChoiceTest {
   void normalChatKeepsItsModel() {
     assertEquals("sonnet", MessageListener.chooseModel("hey R", "sonnet", null).model());
     assertEquals("opus-medium", MessageListener.chooseModel("hey R", "opus-medium", null).model());
-    assertEquals("opus-medium", MessageListener.chooseModel("o hey R", "sonnet", null).model());
-    assertEquals("sonnet", MessageListener.chooseModel("u hey R", "sonnet", null).model());
-    assertEquals("u hey R", MessageListener.chooseModel("u hey R", "sonnet", null).text());
-    assertEquals("sonnet", MessageListener.chooseModel("t hey R", "sonnet", null).model());
-    assertEquals("fable", MessageListener.chooseModel("f hey R", "sonnet", null).model());
-    assertEquals("sonnet", MessageListener.chooseModel("c fix it", "opus-medium", null).model());
-    assertEquals("fix it", MessageListener.chooseModel("c fix it", "opus-medium", null).text());
-    assertEquals("opus-medium", MessageListener.chooseModel("cat pics", "opus-medium", null).model());
+    for (final String msg : new String[] {"o hey R", "f hey R", "c fix it", "flair do it", "u hey R"}) {
+      assertEquals("sonnet", MessageListener.chooseModel(msg, "sonnet", null).model(), msg);
+      assertEquals(msg, MessageListener.chooseModel(msg, "sonnet", null).text(), msg);
+    }
   }
 
-  @Test
-  @DisplayName("[text kept private]")
-  void prefixStrippedFromText() {
-    assertEquals("hey R", MessageListener.chooseModel("o hey R", "sonnet", null).text());
-    assertEquals("hey R", MessageListener.chooseModel("hey R", "sonnet", null).text());
-  }
 }

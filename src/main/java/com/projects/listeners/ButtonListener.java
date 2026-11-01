@@ -2,9 +2,6 @@ package com.projects.listeners;
 
 import com.projects.ReadyCheckEmbedBuilder;
 import com.projects.ReadyCheckManager;
-import com.projects.coding.CodingFlow;
-import com.projects.coding.CodingSession;
-import com.projects.coding.CodingSessionManager;
 import com.projects.readycheck.SupabasePersistence;
 import java.util.List;
 import java.util.Random;
@@ -33,7 +30,6 @@ public final class ButtonListener extends ListenerAdapter {
   private static final String PASS_PREFIX = "pass_";
   private static final String SAVE_READY_PREFIX = "save_ready_";
   private static final String RANDOM_GAME_PREFIX = "random_game_";
-  private static final String CODING_PREFIX = "code:";
 
   private static final String[] RANDOM_GAMES = {
     "🏆 Apex Legends",
@@ -130,8 +126,6 @@ public final class ButtonListener extends ListenerAdapter {
         handleRivalsPage(event, buttonId);
       } else if (buttonId.startsWith(EmojiListPaginator.PAGE_PREFIX)) {
         handleEmojiPageButton(event, buttonId);
-      } else if (buttonId.startsWith(CODING_PREFIX)) {
-        handleCodingButton(event, buttonId);
       } else if (buttonId.startsWith(com.projects.ai.ServerIconPicker.PICK_PREFIX)) {
         com.projects.ai.ServerIconPicker.handle(event);
       }
@@ -312,70 +306,6 @@ public final class ButtonListener extends ListenerAdapter {
     final String game = RANDOM_GAMES[random.nextInt(RANDOM_GAMES.length)];
     event.getHook().editOriginal("🎲 Tonight we're playing: **" + game + "**")
         .queue(null, err -> logger.warn("random_game: hook edit failed: {}", err.getMessage()));
-  }
-
-  
-  private void handleCodingButton(final ButtonInteractionEvent event, final String buttonId) {
-    final String[] parts = buttonId.split(":");
-    if (parts.length < 3) {
-      event.reply("malformed coding button").setEphemeral(true).queue();
-      return;
-    }
-    final String threadId = parts[1];
-    final String key = parts[2];
-    final CodingSession session = CodingSessionManager.get(threadId);
-    if (session == null) {
-      event.reply("this coding session expired.").setEphemeral(true).queue();
-      return;
-    }
-    if (!event.getUser().getId().equals(session.requesterId)) {
-      event.reply("not your coding task, flair.").setEphemeral(true).queue();
-      return;
-    }
-
-    if ("rebuild".equals(key)) {
-      event.deferEdit().setComponents().queue();
-      CodingFlow.confirmRebuild(session, event.getJDA());
-      return;
-    }
-    if ("keepgoing".equals(key)) {
-      event.deferEdit().setComponents().queue();
-      CodingFlow.keepWorking(session, event.getJDA());
-      return;
-    }
-
-    if ("approve".equals(key)) {
-      event.editMessage(CodingFlow.truncate(
-              event.getMessage().getContentRaw() + "\n✅ **approved**", 1990))
-          .setComponents().queue();
-      CodingFlow.approvePlan(session, event.getJDA());
-      return;
-    }
-    if ("adjust".equals(key) || "custom".equals(key)) {
-      final boolean adjust = "adjust".equals(key);
-      final TextInput input = TextInput.create("answer",
-              adjust ? "What should change?" : "Your answer", TextInputStyle.PARAGRAPH)
-          .setRequired(true)
-          .setMaxLength(1000)
-          .setPlaceholder(adjust
-              ? "[text kept private]"
-              : "[text kept private]")
-          .build();
-      final Modal modal = Modal.create(CODING_PREFIX + threadId,
-              adjust ? "Adjust plan" : "Custom answer")
-          .addComponents(ActionRow.of(input))
-          .build();
-      event.replyModal(modal).queue();
-      return;
-    }
-
-    final String label = session.labelForKey(key);
-    event.editMessage(CodingFlow.truncate(
-            event.getMessage().getContentRaw() + "\n✅ **" + key.toUpperCase() + "** — " + label,
-            1990))
-        .setComponents().queue();
-    CodingFlow.continueWithAnswer(session,
-        "The user chose option " + key + ": \"" + label + "\". Proceed.", event.getJDA());
   }
 
   private void handleSaveReadyButton(final ButtonInteractionEvent event, final String readyCheckId) {

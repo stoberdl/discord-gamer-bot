@@ -52,9 +52,6 @@ public class CommandListener extends ListenerAdapter {
       case "rdungeon" -> {
         if (inTextChannel(event)) handlePresetReadyCheck(event, DUNGEON_ROSTER);
       }
-      case "rraid" -> {
-        if (inTextChannel(event)) handlePresetReadyCheck(event, RAID_ROSTER);
-      }
       case "usage" -> handleUsage(event);
       case "rg" -> handleRandomGame(event);
       case "addword" -> handleAddWord(event);
@@ -232,8 +229,6 @@ public class CommandListener extends ListenerAdapter {
     handleMixedTargetsReadyCheck(event, targetsInput, initiator, channel, guildId);
   }
 
-  private static final List<String> RAID_ROSTER = List.of(
-      "100000000000000001",      "100000000000000021",      "100000000000000023",      "100000000000000022",      "100000000000000043",      "100000000000000018");
   private static final List<String> DUNGEON_ROSTER = List.of(
       "100000000000000001",      "100000000000000023",      "100000000000000018");
   private void handlePresetReadyCheck(

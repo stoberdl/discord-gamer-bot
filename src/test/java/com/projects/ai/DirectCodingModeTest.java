@@ -2,6 +2,7 @@ package com.projects.ai;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.projects.botconfig.AiConfig;
@@ -10,7 +11,14 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-
+/**
+ * Guards the switch from the coding-session thread flow to direct in-chat coding.
+ *
+ *
+ * <p>The coding-session flow is deleted outright, and the chat system prompt actually tells the agent to edit
+ * files itself and rebuild afterwards. A prompt still ordering "you MUST emit
+ * start_coding_session" against a disabled action would leave code requests going nowhere.
+ */
 class DirectCodingModeTest {
 
   private static String systemPrompt;
@@ -23,18 +31,6 @@ class DirectCodingModeTest {
   }
 
   // ── the feature flag ──────────────────────────────────────────────────────
-
-  @Test
-  @DisplayName("[text kept private]")
-  void codingSessionsDisabledByDefault() {
-    final String env = System.getenv("AI_CODING_SESSIONS");
-    assertEquals(AiConfig.isTruthy(env), AiConfig.areCodingSessionsEnabled(),
-        "[text kept private]");
-    if (env == null || env.isBlank()) {
-      assertFalse(AiConfig.areCodingSessionsEnabled(),
-          "[text kept private]");
-    }
-  }
 
   @Test
   @DisplayName("the flag re-enables on true/1/yes/on only")
@@ -51,10 +47,12 @@ class DirectCodingModeTest {
   }
 
   @Test
-  @DisplayName("[text kept private]")
-  void codingFlowStillExists() throws Exception {
-    Class.forName("com.projects.coding.CodingFlow");
-    Class.forName("com.projects.coding.CodingSession");
+  @DisplayName("the coding-session package is deleted")
+  void codingFlowDeleted() {
+    assertThrows(ClassNotFoundException.class,
+        () -> Class.forName("com.projects.coding.CodingFlow"));
+    assertFalse(systemPrompt.contains("start_coding_session"),
+        "the prompt must not advertise the deleted action");
   }
 
   // ── the chat system prompt ────────────────────────────────────────────────

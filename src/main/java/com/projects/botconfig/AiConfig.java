@@ -15,8 +15,6 @@ public final class AiConfig {
   private static final Set<String> TOOLS_FULL_USERS = parseIds("AI_TOOLS_FULL");
   private static final long RATE_LIMIT_MS = 15_000;
 
-  
-  private static final boolean CODING_SESSIONS_ENABLED = parseFlag("AI_CODING_SESSIONS");
 
   /**
    * The only user who may code: Edit/Write/Bash, rebuilds, the "ree" restart and the flair
@@ -76,10 +74,6 @@ public final class AiConfig {
     }
   }
 
-  
-  public static boolean areCodingSessionsEnabled() {
-    return CODING_SESSIONS_ENABLED;
-  }
 
   public static boolean canUseSonnet() {
     return true;

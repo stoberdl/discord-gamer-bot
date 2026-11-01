@@ -4,12 +4,10 @@ import com.projects.ai.ChannelRenameQueue;
 import com.projects.ai.FlairWordList;
 import com.projects.ai.ClaudeSessionLimitManager;
 import com.projects.ai.ClaudeUsageMonitor;
-import com.projects.ai.DailyMessageScheduler;
 import com.projects.ai.NightlyCompactionScheduler;
 import com.projects.ai.RebuildSummaryReporter;
 import com.projects.ai.ReminderScheduler;
 import com.projects.ai.StartupMessageQueue;
-import com.projects.coding.ThreadCleanupScheduler;
 import com.projects.apex.ApexSessionManager;
 import com.projects.league.LeagueMatchTracker;
 import com.projects.letterboxd.LetterboxdTracker;
@@ -91,7 +89,6 @@ public final class Bot {
       // Read before report() deletes the build status file it needs.
       final com.projects.ai.RebuildResume.Pending resume = com.projects.ai.RebuildResume.take();
       RebuildSummaryReporter.report(jda);
-      com.projects.coding.CodingRequirementVerifier.report(jda);
       NightlyCompactionScheduler.start(jda);
       com.projects.ai.BackgroundCodeReview.start(jda);
       com.projects.ai.PersonaRotation.start();
@@ -109,7 +106,6 @@ public final class Bot {
       // Trackers are up; hand them anything already in progress (no start event ever fires
       // for a game that was already running when we connected).
       GamePresenceListener.seedFromPresence(jda);
-      ThreadCleanupScheduler.start(jda);
       com.projects.listeners.Starboard.start(jda);
       com.projects.gameserver.EnshroudedStatusMonitor.start(jda);
     } catch (final InterruptedException e) {
@@ -200,7 +196,6 @@ public final class Bot {
                 .addOption(
                     OptionType.STRING, "targets", "Roles and/or users: @GameRole @Alice @Bob", false),
             Commands.slash("rdungeon", "Start a ready check for the dungeon crew (3)"),
-            Commands.slash("rraid", "Start a ready check for the raid crew (6)"),
             Commands.slash("rg", "Get a random daily game to play"),
             Commands.slash("addword", "Add a word to R's substitution list (replaces 'flair' in responses)")
                 .addOption(OptionType.STRING, "word", "Word to add (max 15 chars)", true),

@@ -1420,10 +1420,7 @@ public final class ClaudeCliRunner {
       + "actually edited code with Edit/Write. The bot quietly restarts a few seconds after your reply "
       + "lands, so this is the final word in the conversation for a minute or so.\n"
       + "Do NOT emit it for a persona-only edit (no rebuild needed) or when you changed nothing. If you "
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
+      + "edited code and omit it, the bot notices the changed files and rebuilds on its own.\n\n"
       + "Actions are gated by the requesting user's Discord permissions. If they lack permission, the action fails.\n\n"
       + "GIT SAFETY RULES:\n"
       + "- You are on the dev/bot branch. NEVER switch to main or master.\n"
@@ -1461,14 +1458,6 @@ public final class ClaudeCliRunner {
     }
     return "";
   }
-
-  
-  public static final String FLAIR_OVERRIDE_PROMPT =
-      "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "Still use Discord markdown. "
-      + "[text kept private]";
 
   private static final String LURKER_PROMPT =
       "[text kept private]"

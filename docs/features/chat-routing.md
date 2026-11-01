@@ -172,6 +172,7 @@ Synchronous part (event thread):
 
 1. `botInvoked = author.isBot()`.
 5. Empty text and no image -> "Say something." (`:1084-1087`).
+6. **Jailbreak** (`:1096-1104`): skipped for empty `ownText`, otherwise
    `JailbreakFilter.matchedRule(ownText)`. On a trip it calls `logTrip` (WARN `[JAILBREAK] blocked - rule=...`,
    snippet flattened and capped at 200 chars, mirrored to the logs channel by the Discord log appender) and replies
    "Yuh really ah try dat? 😒 ...". Return.

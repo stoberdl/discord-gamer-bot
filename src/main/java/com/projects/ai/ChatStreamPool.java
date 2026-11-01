@@ -1,7 +1,6 @@
 package com.projects.ai;
 
 import com.google.gson.JsonObject;
-import com.projects.coding.ClaudeStreamSession;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;

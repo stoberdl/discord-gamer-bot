@@ -1,4 +1,4 @@
-package com.projects.coding;
+package com.projects.ai;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;

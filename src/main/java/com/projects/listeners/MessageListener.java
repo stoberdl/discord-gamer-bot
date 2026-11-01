@@ -275,25 +275,6 @@ public final class MessageListener extends ListenerAdapter {
     }
 
 
-    if (event.getChannel() instanceof net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel) {
-      final com.projects.coding.CodingSession cs =
-          com.projects.coding.CodingSessionManager.get(event.getChannel().getId());
-      if (cs != null && cs.status != com.projects.coding.CodingSession.Status.DONE) {
-        if (cs.status == com.projects.coding.CodingSession.Status.AWAITING_ANSWER) {
-          com.projects.coding.CodingFlow.continueFromMessage(cs, messageContent, event.getJDA());
-        } else {
-          com.projects.coding.CodingFlow.interruptWith(cs, messageContent, event.getJDA());
-        }
-        return;
-      }
-      if (cs == null && !messageContent.isBlank()
-          && com.projects.coding.CodingFlow.resumeFromMessage(
-              event.getJDA(), event.getChannel().getId(), messageContent,
-              event.getAuthor().getId())) {
-        return;
-      }
-    }
-
     // A 👍 reply to a ready check = "I'm ready": readied directly, or R rescues a detached check.
     if (event.isFromGuild() && event.getMessage().getReferencedMessage() != null
         && ReadyCheckRescue.handleThumbsUpReply(event.getMessage())) {
@@ -310,19 +291,6 @@ public final class MessageListener extends ListenerAdapter {
     // Handle ree command
     if (messageContent.startsWith("ree")) {
       handleRebuild(event, messageContent);
-      return;
-    }
-
-    if (messageContent.equalsIgnoreCase("!daily-test")
-        && "100000000000000001".equals(event.getAuthor().getId())) {
-      com.projects.ai.DailyMessageScheduler.triggerNow(event.getJDA());
-      event.getChannel().sendMessage("daily message triggered ✅").queue();
-      return;
-    }
-
-    if (messageContent.startsWith("!rename-channels")
-        && "100000000000000001".equals(event.getAuthor().getId())) {
-      handleRenameChannels(event, messageContent);
       return;
     }
 
@@ -440,21 +408,27 @@ public final class MessageListener extends ListenerAdapter {
   }
 
 
-  
+  /**
+   * "re" - kills every claude the bot has running, every chat turn.
+   *
+   *
+   * <p>Gated to the same people who may run "ree": stopping every in-flight turn kills other
+   * people's work too, so it is not something any passer-by should be able to trigger.
+   */
   private void handleStopClaudes(final MessageReceivedEvent event) {
     if (!canRebuild(event)) {
       event.getChannel().sendMessage("nope").queue();
       return;
     }
-    final int codingSessions = com.projects.coding.ClaudeStreamSession.closeAll()
+    final int codingSessions = com.projects.ai.ClaudeStreamSession.closeAll()
         + com.projects.ai.ChatStreamPool.closeAll();
     final int processes = ClaudeCliRunner.stopAllRunning();
-    logger.info("[text kept private]",
+    logger.info("[STOP] {} closed {} stream session(s), {} claude process(es)",
         event.getAuthor().getName(), codingSessions, processes);
     event.getChannel().sendMessage(processes == 0 && codingSessions == 0
         ? "nothing running 🤷"
         : "stopped " + processes + " claude process(es), " + codingSessions
-            + " coding session(s) 🛑").queue();
+            + " stream session(s) 🛑").queue();
   }
 
   /** True if this user may restart or stop the bot's claudes (opus guild, or a full-tools user). */
@@ -477,128 +451,6 @@ public final class MessageListener extends ListenerAdapter {
     RebuildSummaryReporter.recordRebuildRequest(event.getChannel().getId(), userId, "");
     event.getMessage().addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("🔧"))
         .queue(ok -> System.exit(42), err -> System.exit(42));
-  }
-
-  private void handleRenameChannels(final MessageReceivedEvent event, final String messageContent) {
-    final var guild = event.getGuild();
-    final var selfMember = guild.getSelfMember();
-    final var textChannels = guild.getTextChannels().stream()
-        .filter(ch -> selfMember.hasPermission(ch, net.dv8tion.jda.api.Permission.MANAGE_CHANNEL))
-        .toList();
-    final var voiceChannels = guild.getVoiceChannels().stream()
-        .filter(ch -> selfMember.hasPermission(ch, net.dv8tion.jda.api.Permission.MANAGE_CHANNEL))
-        .toList();
-
-    if (textChannels.isEmpty() && voiceChannels.isEmpty()) {
-      event.getChannel().sendMessage("[text kept private]").queue();
-      return;
-    }
-
-    final String args = messageContent.length() > 16 ? messageContent.substring(16).trim() : "";
-    final String themePrompt;
-    final java.util.List<net.dv8tion.jda.api.entities.channel.concrete.TextChannel> targetText;
-    final java.util.List<net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel> targetVoice;
-
-    if (args.isEmpty()) {
-      targetText = textChannels;
-      targetVoice = voiceChannels;
-      themePrompt = "";
-    } else {
-      final String[] tokens = args.split("\\s+", -1);
-      final java.util.List<String> ids = new java.util.ArrayList<>();
-      int themeStart = 0;
-      for (int i = 0; i < tokens.length; i++) {
-        if (tokens[i].matches("\\d{17,19}")) {
-          ids.add(tokens[i]);
-          themeStart = i + 1;
-        } else {
-          break;
-        }
-      }
-      final String[] themeTokens = java.util.Arrays.copyOfRange(tokens, themeStart, tokens.length);
-      themePrompt = String.join(" ", themeTokens).trim();
-
-      if (ids.isEmpty()) {
-        targetText = textChannels;
-        targetVoice = voiceChannels;
-      } else {
-        final java.util.Set<String> idSet = new java.util.HashSet<>(ids);
-        targetText = textChannels.stream().filter(ch -> idSet.contains(ch.getId())).toList();
-        targetVoice = voiceChannels.stream().filter(ch -> idSet.contains(ch.getId())).toList();
-        if (targetText.isEmpty() && targetVoice.isEmpty()) {
-          event.getChannel().sendMessage("[text kept private]").queue();
-          return;
-        }
-      }
-    }
-
-    if (themePrompt.isEmpty()) {
-      event.getChannel().sendMessage("[text kept private]").queue();
-      return;
-    }
-
-    final int total = targetText.size() + targetVoice.size();
-    event.getChannel().sendMessage("renaming " + total + " channel(s)... likkle patience 🥁").queue();
-    event.getChannel().sendTyping().queue();
-
-    final String finalTheme = themePrompt;
-    final String reportChannelId = event.getChannel().getId();
-    final String renameUserId = event.getAuthor().getId();
-    com.projects.ai.ChannelRenameQueue.getInstance().clearBatch();
-
-    Thread.startVirtualThread(() -> {
-      final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
-      Thread.startVirtualThread(() -> {
-        while (!typingStop.get()) {
-          event.getChannel().sendTyping().queue();
-          try { Thread.sleep(8000); } catch (InterruptedException e) { break; }
-        }
-      });
-      try {
-        final StringBuilder channelDesc = new StringBuilder();
-        for (final var ch : targetText) {
-          channelDesc.append("- type: text, id: ").append(ch.getId())
-              .append(", current name: ").append(ch.getName()).append("\n");
-        }
-        for (final var ch : targetVoice) {
-          channelDesc.append("- type: voice, id: ").append(ch.getId())
-              .append(", current name: ").append(ch.getName()).append("\n");
-        }
-
-        final String prompt = "[text kept private]" + finalTheme + "\"\n\n"
-            + "[text kept private]"
-            + "1. Fits the requested theme\n"
-            + "2. Preserves the original channel's PURPOSE\n"
-            + "[text kept private]"
-            + "[text kept private]"
-            + "[text kept private]"
-            + "[text kept private]"
-            + "[text kept private]"
-            + "Channels:\n" + channelDesc;
-
-        com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
-            "rename-channels", null, renameUserId);
-        final String response = ClaudeCliRunner.run(prompt, "sonnet", "none", null, renameUserId);
-        logger.info("rename-channels AI response: {}", response);
-
-        final var result = DiscordCommandExecutor.parseAndExecute(
-            response, event.getJDA(), event.getChannel().getId(), null, null, renameUserId);
-
-        if (result.hasText() && !result.text().isBlank()) {
-          event.getChannel().sendMessage(result.text()).queue();
-        }
-
-        final long delayMinutes = (long) total * 5 + 5;
-        com.projects.ai.ChannelRenameQueue.getInstance().scheduleVerification(reportChannelId, delayMinutes);
-        logger.info("[text kept private]", delayMinutes, total);
-
-      } catch (final Exception e) {
-        logger.error("rename-channels failed", e);
-        event.getChannel().sendMessage("rahtid - something broke: " + e.getMessage()).queue();
-      } finally {
-        typingStop.set(true);
-      }
-    });
   }
 
   private void handleLurkerResponse(final MessageReceivedEvent event) {
@@ -931,20 +783,18 @@ public final class MessageListener extends ListenerAdapter {
   /** Model to run a chat turn on, plus the message with any model prefix stripped. */
   record ModelChoice(String model, String text) {}
 
-  
+  /**
+   * Picks the model for one chat turn. A {@code modelOverride} wins outright and the text is left
+   * untouched - that is how a bot-to-bot chain is pinned to haiku no matter what the peer bot
+   * wrote. Otherwise the channel's default model.
+   *
+   *
+   *
+   */
   static ModelChoice chooseModel(final String workingText, final String defaultModel,
       final String modelOverride) {
     if (modelOverride != null) {
       return new ModelChoice(modelOverride, workingText);
-    }
-    if (workingText.startsWith("o ") || workingText.equals("o")) {
-      return new ModelChoice("opus-medium", workingText.substring(1).trim());
-    }
-    if (workingText.startsWith("f ") || workingText.equals("f")) {
-      return new ModelChoice("fable", workingText.substring(1).trim());
-    }
-    if (workingText.startsWith("c ")) {
-      return new ModelChoice("sonnet", workingText.substring(1).trim());
     }
     return new ModelChoice(defaultModel, workingText);
   }
@@ -963,13 +813,7 @@ public final class MessageListener extends ListenerAdapter {
 
     final boolean botInvoked = event.getAuthor().isBot();
 
-    boolean flairOverride = false;
-    String workingText = mentionText;
-    if (!botInvoked && workingText.toLowerCase().startsWith("flair ")
-        && AiConfig.canCode(userId)) {
-      flairOverride = true;
-      workingText = workingText.substring(5).trim();
-    }
+    final String workingText = mentionText;
 
     final boolean opusGuild = event.isFromGuild() && AiConfig.isOpusGuild(event.getGuild().getId());
     final String defaultModel = opusGuild ? "opus-medium" : "sonnet";
@@ -985,7 +829,7 @@ public final class MessageListener extends ListenerAdapter {
     }
 
     final String jailbreakRule =
-        flairOverride || ownText.isEmpty() ? null : JailbreakFilter.matchedRule(ownText);
+        ownText.isEmpty() ? null : JailbreakFilter.matchedRule(ownText);
     if (jailbreakRule != null) {
       JailbreakFilter.logTrip(jailbreakRule, event.getAuthor().getName(), userId,
           event.getChannel().getName(), event.getChannel().getId(), ownText);
@@ -994,7 +838,6 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    final boolean finalFlairOverride = flairOverride;
 
     // Truncate user text to 2000 chars (before appending image path)
     if (message.length() > MAX_DISCORD_LENGTH) {
@@ -1232,7 +1075,7 @@ public final class MessageListener extends ListenerAdapter {
         com.projects.ai.DiscordBridge.setTrigger(event.getMessageId());
         final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
             finalPrompt, finalModel, allowedTools, conversationContext, userId, resumeSessionId,
-            finalFlairOverride ? ClaudeCliRunner.FLAIR_OVERRIDE_PROMPT : null,
+            null,
             event.getChannel().getId(), guildId);
         final String response = turn.text();
         final String newSessionId = turn.sessionId();
@@ -1317,7 +1160,7 @@ public final class MessageListener extends ListenerAdapter {
 
         if (result.hasText()) {
           String textToSend = result.text();
-          if (!rebuildNow && !result.codingSessionStarted()
+          if (!rebuildNow
               && CODE_CLAIM_PATTERN.matcher(textToSend).find()) {
             logger.warn("[TRIPWIRE] reply claims a code change but no files changed");
             textToSend += "\n-# ⚠️ this claims a code change but nothing changed on disk — "
@@ -1325,7 +1168,7 @@ public final class MessageListener extends ListenerAdapter {
           }
           textToSend = com.projects.ai.PersonaStore.appendPersonaFooter(textToSend, newSessionId);
           // Log with model metadata in header (no footer in body)
-          final String logModel = finalFlairOverride ? finalModel + "/flair" : finalModel;
+          final String logModel = finalModel;
           ConversationLogger.logResponse(textToSend, logModel);
           sendChunked(event, textToSend, newSessionId);
         }
