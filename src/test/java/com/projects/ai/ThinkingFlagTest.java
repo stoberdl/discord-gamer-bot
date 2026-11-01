@@ -26,4 +26,27 @@ class ThinkingFlagTest {
     assertEquals(null, effortOf(cmd("haiku")));
     assertFalse(cmd("sonnet").contains("--think"));
   }
+
+  private static List<String> chat(final String model, final String tools) {
+    return ClaudeCliRunner.buildCommand(model, tools, null, "x", null, null, true);
+  }
+
+  
+  @Test
+  void sonnetEditorGetsOpusAdvisor() {
+    final List<String> c = chat("sonnet", "Read,Edit,Write,Bash");
+    final int i = c.indexOf("--advisor");
+    assertEquals(ClaudeCliRunner.OPUS_MODEL, c.get(i + 1));
+  }
+
+  @Test
+  void noAdvisorWithoutEditOrOnOtherModels() {
+    assertFalse(chat("sonnet", "Read,Grep").contains("--advisor"));
+    assertFalse(chat("opus", "Read,Edit,Write").contains("--advisor"));
+    assertFalse(chat("haiku", "Read,Edit,Write").contains("--advisor"));
+    assertFalse(cmd("sonnet").contains("--advisor"));
+    // background job (no JSON output) with Edit: no advisor
+    assertFalse(ClaudeCliRunner.buildCommand("sonnet", "Read,Edit", null, "x", null, null, false)
+        .contains("--advisor"));
+  }
 }

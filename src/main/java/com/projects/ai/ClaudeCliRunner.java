@@ -1725,6 +1725,19 @@ public final class ClaudeCliRunner {
     }
   }
 
+  /**
+   * Sonnet writes, opus advises: a sonnet CHAT turn that can edit files gets {@code --advisor
+   * opus} (opus plans up front and checks the work at the end; the CLI rejects an advisor ranked
+   * below the main model, which is why opus turns never get one). Skipped when usage is high
+   * enough that opus is being downgraded to sonnet anyway, and for background jobs.
+   *
+   */
+  static boolean wantsAdvisor(final boolean jsonOutput, final String baseModel,
+      final String allowedTools) {
+    return jsonOutput && "sonnet".equals(baseModel) && allowedTools != null
+        && allowedTools.contains("Edit") && OPUS_MODEL.equals(effectiveModel(OPUS_MODEL));
+  }
+
   private static List<String> buildCommand(final String model,
       final String allowedTools, final String conversationContext) {
     return buildCommand(model, allowedTools, conversationContext, null, null, null, false);
@@ -1798,6 +1811,10 @@ public final class ClaudeCliRunner {
     if (effort != null) {
       cmd.add("--effort");
       cmd.add(effort);
+    }
+    if (wantsAdvisor(jsonOutput, baseModel, allowedTools)) {
+      cmd.add("--advisor");
+      cmd.add(OPUS_MODEL);
     }
     final String sysPrompt = systemPromptOverride != null ? systemPromptOverride : SYSTEM_PROMPT;
     cmd.add("--system-prompt");

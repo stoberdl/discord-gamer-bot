@@ -262,3 +262,15 @@ starboard, league/rivals/apex/letterboxd/pepito pollers) stays.
 crashed) and had posted nothing yet. The caller still sets the reply reference, so a message queued
 behind a wedged turn gets its answer in reply format instead of a fallback gif. Turns that already
 posted, and plain API errors, are never rerun. See `ClaudeCliRunner.shouldRetryDied`.
+
+## Advisor: sonnet codes, opus advises (2026-11-01)
+
+- `buildCommand` adds `--advisor <OPUS_MODEL>` when `wantsAdvisor`: chat turn (`jsonOutput`), base
+  model `sonnet`, tools contain `Edit` (the owner's tier), and opus is not being usage-downgraded.
+  Opus turns never get one (the CLI wants the advisor ranked >= main), nor do background jobs.
+- Trigger: prefix `c ` on a message (`MessageListener.chooseModel`) = sonnet (effort high). The
+  advisor only attaches when the speaker can edit, so a non-owner `c ` is plain sonnet.
+- The review critic is the existing `BackgroundCodeReview` (opus reviewer + refuter an hour after
+  the last rebuild commit); nothing new there.
+- CLI 2.1.316 accepts `--advisor`. Claimed stats (blog write-ups, not Anthropic): +2.7 pts SWE-bench
+  Multilingual, -11.9% cost/task for sonnet+opus advisor. Check `[CLAUDE-CALL]`/token footer to compare.

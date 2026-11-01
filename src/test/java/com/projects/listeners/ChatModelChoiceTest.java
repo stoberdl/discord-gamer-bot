@@ -38,6 +38,9 @@ class ChatModelChoiceTest {
     assertEquals("u hey R", MessageListener.chooseModel("u hey R", "sonnet", null).text());
     assertEquals("sonnet", MessageListener.chooseModel("t hey R", "sonnet", null).model());
     assertEquals("fable", MessageListener.chooseModel("f hey R", "sonnet", null).model());
+    assertEquals("sonnet", MessageListener.chooseModel("c fix it", "opus-medium", null).model());
+    assertEquals("fix it", MessageListener.chooseModel("c fix it", "opus-medium", null).text());
+    assertEquals("opus-medium", MessageListener.chooseModel("cat pics", "opus-medium", null).model());
   }
 
   @Test
