@@ -279,7 +279,7 @@ function wowAgo(ms, now) {
 function buildWowPanel(c, icons, now) {
   if (!c.visible) {
     return `<div class="p ghost"><div class="por q">?</div><div>`
-      + `<div class="nm">${escapeHtml(c.name)}</div><div class="sub">not visible yet</div></div></div>`;
+      + `<div class="nm">${escapeHtml(c.name)}</div><div class="sub">not visible yet · probably under level 10</div></div></div>`;
   }
   const col = WOW_CLASS_COLORS[String(c.cls || '').toLowerCase()] || '#cccccc';
   const spec = c.spec ? String(c.spec).replace(/\s+combat$/i, '') + ' ' : '';

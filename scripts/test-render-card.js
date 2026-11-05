@@ -122,7 +122,7 @@ test('wow_roster groups by owner, ghosts unseen chars, colours gear by quality',
   const html = buildWowRosterHtml(d, {}, 0);
   assert.ok(html.includes('>member2<'));
   assert.ok(html.includes('Lv 11 Warrior'));
-  assert.ok(html.includes('Jessica Breach</div><div class="sub">not visible yet'));
+  assert.ok(html.includes('Jessica Breach</div><div class="sub">not visible yet · probably under level 10'));
   assert.ok(html.includes('#1eff00'), 'uncommon gear border');
   assert.ok(html.includes('#C69B6D'), 'warrior colour');
   assert.ok(!html.includes('@'));
