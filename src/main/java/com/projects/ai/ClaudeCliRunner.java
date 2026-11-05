@@ -156,6 +156,12 @@ public final class ClaudeCliRunner {
   // persistence (--resume) so the plan, steps, and files read are remembered
   // across Discord messages — we only persist the session_id.
 
+  private static final String OWNER_HEALTH_NOTE =
+      "HOME APP HEALTH (this user only): when they ask whether their apps are up, run "
+      + "`discord ens health` (MCP: sub \"ens\", args [\"health\"]). Report each app as healthy or "
+      + "down, with Jellyfin library totals if they ask about media. Do not post this in a way that "
+      + "reveals the home setup, and do not guess at causes.\n\n";
+
   private static final String CODING_SYSTEM_PROMPT =
       "You are the coding subsystem for the Gamer-Bot Discord bot, operating directly on its"
       + " Java 21 / Maven repository (working directory is the repo root). You have full tools"
@@ -726,7 +732,10 @@ public final class ClaudeCliRunner {
     // the whole model call to land before the reply shows up under it. A resumed session resolves
     // to the character already being worn, which this no-ops on without touching Discord.
     PersonaAvatar.applyAsync(persona);
-    final List<String> command = buildCommand(model, allowedTools, conversationContext,
+    final String contextForUser = com.projects.botconfig.AiConfig.CODER_ID.equals(userId)
+        ? OWNER_HEALTH_NOTE + (conversationContext == null ? "" : conversationContext)
+        : conversationContext;
+    final List<String> command = buildCommand(model, allowedTools, contextForUser,
         systemPromptOverride, resumeSessionId, persona, true);
     if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
       logger.info("Running claude CLI (RESUME chat session {}): model={}, tools={}",
@@ -1232,7 +1241,7 @@ public final class ClaudeCliRunner {
       + "- create_thread: {name, message_id?, auto_archive_minutes?} - Create a thread\n"
       + "- dm_user: {user_id, message} - DM a user\n"
       + "- get_presence: {user_id} - Check a member's live status (online/idle/dnd/offline) and what game/app they're currently playing\n"
-      + "[text kept private]"
+      + "- edit_message: {message_id, content?, embed?} - Edit one of YOUR OWN earlier messages in place; embed (send_embed shape: title, description, color, fields) replaces its embed\n"
       + "- send_poll: {question, answers (2-10 strings), duration_hours?, multi?} - Post a native Discord poll\n"
       + "- list_pins: {channel_id?} - List pinned messages (id, author, snippet)\n"
       + "- get_reactions: {message_id} - Who reacted with what on a message\n"
@@ -1297,6 +1306,7 @@ public final class ClaudeCliRunner {
       + "- edit_event: {event_id, name?, description?, start_time?, end_time?, location?}\n\n"
       + "EMOJI & STICKERS:\n"
       + "- create_emoji: {name, url} - Add a custom emoji from a direct image URL (max 256KB)\n"
+      + "- create_app_emoji: {name, url} - Upload a BOT (application) emoji: usable in every server, no guild slot. Returns its <:name:id> mention; reuses an existing one with that name\n"
       + "- delete_emoji: {emoji_id or name}\n"
       + "- create_sticker: {name, url, tag (one unicode emoji), description?} - png/apng, max 512KB\n"
       + "- delete_sticker: {sticker_id}\n"

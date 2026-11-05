@@ -167,9 +167,11 @@ appended to the reply. Missing required fields marked *req* throw an NPE, which 
 | `start_coding_session` | request | flag `AI_CODING_SESSIONS` **and** `canCode` | Off by default → `[coding sessions are disabled …]`. On → `CodingFlow.startFromChannel` and `codingSessionStarted=true`. | `:249-260` |
 | `rebuild` | — | `canCode(requester)` | Sets `rebuildRequested=true`. Only the live chat path acts on it (`MessageListener.java:1403-1404` → `ChatRebuildTrigger`). | `:265-272` |
 | `create_emoji` | *name* (sanitized to `[A-Za-z0-9_]`, 2-32), *url* | G, P(MANAGE_GUILD_EXPRESSIONS) | Own HttpClient (no timeout). Requires HTTP 200 and ≤256,000 bytes. | `:278`, `:2286-2331` |
+| `create_app_emoji` | *name* (sanitized, 2-32), *url* | G, P(MANAGE_GUILD_EXPRESSIONS) | Bot-owned application emoji (no guild slot). Returns the `<:name:id>` mention; an existing one with the same name is returned instead of re-uploading. 10s/20s timeouts, HTTP 200, ≤256,000 bytes. | `executeCreateAppEmoji` |
 | `delete_emoji` | emoji_id or name | G, P(MANAGE_GUILD_EXPRESSIONS) | First case-insensitive name match. | `:279`, `:2333-2360` |
 | `create_sticker` | *name*, *url*, *tag*, description? | G, P(MANAGE_GUILD_EXPRESSIONS) | HTTP 200, ≤512,000 bytes, uploaded as `sticker.png`. | `:280`, `:2364-2401` |
 | `delete_sticker` | *sticker_id* | G, P(MANAGE_GUILD_EXPRESSIONS) | | `:281`, `:2403-2417` |
+| `edit_message` | *message_id*, *content* and/or *embed* (send_embed shape) | none (bot's own messages only) | Refuses messages not authored by the bot. `embed` replaces the message's embed (`editRequest`). src ch only. | `:284`, `:2422-2440` |
 | `send_poll` | *question*, *answers* (2-10), duration_hours (1-168, default 24), multi | none | Native poll in src ch. | `:285`, `:2443-2469` |
 | `list_pins` | channel_id? | none | Up to 25 pins `id \| author: 80-char snippet`. | `:286`, `:2472-2492` |
 | `get_reactions` | *message_id* | none | Per emoji: count plus the first 20 user names. src ch only. | `:287`, `:2495-2515` |

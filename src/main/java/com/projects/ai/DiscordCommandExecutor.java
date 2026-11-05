@@ -302,6 +302,7 @@ public final class DiscordCommandExecutor {
 
           // === EMOJI & STICKER MANAGEMENT ===
           case "create_emoji" -> resultText = executeCreateEmoji(guild, cmd, requestingUser);
+          case "create_app_emoji" -> resultText = executeCreateAppEmoji(jda, guild, cmd, requestingUser);
           case "delete_emoji" -> resultText = executeDeleteEmoji(guild, cmd, requestingUser);
           case "create_sticker" -> resultText = executeCreateSticker(guild, cmd, requestingUser);
           case "delete_sticker" -> resultText = executeDeleteSticker(guild, cmd, requestingUser);
@@ -2483,6 +2484,61 @@ public final class DiscordCommandExecutor {
     }
   }
 
+  /**
+   * Uploads an application (bot-owned) emoji from a direct image URL. Idempotent: if one with
+   * the same name already exists it is returned instead. The result text is the emoji mention
+   * ({@code <:name:id>}) so the caller can use it straight away.
+   */
+  private static String executeCreateAppEmoji(final JDA jda, final Guild guild,
+      final JsonObject cmd, final Member requester) {
+    String err = requireGuild(guild);
+    if (err != null) return err;
+    err = requirePermission(requester, Permission.MANAGE_GUILD_EXPRESSIONS);
+    if (err != null) return err;
+    if (!cmd.has("name") || !cmd.has("url")) {
+      return "[create_app_emoji requires 'name' and 'url']";
+    }
+    final String name = sanitizeEmojiName(cmd.get("name").getAsString());
+    if (name.length() < 2 || name.length() > 32) {
+      return "[Emoji name must be 2-32 characters: '" + name + "']";
+    }
+    try {
+      for (final var e : jda.retrieveApplicationEmojis().complete()) {
+        if (e.getName().equalsIgnoreCase(name)) {
+          return "[app emoji already exists] " + e.getAsMention();
+        }
+      }
+      final java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+          .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+          .connectTimeout(java.time.Duration.ofSeconds(10))
+          .build();
+      final java.net.http.HttpResponse<byte[]> resp = client.send(
+          java.net.http.HttpRequest.newBuilder()
+              .uri(java.net.URI.create(cmd.get("url").getAsString()))
+              .timeout(java.time.Duration.ofSeconds(20))
+              .header("User-Agent", "Mozilla/5.0 (compatible; DiscordBot)")
+              .build(),
+          java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+      if (resp.statusCode() != 200) {
+        return "[Failed to download emoji image: HTTP " + resp.statusCode() + "]";
+      }
+      if (resp.body().length > 256_000) {
+        return "[Emoji image too large (" + (resp.body().length / 1024) + "KB) - max is 256KB]";
+      }
+      final var emoji = jda.createApplicationEmoji(name, Icon.from(resp.body())).complete();
+      logger.info("Created application emoji '{}' (id: {})", name, emoji.getId());
+      return "[created app emoji] " + emoji.getAsMention();
+    } catch (final Exception e) {
+      logger.error("Failed to create application emoji '{}'", name, e);
+      return "[Failed to create app emoji '" + name + "': " + e.getMessage() + "]";
+    }
+  }
+
+  /** Discord emoji names allow only letters, digits and underscores. */
+  static String sanitizeEmojiName(final String raw) {
+    return raw == null ? "" : raw.replaceAll("[^a-zA-Z0-9_]", "_");
+  }
+
   private static String executeDeleteEmoji(final Guild guild, final JsonObject cmd,
       final Member requester) {
     String err = requireGuild(guild);
@@ -2578,8 +2634,8 @@ public final class DiscordCommandExecutor {
         com.projects.util.MsgChannels.messageChannel(jda,
             cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId);
     if (channel == null) return null;
-    if (!cmd.has("message_id") || !cmd.has("content")) {
-      return "[text kept private]";
+    if (!cmd.has("message_id") || (!cmd.has("content") && !cmd.has("embed"))) {
+      return "[edit_message requires 'message_id' and 'content' and/or 'embed']";
     }
     final String denied = PostGuard.changeDenied(cmd.get("message_id").getAsString(),
         requesterId, owner);
@@ -2590,11 +2646,23 @@ public final class DiscordCommandExecutor {
       if (msg.getAuthor().getIdLong() != jda.getSelfUser().getIdLong()) {
         return "[edit_message can only edit the bot's own messages]";
       }
-      msg.editMessage(suppressUrlEmbeds(cmd.get("content").getAsString())).complete();
+      msg.editMessage(editRequest(cmd)).complete();
       return null;
     } catch (final Exception e) {
       return "[Failed to edit message: " + e.getMessage() + "]";
     }
+  }
+
+  /** The edit for edit_message: new content and/or a replacement embed (send_embed shape). */
+  static net.dv8tion.jda.api.utils.messages.MessageEditData editRequest(final JsonObject cmd) {
+    final var b = new net.dv8tion.jda.api.utils.messages.MessageEditBuilder();
+    if (cmd.has("content")) {
+      b.setContent(suppressUrlEmbeds(cmd.get("content").getAsString()));
+    }
+    if (cmd.has("embed") && cmd.get("embed").isJsonObject()) {
+      b.setEmbeds(buildEmbed(cmd.getAsJsonObject("embed")));
+    }
+    return b.build();
   }
 
   /** Posts a native Discord poll in the current channel. */

@@ -48,6 +48,21 @@ public final class EnshroudedTools {
     };
   }
 
+  
+  public static JsonObject ownerHealth(final String userId) {
+    if (!com.projects.botconfig.AiConfig.CODER_ID.equals(userId)) {
+      return err("not available");
+    }
+    final EnshroudedApi.Reply r = EnshroudedApi.health();
+    final JsonObject j = r.json();
+    if (!r.ok() || j == null) {
+      return err(r.describe());
+    }
+    final JsonObject out = ok();
+    out.add("health", j);
+    return out;
+  }
+
   private static JsonObject status() {
     final EnshroudedApi.Reply r = EnshroudedApi.status();
     final JsonObject j = r.json();

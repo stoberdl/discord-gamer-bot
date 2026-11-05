@@ -83,6 +83,12 @@ public final class TaskStatus {
     schedule();
   }
 
+  static {
+    // Keeps the idle countdown moving; apply() skips the update when the text has not changed.
+    SCHED.scheduleWithFixedDelay(
+        TaskStatus::schedule, MIN_GAP_MS, MIN_GAP_MS, TimeUnit.MILLISECONDS);
+  }
+
   /** What should be showing right now. */
   static synchronized String desired() {
     final String key = latestKey;
@@ -99,6 +105,14 @@ public final class TaskStatus {
     return usageText;
   }
 
+  /** {@link #desired()}, with the countdown in place of the idle usage line. */
+  private static synchronized String showing() {
+    final String text = desired();
+    return java.util.Objects.equals(text, usageText)
+        ? com.projects.gameserver.Doomsday.idleStatus(text, System.currentTimeMillis() / 1000)
+        : text;
+  }
+
   private static void schedule() {
     if (!PENDING.compareAndSet(false, true)) {
       return;    }
@@ -109,7 +123,7 @@ public final class TaskStatus {
   private static void apply() {
     PENDING.set(false);
     final JDA j = jda;
-    final String text = desired();
+    final String text = showing();
     final String shown = usageOnline + "|" + text;
     if (j == null || shown.equals(lastShown)) {
       tickWhileWorking();

@@ -50,7 +50,8 @@ public final class EnshroudedStatusMonitor {
   private static final Path STATE_FILE =
       Paths.get(AppPaths.PROJECT_DIR, "logs", "enshrouded_status.json");
 
-  private static final PingStats STATS = new PingStats(60);  private static ScheduledExecutorService scheduler;
+  private static final PingStats STATS = new PingStats(60); // 30 minutes of samples
+  private static ScheduledExecutorService scheduler;
   private static volatile JDA jdaRef;
   private static Instant stateSince = Instant.now();
   private static Boolean lastUp;
@@ -83,6 +84,7 @@ public final class EnshroudedStatusMonitor {
             });
     scheduler.scheduleWithFixedDelay(
         EnshroudedStatusMonitor::safePoll, 15, POLL_SECONDS, TimeUnit.SECONDS);
+    Doomsday.start(jda, scheduler);
     logger.info("Enshrouded status started for {}:{}", host(), port());
   }
 
@@ -166,7 +168,8 @@ public final class EnshroudedStatusMonitor {
             err -> {
               if (err instanceof ErrorResponseException ere
                   && ere.getErrorResponse() == ErrorResponse.UNKNOWN_MESSAGE) {
-                sendNew(channel, embed);              } else {
+                sendNew(channel, embed); // someone deleted the post, make a fresh one
+              } else {
                 logger.warn("Enshrouded status edit failed: {}", err.toString());
               }
             });
@@ -295,7 +298,8 @@ public final class EnshroudedStatusMonitor {
     final JsonObject hs = hostView == null ? null : hostView.status();
     final String address = hs != null && hs.has("address") && !hs.get("address").isJsonNull()
         ? hs.get("address").getAsString() : host + ":" + port;
-    eb.setDescription("`" + address + "`");
+    final boolean armed = Doomsday.armed(now.getEpochSecond());
+    eb.setDescription((armed ? Doomsday.pinLine() : "") + "`" + address + "`");
     if (result.isPresent()) {
       final A2sQuery.Info info = result.get().info();
       eb.setColor(new Color(0x2ECC71));
@@ -318,6 +322,9 @@ public final class EnshroudedStatusMonitor {
     eb.addField("Ping avg", ms(stats.average()), true);
     eb.addField("Ping best / worst", ms(stats.min()) + " / " + ms(stats.max()), true);
     eb.addField("Packet loss", stats.lossPercent() + "% of " + stats.count() + " checks", true);
+    if (armed) {
+      eb.setColor(new Color(0xFF0000));
+    }
     eb.setFooter("Checks every " + POLL_SECONDS + "s, ping stats over the last 30 min");
     eb.setTimestamp(now);
     return eb.build();

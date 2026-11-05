@@ -83,6 +83,11 @@ public final class EnshroudedApi {
     return send("GET", "/settings", null, READ_TIMEOUT);
   }
 
+  /** Home app health, {@code GET /health}. Owner-only: reached through {@link EnshroudedTools#ownerHealth}. */
+  public static Reply health() {
+    return send("GET", "/health", null, READ_TIMEOUT);
+  }
+
   
   public static Reply game(final String path, final Map<String, String> params) {
     if (!path.matches("[a-z]+")) {
@@ -112,6 +117,11 @@ public final class EnshroudedApi {
     } finally {
       ACTION.unlock();
     }
+  }
+
+  /** The one-off stop at {@link Doomsday#DETONATE_EPOCH}; the host refuses it at any other time. */
+  static Reply finalStop() {
+    return send("POST", "/final", "", Duration.ofSeconds(30));
   }
 
   private static Reply send(

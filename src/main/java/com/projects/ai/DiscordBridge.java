@@ -163,7 +163,9 @@ public final class DiscordBridge {
       case "run_command" -> runCommand(req, scope, token);
       // Read-only Riot/ddragon/lolalytics lookups - safe for any scope, no key exposure.
       case "league" -> com.projects.league.LeagueTools.handle(req);
-      case "enshrouded" -> com.projects.gameserver.EnshroudedTools.handle(req);
+      case "enshrouded" -> req.has("op") && "health".equalsIgnoreCase(req.get("op").getAsString().trim())
+          ? com.projects.gameserver.EnshroudedTools.ownerHealth(scope.userId())
+          : com.projects.gameserver.EnshroudedTools.handle(req);
       default -> err("unknown action '" + action
           + "'. available: search_messages, fetch_message, channel_history, get_image, "
           + "run_command, league, enshrouded");
