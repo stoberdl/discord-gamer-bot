@@ -108,6 +108,7 @@ public final class Bot {
       GamePresenceListener.seedFromPresence(jda);
       com.projects.listeners.Starboard.start(jda);
       com.projects.gameserver.EnshroudedStatusMonitor.start(jda);
+      com.projects.wow.WowForeverRoster.start(jda);
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);
       Thread.currentThread().interrupt();
@@ -253,6 +254,7 @@ public final class Bot {
                         .addOption(
                             OptionType.CHANNEL, "channel", "Target channel (defaults to here)", false)),
             Commands.slash("enshrouded", "Show the Enshrouded server status and where its details live"),
+            Commands.slash("wow", "Repost the WoW Forever roster at the bottom of #wow-forever"),
             Commands.slash("listemoji", "List the bot's application emojis, newest first"),
             Commands.slash("member9", "Ask Member9 anything - works like @mentioning him")
                 .addOption(OptionType.STRING, "message", "What you want to ask or say", true)

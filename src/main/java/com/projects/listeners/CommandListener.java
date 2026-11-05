@@ -57,6 +57,7 @@ public class CommandListener extends ListenerAdapter {
       case "addword" -> handleAddWord(event);
       case "enshrouded" -> handleEnshrouded(event);
       case "listemoji" -> handleListEmoji(event);
+      case "wow" -> handleWow(event);
       case "member9" -> handleAsk(event);
       default -> {}
     }
@@ -191,6 +192,12 @@ public class CommandListener extends ListenerAdapter {
     final var embed = com.projects.gameserver.EnshroudedStatusMonitor.lastEmbed();
     final var reply = event.reply(com.projects.gameserver.EnshroudedStatusMonitor.slashReplyText());
     (embed == null ? reply : reply.addEmbeds(embed)).queue();
+  }
+
+  private void handleWow(final SlashCommandInteractionEvent event) {
+    event.deferReply(true).queue();
+    com.projects.wow.WowForeverRoster.repost()
+        .thenAccept(msg -> event.getHook().editOriginal(msg).queue());
   }
 
   private void handleRandomGame(final SlashCommandInteractionEvent event) {

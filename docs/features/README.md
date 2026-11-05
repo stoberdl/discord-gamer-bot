@@ -29,6 +29,7 @@ add a doc for it here and a row to the index below.
 | [apex.md](apex.md) | Apex sessions | `apex/**`, `listeners/ApexCommandListener` |
 | [letterboxd.md](letterboxd.md) | Letterboxd rating cards + ratings data file | `letterboxd/**`, `scripts/scrape-letterboxd.js`, `scripts/render-card.js` |
 | [pepito.md](pepito.md) | Pépito cat-door status + photo posts | `pepito/**` |
+| [wow-forever.md](wow-forever.md) | WoW Forever roster post in #wow-forever, hourly refresh, `/wow` repost | `wow/**`, `data/wow_forever_roster.json` |
 | [minigames-presence.md](minigames-presence.md) | Game presence, `/listemoji`, misc listeners | `GamePresenceListener`, `PresenceDebounce`, ... |
 
 ## Doc format
