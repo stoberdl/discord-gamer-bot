@@ -83,6 +83,14 @@ public final class WowForeverRoster {
 
   static final long REFRESH_SECONDS = 1800;
 
+  static final long RETRY_SECONDS = 120;
+  static final int MAX_RETRIES = 3;
+  private static int retries;
+  /** Whether the tracked message currently shows a rendered image (persisted in STATE_FILE). */
+  private static boolean postedImage;
+  /** Last good lookup per character, used when the API times out so a panel does not go gray. */
+  private static final Map<String, Char> LAST_GOOD = new java.util.concurrent.ConcurrentHashMap<>();
+
   private WowForeverRoster() {}
 
   public static synchronized void start(final JDA jda) {
@@ -94,7 +102,11 @@ public final class WowForeverRoster {
       t.setDaemon(true);
       return t;
     });
-    scheduler.scheduleWithFixedDelay(() -> safeRun(false), 60, REFRESH_SECONDS, TimeUnit.SECONDS);
+    scheduler.scheduleWithFixedDelay(
+        () -> {
+          retries = 0;          logger.info("WoW Forever roster: {}", safeRun(false));
+        }, 60, REFRESH_SECONDS,
+        TimeUnit.SECONDS);
     logger.info("WoW Forever roster started");
   }
 
@@ -136,6 +148,16 @@ public final class WowForeverRoster {
       chars.put(o.owner(), list);
     }
     final Path image = render(owners, chars, Instant.now());
+    if (image == null) {
+      scheduleRetry();
+      if (keepLastImage(fresh, postedImage, messageId)) {
+        logger.warn("WoW Forever render failed - kept the pinned image, retry {}/{} in {}s",
+            retries, MAX_RETRIES, RETRY_SECONDS);
+        return "Render failed, kept the last roster image.";
+      }
+    } else {
+      retries = 0;
+    }
     final MessageEmbed embed = image == null
         ? buildEmbed(owners, chars, emojis(jda, chars), Instant.now()) : null;
     try {
@@ -166,7 +188,9 @@ public final class WowForeverRoster {
     if (!fresh && messageId != null && channel.getId().equals(channelId)) {
       try {
         channel.editMessageById(messageId, editData(image, embed)).complete();
-        return "Roster updated.";
+        postedImage = image != null;
+        saveState();
+        return image != null ? "Roster updated." : "Roster updated (embed, render failed).";
       } catch (final RuntimeException e) {
         logger.info("WoW Forever roster edit failed ({}), posting fresh", e.toString());
       }
@@ -178,6 +202,7 @@ public final class WowForeverRoster {
         : channel.sendMessageEmbeds(embed).complete();
     messageId = msg.getId();
     channelId = channel.getId();
+    postedImage = image != null;
     saveState();
     msg.pin().queue(ok -> {}, e -> logger.warn("WoW Forever pin failed: {}", e.toString()));
     if (oldMessage != null && oldChannel != null) {
@@ -295,13 +320,38 @@ public final class WowForeverRoster {
       final Optional<JsonObject> profile = WowForeverApi.profile(slug);
       if (profile.isEmpty()) return Char.unseen(name);
       final JsonObject specs = WowForeverApi.specializations(slug).orElse(null);
-      return parse(name, profile.get(), specs, optional(() -> WowForeverApi.equipment(slug)),
+      final Char c = parse(name, profile.get(), specs,
+          optional(() -> WowForeverApi.equipment(slug)),
           optional(() -> WowForeverApi.statistics(slug)),
           optional(() -> WowForeverApi.professions(slug)));
+      LAST_GOOD.put(name, c);
+      return c;
     } catch (final IOException e) {
-      logger.warn("WoW Forever lookup {} failed: {}", slug, e.getMessage());
-      return Char.unseen(name);
+      // A timeout is not a 404: show what we knew last time rather than a gray tile.
+      logger.warn("WoW Forever lookup {} failed: {} - using last good data", slug, e.getMessage());
+      return orLastGood(name, LAST_GOOD);
     }
+  }
+
+  /** The cached panel for {@code name}, or the gray "not visible yet" tile if there is none. */
+  static Char orLastGood(final String name, final Map<String, Char> lastGood) {
+    final Char c = lastGood.get(name);
+    return c != null ? c : Char.unseen(name);
+  }
+
+  /** A failed scheduled render leaves an already-pinned image alone; /wow still posts. */
+  static boolean keepLastImage(final boolean fresh, final boolean postedImage,
+      final String messageId) {
+    return !fresh && postedImage && messageId != null;
+  }
+
+  /** One soon retry after a failed render, at most MAX_RETRIES in a row. */
+  private static void scheduleRetry() {
+    final ScheduledExecutorService s = scheduler;
+    if (s == null || retries >= MAX_RETRIES) return;
+    retries++;
+    s.schedule(() -> logger.info("WoW Forever roster retry: {}", safeRun(false)),
+        RETRY_SECONDS, TimeUnit.SECONDS);
   }
 
   private interface Call {
@@ -534,6 +584,7 @@ public final class WowForeverRoster {
       final JsonObject j = JsonParser.parseString(Files.readString(STATE_FILE)).getAsJsonObject();
       messageId = str(j, "messageId");
       channelId = str(j, "channelId");
+      postedImage = j.has("image") && j.get("image").getAsBoolean();
     } catch (final IOException | RuntimeException e) {
       logger.warn("WoW Forever state unreadable: {}", e.toString());
     }
@@ -544,6 +595,7 @@ public final class WowForeverRoster {
       final JsonObject j = new JsonObject();
       j.addProperty("messageId", messageId);
       j.addProperty("channelId", channelId);
+      j.addProperty("image", postedImage);
       Files.createDirectories(STATE_FILE.getParent());
       Files.writeString(STATE_FILE, GSON.toJson(j));
     } catch (final IOException e) {

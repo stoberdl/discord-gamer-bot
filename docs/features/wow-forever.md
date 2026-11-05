@@ -56,3 +56,11 @@ Credentials: `~/.gamer-bot/wow-forever.env` (WOW_FOREVER_CLIENT_ID/SECRET), neve
 `WowForeverRosterTest`: slug, profile parse, spec pick / no points, emoji names, ansi block, embed
 grouping, unseen entries, no "@". Gap: network and Discord posting are untested.
 
+## Render reliability (2026-11-05)
+- A failed scheduled render keeps the image already in the pinned message (`keepLastImage`,
+  `image` flag in `logs/wow_forever_post.json`) instead of editing it back to the embed, and
+  retries in `RETRY_SECONDS` (120 s), at most `MAX_RETRIES` (3) per cycle. `/wow` still posts
+  (embed if the render fails, then the retry edits the image in).
+- A character lookup that throws (timeout) reuses that character's last good data (`LAST_GOOD`,
+  in memory) instead of the gray "not visible yet" tile. A real 404 is still gray.
+- Each scheduled run logs its result: `WoW Forever roster: Roster updated.`

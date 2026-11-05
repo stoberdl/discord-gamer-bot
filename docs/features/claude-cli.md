@@ -274,3 +274,14 @@ posted, and plain API errors, are never rerun. See `ClaudeCliRunner.shouldRetryD
   the last rebuild commit); nothing new there.
 - CLI 2.1.316 accepts `--advisor`. Claimed stats (blog write-ups, not Anthropic): +2.7 pts SWE-bench
   Multilingual, -11.9% cost/task for sonnet+opus advisor. Check `[CLAUDE-CALL]`/token footer to compare.
+
+## Auto-compaction (200k) and the compaction gate
+
+`CompactionGate` (`src/main/java/com/projects/ai/CompactionGate.java`) follows each chat turn's
+stream-json. `{"type":"system","subtype":"status","status":"compacting"}` marks the session
+compacting and sets the Discord status to "🗜️ compacting memory"; `status:null` or
+`compact_boundary` ends it ("💭 thinking"). While a session compacts:
+- `runChatTurnOnce` makes any other turn for that session wait (after the user slot, before the
+  global slot) with status "🗜️ compacting memory, message queued", up to 10 min, then resumes the
+  compacted session. The session id does not change across a compaction (verified on 2.1.139).
+- `ChatStreamPool.interruptForFollowUp` does not interrupt; the follow-up queues on `live.lock`.

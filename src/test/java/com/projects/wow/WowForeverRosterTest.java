@@ -127,4 +127,19 @@ class WowForeverRosterTest {
   void refreshesEveryThirtyMinutes() {
     assertEquals(1800, WowForeverRoster.REFRESH_SECONDS);
   }
+
+  @Test
+  void timeoutFallsBackToLastGoodPanel() {
+    final WowForeverRoster.Char good = WowForeverRoster.parse("Booty Full", json(PROFILE), json(SPECS));
+    assertEquals(good, WowForeverRoster.orLastGood("Booty Full", Map.of("Booty Full", good)));
+    assertFalse(WowForeverRoster.orLastGood("Nobody", Map.of()).visible());
+  }
+
+  @Test
+  void failedScheduledRenderKeepsPinnedImage() {
+    assertTrue(WowForeverRoster.keepLastImage(false, true, "123"));
+    assertFalse(WowForeverRoster.keepLastImage(true, true, "123"), "/wow still reposts");
+    assertFalse(WowForeverRoster.keepLastImage(false, false, "123"), "embed post gets updated");
+    assertFalse(WowForeverRoster.keepLastImage(false, true, null));
+  }
 }

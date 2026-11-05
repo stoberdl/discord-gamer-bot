@@ -698,6 +698,10 @@ public final class ClaudeCliRunner {
       return new ChatTurn(resumeSessionId, USER_QUEUE_TIMEOUT_MESSAGE);
     }
     try {
+      // Another turn is compacting this conversation: wait for the summary, then resume it,
+      // instead of resuming the pre-compaction transcript (which would compact it again).
+      CompactionGate.awaitIfCompacting(resumeSessionId, TaskStatus.currentKey(),
+          CompactionGate.MAX_WAIT_MS);
       try {
         if (!GLOBAL_CLI_LOCK.tryAcquire(300, TimeUnit.SECONDS)) {
           logger.warn("Global CLI lock busy, another claude process is running");
@@ -751,6 +755,8 @@ public final class ClaudeCliRunner {
     // live server through the `discord` helper. Revoked in finally when the turn ends.
     final String bridgeToken = DiscordBridge.issueToken(
         guildId, channelId, userId, com.projects.botconfig.AiConfig.canCode(userId));
+    final CompactionGate.Turn compaction =
+        new CompactionGate.Turn(resumeSessionId, TaskStatus.currentKey());
     try {
       // Live process first (Phase 3); null means "use the one-shot path below".
       final ChatStreamPool.Outcome live = ChatStreamPool.runTurn(resumeSessionId, model,
@@ -815,6 +821,7 @@ public final class ClaudeCliRunner {
           String line;
           while ((line = reader.readLine()) != null) {
             TaskStatus.progress(statusKey, line);
+            compaction.observe(line);
             if (!stdout.isEmpty()) stdout.append("\n");
             stdout.append(line);
           }
@@ -891,6 +898,7 @@ public final class ClaudeCliRunner {
           ? new ChatTurn(resumeSessionId, "Failed to run Claude: " + e.getMessage())
           : new ChatTurn(resumeSessionId, "", postedSoFar);
     } finally {
+      compaction.close();
       DiscordBridge.revoke(bridgeToken);
     }
   }

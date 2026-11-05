@@ -93,6 +93,9 @@ public final class ClaudeStreamSession implements AutoCloseable {
 
     /** The process died. */
     default void onProcessExit(int code) {}
+
+    /** Any other system event (status changes such as compacting, compact_boundary). */
+    default void onSystem(JsonObject event) {}
   }
 
   private final String threadId;
@@ -439,6 +442,12 @@ public final class ClaudeStreamSession implements AutoCloseable {
         } else if ("thinking_tokens".equals(sub)) {
           l.onThinking(e.has("estimated_tokens")
               ? e.get("estimated_tokens").getAsInt() : 0);
+        } else {
+          if ("status".equals(sub) && e.has("status") && e.get("status").isJsonPrimitive()
+              && "compacting".equals(e.get("status").getAsString())) {
+            currentActivity = "compacting";
+          }
+          l.onSystem(e);
         }
       }
       case "assistant" -> {

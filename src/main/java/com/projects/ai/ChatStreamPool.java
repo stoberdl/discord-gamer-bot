@@ -137,6 +137,12 @@ public final class ChatStreamPool {
         || !live.session.isTurnRunning()) {
       return false;
     }
+    if (CompactionGate.isCompacting(sessionId)) {
+      // Interrupting now would throw the compaction away; the follow-up queues on live.lock.
+      logger.info("[CHAT-STREAM] follow-up from {} - {} is compacting, queued instead",
+          userId, sessionId);
+      return false;
+    }
     logger.info("[CHAT-STREAM] follow-up from {} - interrupting running turn in {}",
         userId, sessionId);
     return live.session.interrupt();
@@ -179,6 +185,9 @@ public final class ChatStreamPool {
       return null;
     }
     boolean started = false;
+    final CompactionGate.Turn compaction =
+        new CompactionGate.Turn(live.session.sessionId() != null
+            ? live.session.sessionId() : resumeSessionId, TaskStatus.currentKey());
     try {
       writeToken(live.tokenFile, bridgeToken);
       live.turnUserId = userId;
@@ -191,6 +200,11 @@ public final class ChatStreamPool {
         @Override
         public void onResultEnvelope(final JsonObject result) {
           envelope.set(result);
+        }
+
+        @Override
+        public void onSystem(final JsonObject event) {
+          compaction.observe(event.toString());
         }
 
         @Override
@@ -241,6 +255,7 @@ public final class ChatStreamPool {
       close(live.session.sessionId(), live);
       return started ? new Outcome(resumeSessionId, null, false, false, true, false) : null;
     } finally {
+      compaction.close();
       live.turnUserId = null;
       writeToken(live.tokenFile, "");
       live.lock.unlock();
