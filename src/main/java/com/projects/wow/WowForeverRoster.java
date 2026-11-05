@@ -1,9 +1,11 @@
 package com.projects.wow;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.projects.ai.DiscordCommandExecutor;
 import com.projects.botconfig.AppPaths;
 import java.awt.Color;
 import java.io.IOException;
@@ -11,6 +13,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -21,15 +25,25 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntFunction;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Icon;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel;
+import net.dv8tion.jda.api.utils.FileUpload;
+import net.dv8tion.jda.api.utils.messages.MessageEditBuilder;
+import net.dv8tion.jda.api.utils.messages.MessageEditData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Live WoW Forever roster post in #wow-forever: one rendered image (render-card.js template
+ * {@code wow_roster}), grouped by owner (plain names, no pings), re-rendered every 30 minutes into
+ * the same pinned message. Falls back to the old embed if the render fails. {@code /wow} reposts
+ * it at the bottom of the channel.
+ * Owners and characters live in {@code data/wow_forever_roster.json}.
+ */
 public final class WowForeverRoster {
   private static final Logger logger = LoggerFactory.getLogger(WowForeverRoster.class);
   static final String CHANNEL_ID = "1514781278208000036";
@@ -39,6 +53,9 @@ public final class WowForeverRoster {
   private static final Path STATE_FILE =
       Path.of(AppPaths.PROJECT_DIR, "logs", "wow_forever_post.json");
   private static final Gson GSON = new Gson();
+  private static final String IMAGE_NAME = "wow-roster.png";
+  private static final DateTimeFormatter FOOTER_TIME =
+      DateTimeFormatter.ofPattern("MMM d, h:mm a").withZone(ZoneId.of("America/New_York"));
 
   private static ScheduledExecutorService scheduler;
   private static volatile JDA jdaRef;
@@ -50,11 +67,21 @@ public final class WowForeverRoster {
 
   /** What the API said about one character. {@code visible=false} means a 404 so far. */
   record Char(String name, boolean visible, int level, String cls, String race, String spec,
-      int specId, int itemLevel, long lastLoginMs) {
+      int specId, int itemLevel, long lastLoginMs, Details details) {
     static Char unseen(final String name) {
-      return new Char(name, false, 0, null, null, null, 0, 0, 0);
+      return new Char(name, false, 0, null, null, null, 0, 0, 0, null);
     }
   }
+
+  /** The extra panel data for the image: identity, stats, gear and professions. */
+  record Details(String gender, String faction, int hp, int power, String powerType, int str,
+      int agi, int sta, int intel, int armor, int ap, List<Gear> gear, List<Prof> profs) {}
+
+  record Gear(int itemId, String quality) {}
+
+  record Prof(String name, int cur, int max) {}
+
+  static final long REFRESH_SECONDS = 1800;
 
   private WowForeverRoster() {}
 
@@ -67,7 +94,7 @@ public final class WowForeverRoster {
       t.setDaemon(true);
       return t;
     });
-    scheduler.scheduleWithFixedDelay(() -> safeRun(false), 60, 3600, TimeUnit.SECONDS);
+    scheduler.scheduleWithFixedDelay(() -> safeRun(false), 60, REFRESH_SECONDS, TimeUnit.SECONDS);
     logger.info("WoW Forever roster started");
   }
 
@@ -108,11 +135,37 @@ public final class WowForeverRoster {
       }
       chars.put(o.owner(), list);
     }
-    final Map<String, String> emojis = emojis(jda, chars);
-    final MessageEmbed embed = buildEmbed(owners, chars, emojis, Instant.now());
+    final Path image = render(owners, chars, Instant.now());
+    final MessageEmbed embed = image == null
+        ? buildEmbed(owners, chars, emojis(jda, chars), Instant.now()) : null;
+    try {
+      return post(jda, channel, fresh, image, embed);
+    } finally {
+      if (image != null) {
+        try {
+          Files.deleteIfExists(image);
+        } catch (final IOException ignored) {
+          // temp file, the OS cleans it eventually
+        }
+      }
+    }
+  }
+
+  private static MessageEditData editData(final Path image, final MessageEmbed embed) {
+    final MessageEditBuilder b = new MessageEditBuilder();
+    if (image != null) {
+      b.setEmbeds(List.of()).setAttachments(FileUpload.fromData(image.toFile(), IMAGE_NAME));
+    } else {
+      b.setEmbeds(embed).setAttachments(List.of());
+    }
+    return b.build();
+  }
+
+  private static String post(final JDA jda, final GuildMessageChannel channel, final boolean fresh,
+      final Path image, final MessageEmbed embed) {
     if (!fresh && messageId != null && channel.getId().equals(channelId)) {
       try {
-        channel.editMessageEmbedsById(messageId, embed).complete();
+        channel.editMessageById(messageId, editData(image, embed)).complete();
         return "Roster updated.";
       } catch (final RuntimeException e) {
         logger.info("WoW Forever roster edit failed ({}), posting fresh", e.toString());
@@ -120,7 +173,9 @@ public final class WowForeverRoster {
     }
     final String oldMessage = messageId;
     final String oldChannel = channelId;
-    final var msg = channel.sendMessageEmbeds(embed).complete();
+    final var msg = image != null
+        ? channel.sendFiles(FileUpload.fromData(image.toFile(), IMAGE_NAME)).complete()
+        : channel.sendMessageEmbeds(embed).complete();
     messageId = msg.getId();
     channelId = channel.getId();
     saveState();
@@ -132,21 +187,144 @@ public final class WowForeverRoster {
     return "Roster reposted in <#" + channelId + "> and pinned.";
   }
 
+  /** Renders the roster image; null when the renderer fails (caller falls back to the embed). */
+  private static Path render(final List<Owner> owners, final Map<String, List<Char>> chars,
+      final Instant now) {
+    final JsonObject card = buildCard(owners, chars, WowForeverRoster::itemIcon,
+        WowForeverRoster::specIcon, now);
+    final String path = DiscordCommandExecutor.renderCard(card);
+    return path == null ? null : Path.of(path);
+  }
+
+  private static String itemIcon(final int id) {
+    try {
+      return WowForeverApi.itemIconUrl(id).orElse(null);
+    } catch (final IOException e) {
+      return null;
+    }
+  }
+
+  private static String specIcon(final int id) {
+    try {
+      return id == 0 ? null : WowForeverApi.specIconUrl(id).orElse(null);
+    } catch (final IOException e) {
+      return null;
+    }
+  }
+
+  /** The render-card.js {@code wow_roster} payload. Icon lookups are injected for tests. */
+  static JsonObject buildCard(final List<Owner> owners, final Map<String, List<Char>> chars,
+      final IntFunction<String> itemIcon, final IntFunction<String> specIcon, final Instant now) {
+    final JsonObject card = new JsonObject();
+    card.addProperty("template", "wow_roster");
+    card.addProperty("title", "WoW Forever Roster");
+    card.addProperty("subtitle", "grouped by owner · updates every 30 min · /wow moves it down");
+    card.addProperty("footer", "updated " + FOOTER_TIME.format(now) + " EST");
+    final JsonArray os = new JsonArray();
+    for (final Owner o : owners) {
+      final JsonObject oj = new JsonObject();
+      oj.addProperty("owner", o.owner());
+      final JsonArray cs = new JsonArray();
+      for (final Char c : sorted(chars.getOrDefault(o.owner(), List.of()))) {
+        cs.add(charJson(c, itemIcon, specIcon));
+      }
+      oj.add("chars", cs);
+      os.add(oj);
+    }
+    card.add("owners", os);
+    return card;
+  }
+
+  private static JsonObject charJson(final Char c, final IntFunction<String> itemIcon,
+      final IntFunction<String> specIcon) {
+    final JsonObject j = new JsonObject();
+    j.addProperty("name", c.name());
+    j.addProperty("visible", c.visible());
+    if (!c.visible()) return j;
+    j.addProperty("level", c.level());
+    j.addProperty("cls", c.cls());
+    j.addProperty("race", c.race());
+    j.addProperty("spec", c.spec());
+    j.addProperty("spec_icon", c.specId() == 0 ? null : specIcon.apply(c.specId()));
+    j.addProperty("ilvl", c.itemLevel());
+    j.addProperty("last_login", c.lastLoginMs());
+    final Details d = c.details();
+    if (d == null) return j;
+    j.addProperty("gender", d.gender());
+    j.addProperty("faction", d.faction());
+    j.addProperty("hp", d.hp());
+    j.addProperty("power", d.power());
+    j.addProperty("power_type", d.powerType());
+    j.addProperty("str", d.str());
+    j.addProperty("agi", d.agi());
+    j.addProperty("sta", d.sta());
+    j.addProperty("int", d.intel());
+    j.addProperty("armor", d.armor());
+    j.addProperty("ap", d.ap());
+    final JsonArray gear = new JsonArray();
+    for (final Gear g : d.gear()) {
+      final JsonObject gj = new JsonObject();
+      gj.addProperty("icon", itemIcon.apply(g.itemId()));
+      gj.addProperty("quality", g.quality());
+      gear.add(gj);
+    }
+    j.add("gear", gear);
+    final JsonArray profs = new JsonArray();
+    for (final Prof p : d.profs()) {
+      final JsonObject pj = new JsonObject();
+      pj.addProperty("name", p.name());
+      pj.addProperty("cur", p.cur());
+      pj.addProperty("max", p.max());
+      profs.add(pj);
+    }
+    j.add("profs", profs);
+    return j;
+  }
+
+  /** Visible characters first, highest level first. */
+  static List<Char> sorted(final List<Char> in) {
+    final List<Char> list = new ArrayList<>(in);
+    list.sort(Comparator.comparing((Char c) -> !c.visible())
+        .thenComparing(Comparator.comparingInt(Char::level).reversed()));
+    return list;
+  }
+
   private static Char fetch(final String name) {
     final String slug = WowForeverApi.slug(name);
     try {
       final Optional<JsonObject> profile = WowForeverApi.profile(slug);
       if (profile.isEmpty()) return Char.unseen(name);
       final JsonObject specs = WowForeverApi.specializations(slug).orElse(null);
-      return parse(name, profile.get(), specs);
+      return parse(name, profile.get(), specs, optional(() -> WowForeverApi.equipment(slug)),
+          optional(() -> WowForeverApi.statistics(slug)),
+          optional(() -> WowForeverApi.professions(slug)));
     } catch (final IOException e) {
       logger.warn("WoW Forever lookup {} failed: {}", slug, e.getMessage());
       return Char.unseen(name);
     }
   }
 
-  
+  private interface Call {
+    Optional<JsonObject> get() throws IOException;
+  }
+
+  /** A sub-endpoint that failed only costs that part of the panel, not the whole character. */
+  private static JsonObject optional(final Call call) {
+    try {
+      return call.get().orElse(null);
+    } catch (final IOException e) {
+      logger.info("WoW Forever sub-lookup failed: {}", e.getMessage());
+      return null;
+    }
+  }
+
   static Char parse(final String fallbackName, final JsonObject p, final JsonObject specs) {
+    return parse(fallbackName, p, specs, null, null, null);
+  }
+
+  /** Builds a Char from the profile plus the optional specializations/equipment/stats/professions. */
+  static Char parse(final String fallbackName, final JsonObject p, final JsonObject specs,
+      final JsonObject equipment, final JsonObject stats, final JsonObject profs) {
     final String first = str(p, "name");
     final String surname = str(p, "surname");
     final String name = first == null ? fallbackName
@@ -155,7 +333,43 @@ public final class WowForeverRoster {
     final String spec = activeSpec(specs, specId);
     return new Char(name, true, num(p, "level"), nested(p, "character_class"), nested(p, "race"),
         spec, specId[0], num(p, "equipped_item_level"),
-        p.has("last_login_timestamp") ? p.get("last_login_timestamp").getAsLong() : 0);
+        p.has("last_login_timestamp") ? p.get("last_login_timestamp").getAsLong() : 0,
+        details(p, equipment, stats, profs));
+  }
+
+  static Details details(final JsonObject p, final JsonObject equipment, final JsonObject st,
+      final JsonObject profs) {
+    final List<Gear> gear = new ArrayList<>();
+    if (equipment != null && equipment.has("equipped_items")) {
+      for (final JsonElement e : equipment.getAsJsonArray("equipped_items")) {
+        final JsonObject i = e.getAsJsonObject();
+        if (!i.has("item")) continue;
+        gear.add(new Gear(num(i.getAsJsonObject("item"), "id"),
+            i.has("quality") ? str(i.getAsJsonObject("quality"), "type") : null));
+      }
+    }
+    final List<Prof> plist = new ArrayList<>();
+    if (profs != null) {
+      for (final String k : new String[] {"primaries", "secondaries"}) {
+        if (!profs.has(k)) continue;
+        for (final JsonElement e : profs.getAsJsonArray(k)) {
+          final JsonObject o = e.getAsJsonObject();
+          if (!o.has("tiers") || o.getAsJsonArray("tiers").isEmpty()) continue;
+          final JsonObject t = o.getAsJsonArray("tiers").get(0).getAsJsonObject();
+          plist.add(new Prof(nested(o, "profession"), num(t, "skill_points"),
+              num(t, "max_skill_points")));
+        }
+      }
+    }
+    final JsonObject s = st == null ? new JsonObject() : st;
+    return new Details(nested(p, "gender"), nested(p, "faction"), num(s, "health"),
+        num(s, "power"), nested(s, "power_type"), effective(s, "strength"),
+        effective(s, "agility"), effective(s, "stamina"), effective(s, "intellect"),
+        effective(s, "armor"), num(s, "attack_power"), gear, plist);
+  }
+
+  private static int effective(final JsonObject o, final String k) {
+    return o.has(k) && o.get(k).isJsonObject() ? num(o.getAsJsonObject(k), "effective") : 0;
   }
 
   /**
@@ -231,9 +445,7 @@ public final class WowForeverRoster {
         .setDescription("Grouped by owner. Updates hourly, `/wow` moves it down · last <t:"
             + now.getEpochSecond() + ":R>");
     for (final Owner o : owners) {
-      final List<Char> list = new ArrayList<>(chars.getOrDefault(o.owner(), List.of()));
-      list.sort(Comparator.comparing((Char c) -> !c.visible())
-          .thenComparing(Comparator.comparingInt(Char::level).reversed()));
+      final List<Char> list = sorted(chars.getOrDefault(o.owner(), List.of()));
       final StringBuilder sb = new StringBuilder();
       for (final Char c : list) {
         if (!c.visible()) {

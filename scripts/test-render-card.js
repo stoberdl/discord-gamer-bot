@@ -106,3 +106,29 @@ test('closeBrowser SIGKILLs Chromium when the graceful close hangs', async () =>
 test('closeBrowser survives a browser with no process handle', async () => {
   const browser = { close: () => new Promise(() => {}), process: () => null };
   await closeBrowser(browser);});
+
+test('wow_roster groups by owner, ghosts unseen chars, colours gear by quality', () => {
+  const { buildWowRosterHtml, wowIconUrls, wowPortraitUrl } = require('./render-card.js');
+  const d = { owners: [
+    { owner: 'member2', chars: [
+      { name: 'Player5', visible: true, level: 11, cls: 'Warrior', race: 'Night Elf',
+        gender: 'Female', faction: 'Alliance', hp: 250, power: 100, power_type: 'Rage', ilvl: 3,
+        armor: 497, ap: 77, str: 32, agi: 33, sta: 33, int: 21, last_login: 0,
+        gear: [{ icon: 'https://x/1.jpg', quality: 'UNCOMMON' }],
+        profs: [{ name: 'Skinning', cur: 69, max: 75 }] },
+      { name: 'Jessica Breach', visible: false },
+    ] },
+  ] };
+  const html = buildWowRosterHtml(d, {}, 0);
+  assert.ok(html.includes('>member2<'));
+  assert.ok(html.includes('Lv 11 Warrior'));
+  assert.ok(html.includes('Jessica Breach</div><div class="sub">not visible yet'));
+  assert.ok(html.includes('#1eff00'), 'uncommon gear border');
+  assert.ok(html.includes('#C69B6D'), 'warrior colour');
+  assert.ok(!html.includes('@'));
+  assert.strictEqual(wowPortraitUrl(d.owners[0].chars[0]),
+    'https://wow.zamimg.com/images/wow/icons/large/race_nightelf_female.jpg');
+  const urls = wowIconUrls(d);
+  assert.ok(urls.includes('https://x/1.jpg'));
+  assert.strictEqual(urls.length, 3, 'portrait + class icon + gear, nothing for the unseen char');
+});

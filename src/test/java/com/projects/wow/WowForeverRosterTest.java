@@ -84,4 +84,47 @@ class WowForeverRosterTest {
     assertFalse(v.contains("@"));
     assertTrue(embed.getFields().get(1).getValue().contains("Tugnar Stormstroke** · not visible yet"));
   }
+
+  @Test
+  void cardCarriesStatsGearAndProfessionsAndKeepsUnseen() {
+    final var p = json(PROFILE);
+    p.add("gender", json("{\"name\":\"Female\"}"));
+    p.add("faction", json("{\"name\":\"Alliance\"}"));
+    final var eq = json("{\"equipped_items\":[{\"item\":{\"id\":15479},"
+        + "\"quality\":{\"type\":\"UNCOMMON\"}}]}");
+    final var st = json("{\"health\":226,\"power\":330,\"power_type\":{\"name\":\"Mana\"},"
+        + "\"strength\":{\"effective\":21},\"agility\":{\"effective\":41},"
+        + "\"armor\":{\"effective\":231},\"attack_power\":64}");
+    final var pr = json("{\"primaries\":[{\"profession\":{\"name\":\"Skinning\"},"
+        + "\"tiers\":[{\"skill_points\":44,\"max_skill_points\":75}]}]}");
+    final var booty = WowForeverRoster.parse("Booty Full", p, json(SPECS), eq, st, pr);
+    final var owners = WowForeverRoster.parseRoster(
+        "{\"owners\":[{\"owner\":\"member2\",\"characters\":[\"Jessica Breach\",\"Booty Full\"]}]}");
+    final var card = WowForeverRoster.buildCard(owners,
+        Map.of("member2", List.of(WowForeverRoster.Char.unseen("Jessica Breach"), booty)),
+        id -> "https://icon/" + id, id -> "https://spec/" + id, Instant.ofEpochSecond(100));
+    assertEquals("wow_roster", card.get("template").getAsString());
+    final var chars = card.getAsJsonArray("owners").get(0).getAsJsonObject().getAsJsonArray("chars");
+    final var b = chars.get(0).getAsJsonObject();
+    assertEquals("Booty Full", b.get("name").getAsString(), "visible first");
+    assertEquals(226, b.get("hp").getAsInt());
+    assertEquals("Mana", b.get("power_type").getAsString());
+    assertEquals(41, b.get("agi").getAsInt());
+    assertEquals(231, b.get("armor").getAsInt());
+    assertEquals("Female", b.get("gender").getAsString());
+    assertEquals("https://spec/163", b.get("spec_icon").getAsString());
+    final var g = b.getAsJsonArray("gear").get(0).getAsJsonObject();
+    assertEquals("https://icon/15479", g.get("icon").getAsString());
+    assertEquals("UNCOMMON", g.get("quality").getAsString());
+    assertEquals(44, b.getAsJsonArray("profs").get(0).getAsJsonObject().get("cur").getAsInt());
+    final var j = chars.get(1).getAsJsonObject();
+    assertEquals("Jessica Breach", j.get("name").getAsString());
+    assertFalse(j.get("visible").getAsBoolean());
+    assertFalse(card.toString().contains("@"));
+  }
+
+  @Test
+  void refreshesEveryThirtyMinutes() {
+    assertEquals(1800, WowForeverRoster.REFRESH_SECONDS);
+  }
 }

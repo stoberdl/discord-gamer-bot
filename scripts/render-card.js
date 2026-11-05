@@ -219,7 +219,140 @@ function buildCertificate(d, avatarData) {
   </div>`;
 }
 
+const ICON_CACHE_DIR = path.join(os.homedir(), '.cache', 'gamer-bot-icons');
+const WOW_CLASS_COLORS = {
+  warrior: '#C69B6D', druid: '#FF7C0A', hunter: '#AAD372', mage: '#3FC7EB', rogue: '#FFF468',
+  priest: '#FFFFFF', paladin: '#F48CBA', warlock: '#8788EE', shaman: '#0070DD',
+};
+const WOW_QUALITY_COLORS = {
+  POOR: '#9d9d9d', COMMON: '#e8e8e8', UNCOMMON: '#1eff00', RARE: '#0070dd', EPIC: '#a335ee',
+  LEGENDARY: '#ff8000',
+};
+
+async function cachedBase64(url) {
+  if (!url) return null;
+  const fs = require('fs');
+  const file = path.join(ICON_CACHE_DIR, crypto.createHash('sha1').update(url).digest('hex'));
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch (e) {  }
+  const b64 = await toBase64(url);
+  if (b64) {
+    try {
+      fs.mkdirSync(ICON_CACHE_DIR, { recursive: true });
+      fs.writeFileSync(file, b64);
+    } catch (e) {  }
+  }
+  return b64;
+}
+
+/** Race portrait + class icon from wowhead's CDN (Blizzard has no render for Forever chars). */
+function wowPortraitUrl(c) {
+  const race = String(c.race || '').toLowerCase().replace(/[^a-z]/g, '');
+  const gender = String(c.gender || 'male').toLowerCase().startsWith('f') ? 'female' : 'male';
+  return race ? `https://wow.zamimg.com/images/wow/icons/large/race_${race}_${gender}.jpg` : '';
+}
+function wowClassIconUrl(c) {
+  const cls = String(c.cls || '').toLowerCase().replace(/[^a-z]/g, '');
+  return cls ? `https://wow.zamimg.com/images/wow/icons/large/classicon_${cls}.jpg` : '';
+}
+
+function wowIconUrls(d) {
+  const urls = new Set();
+  for (const o of d.owners || []) {
+    for (const c of o.chars || []) {
+      if (!c.visible) continue;
+      [wowPortraitUrl(c), wowClassIconUrl(c), c.spec_icon, ...(c.gear || []).map(g => g.icon)]
+        .forEach(u => u && urls.add(u));
+    }
+  }
+  return [...urls];
+}
+
+function wowAgo(ms, now) {
+  const m = Math.max(0, Math.round((now - ms) / 60000));
+  if (m < 60) return `${m}m ago`;
+  if (m < 1440) return `${Math.round(m / 60)}h ago`;
+  return `${Math.round(m / 1440)}d ago`;
+}
+
+function buildWowPanel(c, icons, now) {
+  if (!c.visible) {
+    return `<div class="p ghost"><div class="por q">?</div><div>`
+      + `<div class="nm">${escapeHtml(c.name)}</div><div class="sub">not visible yet</div></div></div>`;
+  }
+  const col = WOW_CLASS_COLORS[String(c.cls || '').toLowerCase()] || '#cccccc';
+  const spec = c.spec ? String(c.spec).replace(/\s+combat$/i, '') + ' ' : '';
+  const gear = (c.gear || []).map(g => `<img class="gi" style="border-color:`
+    + `${WOW_QUALITY_COLORS[g.quality] || '#666'}" src="${icons[g.icon] || ''}">`).join('');
+  const profs = (c.profs || []).map(p => {
+    const pct = p.max > 0 ? Math.min(100, (100 * p.cur) / p.max) : 0;
+    return `<div class="pr"><span>${escapeHtml(p.name)}</span><div class="bar"><i style="width:`
+      + `${pct}%;background:${col}"></i></div><b>${p.cur}</b></div>`;
+  }).join('');
+  const badge = icons[c.spec_icon] || icons[wowClassIconUrl(c)] || '';
+  const portrait = icons[wowPortraitUrl(c)] || '';
+  const seen = c.last_login ? ` · seen ${wowAgo(c.last_login, now)}` : '';
+  return `<div class="p" style="--c:${col}">
+    <div class="top"><div class="porw">${portrait ? `<img class="por" src="${portrait}">`
+      : '<div class="por q">?</div>'}${badge ? `<img class="ci" src="${badge}">` : ''}</div>
+    <div><div class="nm">${escapeHtml(c.name)}</div>
+    <div class="cl">Lv ${c.level} ${escapeHtml(spec)}${escapeHtml(c.cls || '')}</div>
+    <div class="sub">${escapeHtml(c.gender || '')} ${escapeHtml(c.race || '')} · `
+      + `${escapeHtml(c.faction || '')}${seen}</div></div>
+    <div class="lvl">${c.level}</div></div>
+    <div class="chips"><span><em>HP</em>${c.hp}</span><span><em>${escapeHtml(c.power_type || 'Power')}`
+      + `</em>${c.power}</span><span><em>iLvl</em>${c.ilvl}</span><span><em>Armor</em>${c.armor}</span>`
+      + `<span><em>AP</em>${c.ap}</span></div>
+    <div class="stats"><span>STR <b>${c.str}</b></span><span>AGI <b>${c.agi}</b></span>`
+      + `<span>STA <b>${c.sta}</b></span><span>INT <b>${c.int}</b></span></div>
+    <div class="gear">${gear}</div><div class="profs">${profs}</div></div>`;
+}
+
+function buildWowRosterHtml(d, icons, now = Date.now()) {
+  const body = (d.owners || []).map(o => {
+    const n = (o.chars || []).length;
+    return `<div class="ow"><div class="oh">${escapeHtml(o.owner)}<span>${n} character`
+      + `${n === 1 ? '' : 's'}</span></div><div class="row">`
+      + `${(o.chars || []).map(c => buildWowPanel(c, icons, now)).join('')}</div></div>`;
+  }).join('');
+  return `<!DOCTYPE html><html><head><style>
+  *{margin:0;padding:0;box-sizing:border-box} body{background:transparent;font-family:Inter,sans-serif;color:#eee}
+  .card{width:1000px;padding:28px;border-radius:18px;background:radial-gradient(ellipse at top,#2b2318 0%,#120f0c 60%,#0a0908 100%);box-shadow:0 0 0 1px #4a3a22}
+  h1{font-size:30px;color:#f8d78a;letter-spacing:1px;font-weight:800;text-shadow:0 2px 8px #000}
+  .hsub{color:#a89878;font-size:14px;margin:4px 0 18px}
+  .ow{margin-bottom:18px} .oh{font-size:19px;font-weight:700;color:#f3e6c8;border-bottom:1px solid #4a3a22;padding-bottom:6px;margin-bottom:10px}
+  .oh span{font-size:12px;color:#8f7f60;margin-left:10px;font-weight:500}
+  .row{display:flex;gap:12px;flex-wrap:wrap}
+  .p{flex:1 1 440px;max-width:466px;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,transparent),rgba(255,255,255,.035));border:1px solid color-mix(in srgb,var(--c) 45%,transparent);border-left:4px solid var(--c);border-radius:12px;padding:14px}
+  .ghost{display:flex;gap:14px;align-items:center;opacity:.5;border:1px dashed #666;--c:#666;align-self:flex-start}
+  .top{display:flex;gap:14px;align-items:center;position:relative}
+  .porw{position:relative} .por{width:64px;height:64px;border-radius:10px;border:2px solid var(--c);box-shadow:0 0 14px color-mix(in srgb,var(--c) 50%,transparent)}
+  .q{display:flex;align-items:center;justify-content:center;font-size:30px;color:#888;border-color:#666;background:#222}
+  .ci{position:absolute;right:-8px;bottom:-8px;width:28px;height:28px;border-radius:50%;border:2px solid #111}
+  .nm{font-size:20px;font-weight:800} .cl{color:var(--c);font-weight:700;font-size:15px;margin-top:2px} .sub{color:#9a9a9a;font-size:12px;margin-top:3px}
+  .lvl{position:absolute;right:0;top:0;font-size:34px;font-weight:900;color:color-mix(in srgb,var(--c) 35%,transparent)}
+  .chips{display:flex;gap:6px;margin-top:14px;flex-wrap:wrap} .chips span{background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.08);border-radius:7px;padding:4px 8px;font-size:13px;font-weight:700}
+  .chips em{font-style:normal;color:#8d8d8d;font-weight:500;margin-right:5px;font-size:11px}
+  .stats{display:flex;gap:14px;margin-top:8px;font-size:12px;color:#999} .stats b{color:#eee}
+  .gear{display:flex;gap:4px;margin-top:10px;flex-wrap:wrap} .gi{width:34px;height:34px;border-radius:5px;border:2px solid}
+  .profs{margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}
+  .pr{display:flex;align-items:center;gap:6px;font-size:11.5px;color:#bbb} .pr span{width:62px} .pr b{width:20px;text-align:right;color:#eee}
+  .bar{flex:1;height:5px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden} .bar i{display:block;height:100%}
+  .ft{color:#6f6450;font-size:11px;margin-top:6px;text-align:right}
+  </style></head><body><div class="card"><h1>${escapeHtml(d.title || 'WoW Forever Roster')}</h1>
+  <div class="hsub">${escapeHtml(d.subtitle || 'grouped by owner')}</div>${body}
+  <div class="ft">${escapeHtml(d.footer || '')}</div></div></body></html>`;
+}
+
+async function buildWowRoster(d) {
+  const icons = {};
+  await Promise.all(wowIconUrls(d).map(async u => { icons[u] = await cachedBase64(u); }));
+  return buildWowRosterHtml(d, icons);
+}
+
 async function buildHtml() {
+  if (template === 'wow_roster') return buildWowRoster(data);
   const isLetterboxd = template === 'letterboxd';
   const isCertificate = template === 'certificate';
   // In parallel, so the worst case is one IMAGE_FETCH_TIMEOUT_MS rather than three.
@@ -849,7 +982,8 @@ async function renderOnce(html, launchOpts) {
   try {
     const page = await browser.newPage();
     // Viewport must be at least as wide as the card or the screenshot clips it.
-    const cardWidth = template === 'letterboxd' ? 640 : template === 'certificate' ? 760 : 600;
+    const cardWidth = template === 'letterboxd' ? 640 : template === 'certificate' ? 760
+      : template === 'wow_roster' ? 1060 : 600;
     await page.setViewport({ width: cardWidth, height: 800, deviceScaleFactor: 2 });
     // Every image is already an inline data: URI and fonts are system-installed, so
     // there is no network to go idle on - 'load' is the right signal. networkidle2
@@ -927,5 +1061,6 @@ if (require.main === module) {
 
 module.exports = {
   buildLaunchOpts, resolveExecPath, renderOnce, closeBrowser, attemptWithDeadline,
+  buildWowRosterHtml, wowIconUrls, wowPortraitUrl,
   HARD_TIMEOUT_MS, CLOSE_TIMEOUT_MS, ATTEMPT_TIMEOUT_MS, MAX_ATTEMPTS, IMAGE_FETCH_TIMEOUT_MS,
 };

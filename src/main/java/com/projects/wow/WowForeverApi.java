@@ -17,6 +17,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -56,19 +57,51 @@ final class WowForeverApi {
         + "/specializations?namespace=profile-forever-us&locale=en_US");
   }
 
-  
+  static Optional<JsonObject> equipment(final String slug) throws IOException {
+    return sub(slug, "equipment");
+  }
+
+  static Optional<JsonObject> statistics(final String slug) throws IOException {
+    return sub(slug, "statistics");
+  }
+
+  static Optional<JsonObject> professions(final String slug) throws IOException {
+    return sub(slug, "professions");
+  }
+
+  private static Optional<JsonObject> sub(final String slug, final String what) throws IOException {
+    return get("/profile/wow/character/" + slug + "/" + what
+        + "?namespace=profile-forever-us&locale=en_US");
+  }
+
+  // Media urls never change, so each one is looked up once per process.
+  private static final Map<String, String> ICON_CACHE = new ConcurrentHashMap<>();
+
+  /** Icon URL of a playable specialization. */
   static Optional<String> specIconUrl(final int specId) throws IOException {
-    return get("/data/wow/media/playable-specialization/" + specId + "?namespace=static-forever-us")
-        .flatMap(j -> {
-          if (!j.has("assets")) return Optional.empty();
-          for (final var a : j.getAsJsonArray("assets")) {
-            final JsonObject o = a.getAsJsonObject();
-            if ("icon".equals(o.get("key").getAsString())) {
-              return Optional.of(o.get("value").getAsString());
-            }
-          }
-          return Optional.empty();
-        });
+    return mediaIcon("/data/wow/media/playable-specialization/" + specId);
+  }
+
+  /** Icon URL of an item, for the gear row of the roster image. */
+  static Optional<String> itemIconUrl(final int itemId) throws IOException {
+    return mediaIcon("/data/wow/media/item/" + itemId);
+  }
+
+  private static Optional<String> mediaIcon(final String path) throws IOException {
+    final String hit = ICON_CACHE.get(path);
+    if (hit != null) return Optional.of(hit);
+    final Optional<String> url = get(path + "?namespace=static-forever-us").flatMap(j -> {
+      if (!j.has("assets")) return Optional.empty();
+      for (final var a : j.getAsJsonArray("assets")) {
+        final JsonObject o = a.getAsJsonObject();
+        if ("icon".equals(o.get("key").getAsString())) {
+          return Optional.of(o.get("value").getAsString());
+        }
+      }
+      return Optional.empty();
+    });
+    url.ifPresent(u -> ICON_CACHE.put(path, u));
+    return url;
   }
 
   static byte[] download(final String url) throws IOException {
