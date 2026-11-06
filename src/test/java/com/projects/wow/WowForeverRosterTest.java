@@ -142,4 +142,13 @@ class WowForeverRosterTest {
     assertFalse(WowForeverRoster.keepLastImage(false, false, "123"), "embed post gets updated");
     assertFalse(WowForeverRoster.keepLastImage(false, true, null));
   }
+
+  @Test
+  void movesDownOnlyAfterAnHourAndEnoughChat() {
+    final long hour = WowForeverRoster.REPOST_SECONDS * 1000;
+    final int min = WowForeverRoster.MIN_MESSAGES_BURIED;
+    assertFalse(WowForeverRoster.dueForRepost(hour / 2, 0, min), "half hour: edit only");
+    assertFalse(WowForeverRoster.dueForRepost(hour, 0, min - 1), "quiet chat: edit only");
+    assertTrue(WowForeverRoster.dueForRepost(hour, 0, min), "hour + buried: repost");
+  }
 }

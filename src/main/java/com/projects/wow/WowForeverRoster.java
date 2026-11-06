@@ -83,6 +83,10 @@ public final class WowForeverRoster {
 
   static final long REFRESH_SECONDS = 1800;
 
+  static final long REPOST_SECONDS = 3600;
+  static final int MIN_MESSAGES_BURIED = 4;
+  private static volatile long lastRepostMs = System.currentTimeMillis();
+
   static final long RETRY_SECONDS = 120;
   static final int MAX_RETRIES = 3;
   private static int retries;
@@ -104,7 +108,8 @@ public final class WowForeverRoster {
     });
     scheduler.scheduleWithFixedDelay(
         () -> {
-          retries = 0;          logger.info("WoW Forever roster: {}", safeRun(false));
+          retries = 0;          logger.info("WoW Forever roster: {}", safeRun(dueForRepost(System.currentTimeMillis(),
+              lastRepostMs, messagesAfterPost()), false));
         }, 60, REFRESH_SECONDS,
         TimeUnit.SECONDS);
     logger.info("WoW Forever roster started");
@@ -118,20 +123,45 @@ public final class WowForeverRoster {
       done.complete("Roster is not running yet, try again in a minute.");
       return done;
     }
-    s.execute(() -> done.complete(safeRun(true)));
+    s.execute(() -> done.complete(safeRun(true, true)));
     return done;
   }
 
-  private static String safeRun(final boolean fresh) {
+  
+  static boolean dueForRepost(final long nowMs, final long lastRepostMs, final int messagesAfter) {
+    return nowMs - lastRepostMs >= REPOST_SECONDS * 1000 - 60_000
+        && messagesAfter >= MIN_MESSAGES_BURIED;
+  }
+
+  
+  private static int messagesAfterPost() {
+    final JDA jda = jdaRef;
+    final String id = messageId;
+    if (jda == null || id == null || channelId == null) return 0;
     try {
-      return run(fresh);
+      final GuildMessageChannel ch = jda.getChannelById(GuildMessageChannel.class, channelId);
+      if (ch == null) return 0;
+      return ch.getHistoryAfter(id, MIN_MESSAGES_BURIED).complete().size();
+    } catch (final RuntimeException e) {
+      logger.info("WoW Forever roster: history check failed ({})", e.toString());
+      return 0;
+    }
+  }
+
+  private static String safeRun(final boolean fresh) {
+    return safeRun(fresh, false);
+  }
+
+  private static String safeRun(final boolean fresh, final boolean manual) {
+    try {
+      return run(fresh, manual);
     } catch (final RuntimeException e) {
       logger.error("WoW Forever roster update failed", e);
       return "Roster update failed: " + e.getMessage();
     }
   }
 
-  private static String run(final boolean fresh) {
+  private static String run(final boolean fresh, final boolean manual) {
     final JDA jda = jdaRef;
     final GuildMessageChannel channel = findChannel(jda);
     if (channel == null) {
@@ -150,7 +180,8 @@ public final class WowForeverRoster {
     final Path image = render(owners, chars, Instant.now());
     if (image == null) {
       scheduleRetry();
-      if (keepLastImage(fresh, postedImage, messageId)) {
+      // A failed render on the automatic move-down keeps the pinned image; only /wow forces a post.
+      if (keepLastImage(fresh && manual, postedImage, messageId)) {
         logger.warn("WoW Forever render failed - kept the pinned image, retry {}/{} in {}s",
             retries, MAX_RETRIES, RETRY_SECONDS);
         return "Render failed, kept the last roster image.";
@@ -202,6 +233,7 @@ public final class WowForeverRoster {
         : channel.sendMessageEmbeds(embed).complete();
     messageId = msg.getId();
     channelId = channel.getId();
+    lastRepostMs = System.currentTimeMillis();
     postedImage = image != null;
     saveState();
     msg.pin().queue(ok -> {}, e -> logger.warn("WoW Forever pin failed: {}", e.toString()));
@@ -243,7 +275,7 @@ public final class WowForeverRoster {
     final JsonObject card = new JsonObject();
     card.addProperty("template", "wow_roster");
     card.addProperty("title", "WoW Forever Roster");
-    card.addProperty("subtitle", "grouped by owner · updates every 30 min · /wow moves it down");
+    card.addProperty("subtitle", "grouped by owner · updates every 30 min · moves down hourly if buried");
     card.addProperty("footer", "updated " + FOOTER_TIME.format(now) + " EST");
     final JsonArray os = new JsonArray();
     for (final Owner o : owners) {
