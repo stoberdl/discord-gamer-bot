@@ -229,11 +229,12 @@ const WOW_QUALITY_COLORS = {
   LEGENDARY: '#ff8000',
 };
 
-async function cachedBase64(url) {
+async function cachedBase64(url, maxAgeMs = Infinity) {
   if (!url) return null;
   const fs = require('fs');
   const file = path.join(ICON_CACHE_DIR, crypto.createHash('sha1').update(url).digest('hex'));
   try {
+    if (Date.now() - fs.statSync(file).mtimeMs > maxAgeMs) throw new Error('stale');
     return fs.readFileSync(file, 'utf8');
   } catch (e) {  }
   const b64 = await toBase64(url);
@@ -292,8 +293,10 @@ function buildWowPanel(c, icons, now) {
   }).join('');
   const badge = icons[c.spec_icon] || icons[wowClassIconUrl(c)] || '';
   const portrait = icons[wowPortraitUrl(c)] || '';
-  const seen = c.last_login ? ` · seen ${wowAgo(c.last_login, now)}` : '';
-  return `<div class="p" style="--c:${col}">
+  // The API only updates on logout, so last_login is really the logout time.
+  const seen = c.last_login ? ` · logged out ${wowAgo(c.last_login, now)}` : '';
+  const rend = icons[c.render] ? `<div class="rend"><img src="${icons[c.render]}"></div>` : '';
+  return `<div class="p" style="--c:${col}">${rend}
     <div class="top"><div class="porw">${portrait ? `<img class="por" src="${portrait}">`
       : '<div class="por q">?</div>'}${badge ? `<img class="ci" src="${badge}">` : ''}</div>
     <div><div class="nm">${escapeHtml(c.name)}</div>
@@ -324,7 +327,10 @@ function buildWowRosterHtml(d, icons, now = Date.now()) {
   .ow{margin-bottom:18px} .oh{font-size:19px;font-weight:700;color:#f3e6c8;border-bottom:1px solid #4a3a22;padding-bottom:6px;margin-bottom:10px}
   .oh span{font-size:12px;color:#8f7f60;margin-left:10px;font-weight:500}
   .row{display:flex;gap:12px;flex-wrap:wrap}
-  .p{flex:1 1 440px;max-width:466px;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,transparent),rgba(255,255,255,.035));border:1px solid color-mix(in srgb,var(--c) 45%,transparent);border-left:4px solid var(--c);border-radius:12px;padding:14px}
+  .p{position:relative;overflow:hidden;flex:1 1 440px;max-width:466px;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,transparent),rgba(255,255,255,.035));border:1px solid color-mix(in srgb,var(--c) 45%,transparent);border-left:4px solid var(--c);border-radius:12px;padding:14px}
+  .p>*:not(.rend){position:relative;z-index:1}
+  .rend{position:absolute;top:4px;right:52px;width:130px;height:186px;z-index:0;overflow:hidden}
+  .rend img{display:none} .rend canvas{position:absolute;filter:drop-shadow(0 0 8px rgba(0,0,0,.55))}
   .ghost{display:flex;gap:14px;align-items:center;opacity:.5;border:1px dashed #666;--c:#666;align-self:flex-start}
   .top{display:flex;gap:14px;align-items:center;position:relative}
   .porw{position:relative} .por{width:64px;height:64px;border-radius:10px;border:2px solid var(--c);box-shadow:0 0 14px color-mix(in srgb,var(--c) 50%,transparent)}
@@ -342,12 +348,45 @@ function buildWowRosterHtml(d, icons, now = Date.now()) {
   .ft{color:#6f6450;font-size:11px;margin-top:6px;text-align:right}
   </style></head><body><div class="card"><h1>${escapeHtml(d.title || 'WoW Forever Roster')}</h1>
   <div class="hsub">${escapeHtml(d.subtitle || 'grouped by owner')}</div>${body}
-  <div class="ft">${escapeHtml(d.footer || '')}</div></div></body></html>`;
+  <div class="ft">${escapeHtml(d.footer || '')}</div></div>
+  <script>
+  // Crop each character render to its visible pixels and fit it into its box (the API image is
+  // 1600x1200 with the character small in the middle). Faint near-transparent pixels around the
+  // model would show as a shaded box, so they are cleared. Runs on 'load', before the screenshot.
+  window.addEventListener('load', () => {
+    document.querySelectorAll('.rend img').forEach(im => {
+      try {
+        const w = im.naturalWidth, h = im.naturalHeight, cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        const g = cv.getContext('2d'); g.drawImage(im, 0, 0);
+        const img = g.getImageData(0, 0, w, h), px = img.data;
+        let x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4 + 3;
+          if (px[i] <= 24) { px[i] = 0; continue; }
+          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+        if (x1 < 0) return;
+        g.putImageData(img, 0, 0);
+        const box = im.parentNode, W = box.clientWidth, H = box.clientHeight;
+        const bw = x1 - x0 + 1, bh = y1 - y0 + 1, s = Math.min(H / bh, W / bw);
+        cv.style.width = (w * s) + 'px';
+        cv.style.left = ((W - bw * s) / 2 - x0 * s) + 'px';
+        cv.style.top = (-y0 * s) + 'px';
+        im.replaceWith(cv);
+      } catch (e) { /* leave the box empty */ }
+    });
+  });
+  </script></body></html>`;
 }
 
 async function buildWowRoster(d) {
   const icons = {};
   await Promise.all(wowIconUrls(d).map(async u => { icons[u] = await cachedBase64(u); }));
+  const renders = (d.owners || []).flatMap(o => o.chars || []).filter(c => c.visible && c.render);
+  await Promise.all(renders.map(async c => {
+    icons[c.render] = await cachedBase64(c.render, 3 * 3600 * 1000);
+  }));
   return buildWowRosterHtml(d, icons);
 }
 

@@ -248,9 +248,17 @@ public final class WowForeverRoster {
   private static Path render(final List<Owner> owners, final Map<String, List<Char>> chars,
       final Instant now) {
     final JsonObject card = buildCard(owners, chars, WowForeverRoster::itemIcon,
-        WowForeverRoster::specIcon, now);
+        WowForeverRoster::specIcon, WowForeverRoster::renderUrl, now);
     final String path = DiscordCommandExecutor.renderCard(card);
     return path == null ? null : Path.of(path);
+  }
+
+  private static String renderUrl(final String name) {
+    try {
+      return WowForeverApi.renderUrl(WowForeverApi.slug(name)).orElse(null);
+    } catch (final IOException e) {
+      return null;
+    }
   }
 
   private static String itemIcon(final int id) {
@@ -271,7 +279,8 @@ public final class WowForeverRoster {
 
   /** The render-card.js {@code wow_roster} payload. Icon lookups are injected for tests. */
   static JsonObject buildCard(final List<Owner> owners, final Map<String, List<Char>> chars,
-      final IntFunction<String> itemIcon, final IntFunction<String> specIcon, final Instant now) {
+      final IntFunction<String> itemIcon, final IntFunction<String> specIcon,
+      final java.util.function.Function<String, String> render, final Instant now) {
     final JsonObject card = new JsonObject();
     card.addProperty("template", "wow_roster");
     card.addProperty("title", "WoW Forever Roster");
@@ -283,7 +292,7 @@ public final class WowForeverRoster {
       oj.addProperty("owner", o.owner());
       final JsonArray cs = new JsonArray();
       for (final Char c : sorted(chars.getOrDefault(o.owner(), List.of()))) {
-        cs.add(charJson(c, itemIcon, specIcon));
+        cs.add(charJson(c, itemIcon, specIcon, render));
       }
       oj.add("chars", cs);
       os.add(oj);
@@ -293,7 +302,7 @@ public final class WowForeverRoster {
   }
 
   private static JsonObject charJson(final Char c, final IntFunction<String> itemIcon,
-      final IntFunction<String> specIcon) {
+      final IntFunction<String> specIcon, final java.util.function.Function<String, String> render) {
     final JsonObject j = new JsonObject();
     j.addProperty("name", c.name());
     j.addProperty("visible", c.visible());
@@ -303,6 +312,7 @@ public final class WowForeverRoster {
     j.addProperty("race", c.race());
     j.addProperty("spec", c.spec());
     j.addProperty("spec_icon", c.specId() == 0 ? null : specIcon.apply(c.specId()));
+    j.addProperty("render", render.apply(c.name()));
     j.addProperty("ilvl", c.itemLevel());
     j.addProperty("last_login", c.lastLoginMs());
     final Details d = c.details();

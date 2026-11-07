@@ -77,6 +77,27 @@ final class WowForeverApi {
   // Media urls never change, so each one is looked up once per process.
   private static final Map<String, String> ICON_CACHE = new ConcurrentHashMap<>();
 
+  private static final Map<String, String> RENDER_CACHE = new ConcurrentHashMap<>();
+
+  /** Full-body character render (main-raw: 1600x1200, transparent), or empty on 404. The url
+   * stays the same while the image behind it follows the character's gear. */
+  static Optional<String> renderUrl(final String slug) throws IOException {
+    final String hit = RENDER_CACHE.get(slug);
+    if (hit != null) return Optional.of(hit);
+    final Optional<String> url = sub(slug, "character-media").flatMap(j -> {
+      if (!j.has("assets")) return Optional.empty();
+      for (final var a : j.getAsJsonArray("assets")) {
+        final JsonObject o = a.getAsJsonObject();
+        if ("main-raw".equals(o.get("key").getAsString())) {
+          return Optional.of(o.get("value").getAsString());
+        }
+      }
+      return Optional.empty();
+    });
+    url.ifPresent(u -> RENDER_CACHE.put(slug, u));
+    return url;
+  }
+
   /** Icon URL of a playable specialization. */
   static Optional<String> specIconUrl(final int specId) throws IOException {
     return mediaIcon("/data/wow/media/playable-specialization/" + specId);

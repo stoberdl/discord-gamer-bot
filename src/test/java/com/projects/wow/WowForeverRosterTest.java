@@ -102,7 +102,8 @@ class WowForeverRosterTest {
         "{\"owners\":[{\"owner\":\"member2\",\"characters\":[\"Jessica Breach\",\"Booty Full\"]}]}");
     final var card = WowForeverRoster.buildCard(owners,
         Map.of("member2", List.of(WowForeverRoster.Char.unseen("Jessica Breach"), booty)),
-        id -> "https://icon/" + id, id -> "https://spec/" + id, Instant.ofEpochSecond(100));
+        id -> "https://icon/" + id, id -> "https://spec/" + id, n -> "https://render/" + n,
+        Instant.ofEpochSecond(100));
     assertEquals("wow_roster", card.get("template").getAsString());
     final var chars = card.getAsJsonArray("owners").get(0).getAsJsonObject().getAsJsonArray("chars");
     final var b = chars.get(0).getAsJsonObject();
@@ -113,6 +114,7 @@ class WowForeverRosterTest {
     assertEquals(231, b.get("armor").getAsInt());
     assertEquals("Female", b.get("gender").getAsString());
     assertEquals("https://spec/163", b.get("spec_icon").getAsString());
+    assertEquals("https://render/Booty Full", b.get("render").getAsString());
     final var g = b.getAsJsonArray("gear").get(0).getAsJsonObject();
     assertEquals("https://icon/15479", g.get("icon").getAsString());
     assertEquals("UNCOMMON", g.get("quality").getAsString());

@@ -113,13 +113,19 @@ test('wow_roster groups by owner, ghosts unseen chars, colours gear by quality',
     { owner: 'member2', chars: [
       { name: 'Player5', visible: true, level: 11, cls: 'Warrior', race: 'Night Elf',
         gender: 'Female', faction: 'Alliance', hp: 250, power: 100, power_type: 'Rage', ilvl: 3,
-        armor: 497, ap: 77, str: 32, agi: 33, sta: 33, int: 21, last_login: 0,
+        armor: 497, ap: 77, str: 32, agi: 33, sta: 33, int: 21, last_login: 1000,
+        render: 'https://r/peach.png',
         gear: [{ icon: 'https://x/1.jpg', quality: 'UNCOMMON' }],
         profs: [{ name: 'Skinning', cur: 69, max: 75 }] },
       { name: 'Jessica Breach', visible: false },
     ] },
   ] };
-  const html = buildWowRosterHtml(d, {}, 0);
+  const html = buildWowRosterHtml(d, { 'https://r/peach.png': 'data:image/png;base64,QQ' },
+    1000 + 3 * 3600 * 1000);
+  assert.ok(html.includes('logged out 3h ago'));
+  assert.ok(html.includes('<div class="rend"><img src="data:image/png;base64,QQ"></div>'));
+  assert.strictEqual(buildWowRosterHtml({ owners: [{ owner: 'x', chars: [{ ...d.owners[0].chars[0],
+    render: null }] }] }, {}, 0).includes('class="rend"'), false, 'no render, no box');
   assert.ok(html.includes('>member2<'));
   assert.ok(html.includes('Lv 11 Warrior'));
   assert.ok(html.includes('Jessica Breach</div><div class="sub">not visible yet · probably under level 10'));
