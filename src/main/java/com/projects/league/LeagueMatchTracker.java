@@ -328,7 +328,13 @@ public final class LeagueMatchTracker {
       final RankInfo ranks = collectRanks(matchJson, trackedRiotIds);
       final List<net.dv8tion.jda.api.entities.MessageEmbed> card = MatchCard.build(
           matchData.get(), timeline.orElse(null), resolved, ranks.byPuuid(), ranks.lobbyAvg());
-      if (!card.isEmpty()) {
+      final byte[] gif = card.isEmpty() ? null : MatchImage.render(matchData.get(),
+          timeline.orElse(null), resolved, ranks.byPuuid(), ranks.lobbyAvg());
+      if (gif != null) {
+        logger.info("League tracker: posting image card ({} KB) for match {}",
+            gif.length / 1024, matchId);
+        postImage(gif, card, matchId, trackedRiotIds);
+      } else if (!card.isEmpty()) {
         logger.debug("League tracker: posting card ({} embed(s)) for match {}", card.size(),
             matchId);
         postCard(card, matchId, trackedRiotIds);
@@ -610,6 +616,35 @@ public final class LeagueMatchTracker {
           },
           err -> logger.warn("League tracker: failed to post card: {}", err.getMessage()));
     }
+  }
+
+  /**
+   * Posts the image card as one GIF attachment and arms ⚔️ on it. If Discord rejects the upload
+   * the embed card goes out instead.
+   */
+  private static void postImage(final byte[] gif,
+      final List<net.dv8tion.jda.api.entities.MessageEmbed> fallback, final String matchId,
+      final Set<String> trackedRiotIds) {
+    if (jda == null) {
+      return;
+    }
+    final TextChannel channel = jda.getTextChannelById(LeagueConfig.getChannelId());
+    if (channel == null) {
+      logger.warn("League tracker: channel {} not found", LeagueConfig.getChannelId());
+      return;
+    }
+    channel.sendFiles(net.dv8tion.jda.api.utils.FileUpload.fromData(gif,
+        "match-" + matchId + ".gif")).queue(
+        sent -> {
+          sent.addReaction(Emoji.fromUnicode(BUILD_EMOJI)).queue(null,
+              err -> logger.warn("League tracker: could not add ⚔️: {}", err.getMessage()));
+          registerPendingBuild(sent.getId(), matchId, trackedRiotIds);
+        },
+        err -> {
+          logger.warn("League tracker: image card upload failed ({}), posting embeds",
+              err.getMessage());
+          postCard(fallback, matchId, trackedRiotIds);
+        });
   }
 
   private static void postToChannel(final String analysis, final int trackedCount,

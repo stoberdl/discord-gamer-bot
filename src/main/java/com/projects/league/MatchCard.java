@@ -383,7 +383,7 @@ public final class MatchCard {
     eb.addField(fieldName, rest, inline);
   }
 
-  private static JsonObject findParticipant(final List<JsonObject> tracked,
+  static JsonObject findParticipant(final List<JsonObject> tracked,
       final Map<Integer, JsonObject> byId, final String blockName) {
     final String want = blockName.toLowerCase(Locale.US);
     for (final List<JsonObject> pool : List.of(tracked, new ArrayList<>(byId.values()))) {
@@ -549,7 +549,7 @@ public final class MatchCard {
     return api.replaceAll("(?<=[a-z])(?=[A-Z])", " ");
   }
 
-  private static String roleName(final String pos) {
+  static String roleName(final String pos) {
     return switch (pos) {
       case "TOP" -> "Top";
       case "JUNGLE" -> "Jungle";
@@ -560,19 +560,19 @@ public final class MatchCard {
     };
   }
 
-  private static String scoreKey(final String name, final String champion) {
+  static String scoreKey(final String name, final String champion) {
     return name + "\u0000" + champion;
   }
 
-  private static String str(final JsonObject o, final String key) {
+  static String str(final JsonObject o, final String key) {
     return o != null && o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsString() : "";
   }
 
-  private static int intOf(final JsonObject o, final String key) {
+  static int intOf(final JsonObject o, final String key) {
     return o != null && o.has(key) && o.get(key).isJsonPrimitive() ? o.get(key).getAsInt() : 0;
   }
 
-  private static boolean bool(final JsonObject o, final String key) {
+  static boolean bool(final JsonObject o, final String key) {
     return o != null && o.has(key) && o.get(key).isJsonPrimitive() && o.get(key).getAsBoolean();
   }
 }

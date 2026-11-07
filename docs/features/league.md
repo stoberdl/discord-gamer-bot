@@ -27,6 +27,7 @@
 | `src/test/java/com/projects/league/ImpactScoreTest.java` | Score ordering/range, non-CLASSIC skip, `decorate` header and summary tagging |
 | `src/test/java/com/projects/league/LeagueMatchTrackerTest.java` | `isBotGame` (customs kept, bots/tutorial dropped), `queueName` |
 | `src/test/java/com/projects/league/MatchCardTest.java` | Tag parsing, card layout/title/author, 💀 placement, Blue/Red labels, field splitting, champ names, `gameFlow` without timeline |
+| `src/test/java/com/projects/league/MatchImageTest.java` | Image-card spec (header, tiles, badges, labels, markdown stripping), null on bad input, offline GIF render is animated |
 | `src/test/java/com/projects/league/MatchDigestTest.java` | `zone()`, digest table/event log/pathing, missing timeline, `LeagueAnalyzer.buildOrders` with ITEM_UNDO |
 | `src/test/java/com/projects/league/QuinnMatchupsDataTest.java` | Schema guard for `data/quinn_matchups.json` |
 
@@ -157,6 +158,8 @@ Wiring outside the package:
 - The body gets `\n-# react ⚔️ for the build + skills breakdown` appended.
 - `splitForDiscord(text, 2000)` (`:796-817`) breaks on paragraph, then line, then space, then a hard cut.
 - Chunks are sent 1.2 s apart. The last chunk gets the ⚔️ reaction and is registered as a pending build.
+
+### 4.9b Image card (`MatchImage`, `postImage`)
 
 ### 4.10 Card post (`postCard`, `:599-631`)
 One message per embed, 1.2 s apart. In the success callback, the last message gets the ⚔️ reaction (a failure is only logged) and `registerPendingBuild(messageId, matchId, riotIds)` (`:677-687`). That method trims to the 50 newest entries and saves state.
