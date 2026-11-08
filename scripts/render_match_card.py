@@ -274,6 +274,7 @@ def draw_header(im, dr, spec, p, y, col):
     if p.get("lp"):
         top_line.append(p["lp"])
     top_line.append(spec.get("length", ""))
+    top_line.append(spec.get("when", ""))
     dr.text((166, y + 36), "  ·  ".join(x for x in top_line if x), font=font(18), fill=res_col)
     dr.text((166, y + 64), p.get("name", "?")[:22], font=font(44), fill=TXT)
     sub = [p.get("champName"), p.get("role"), p.get("rank")]

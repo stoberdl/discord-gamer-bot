@@ -84,7 +84,40 @@ public final class WowForeverRoster {
   static final long REFRESH_SECONDS = 1800;
 
   static final long REPOST_SECONDS = 3600;
-  static final int MIN_MESSAGES_BURIED = 4;
+  static final int SCREEN_PX = 650;
+  private static final int HISTORY_LIMIT = 50;
+  private static final int CHARS_PER_LINE = 100;
+  private static final int LINE_PX = 22;
+  private static final int AUTHOR_HEADER_PX = 44;
+  private static final int MAX_IMAGE_W = 550;
+  private static final int MAX_IMAGE_H = 350;
+  private static final int EMBED_PX = 120;
+
+  /** What one later message looks like, enough to guess its height on desktop. */
+  record Shape(String authorId, String text, List<int[]> images, int embeds) {}
+
+  /** Rough desktop pixel height of these messages (oldest first), as Discord stacks them. */
+  static int estimateHeightPx(final List<Shape> msgs) {
+    int px = 0;
+    String lastAuthor = null;
+    for (final Shape m : msgs) {
+      if (!m.authorId().equals(lastAuthor)) px += AUTHOR_HEADER_PX;
+      lastAuthor = m.authorId();
+      final String text = m.text() == null ? "" : m.text().strip();
+      if (!text.isEmpty()) {
+        for (final String line : text.split("\n", -1)) {
+          px += LINE_PX * Math.max(1, (line.length() + CHARS_PER_LINE - 1) / CHARS_PER_LINE);
+        }
+      }
+      for (final int[] wh : m.images()) {
+        final int w = wh[0], h = wh[1];
+        px += 8 + (w <= 0 || h <= 0 ? MAX_IMAGE_H
+            : (int) Math.min(MAX_IMAGE_H, h * Math.min(1.0, (double) MAX_IMAGE_W / w)));
+      }
+      px += EMBED_PX * m.embeds();
+    }
+    return px;
+  }
   private static volatile long lastRepostMs = System.currentTimeMillis();
 
   static final long RETRY_SECONDS = 120;
@@ -109,7 +142,7 @@ public final class WowForeverRoster {
     scheduler.scheduleWithFixedDelay(
         () -> {
           retries = 0;          logger.info("WoW Forever roster: {}", safeRun(dueForRepost(System.currentTimeMillis(),
-              lastRepostMs, messagesAfterPost()), false));
+              lastRepostMs, pxAfterPost()), false));
         }, 60, REFRESH_SECONDS,
         TimeUnit.SECONDS);
     logger.info("WoW Forever roster started");
@@ -128,20 +161,31 @@ public final class WowForeverRoster {
   }
 
   
-  static boolean dueForRepost(final long nowMs, final long lastRepostMs, final int messagesAfter) {
+  static boolean dueForRepost(final long nowMs, final long lastRepostMs, final int pxAfter) {
     return nowMs - lastRepostMs >= REPOST_SECONDS * 1000 - 60_000
-        && messagesAfter >= MIN_MESSAGES_BURIED;
+        && pxAfter >= SCREEN_PX;
   }
 
-  
-  private static int messagesAfterPost() {
+  /** Estimated desktop height of the chat under the live post; 0 when unknown. */
+  private static int pxAfterPost() {
     final JDA jda = jdaRef;
     final String id = messageId;
     if (jda == null || id == null || channelId == null) return 0;
     try {
       final GuildMessageChannel ch = jda.getChannelById(GuildMessageChannel.class, channelId);
       if (ch == null) return 0;
-      return ch.getHistoryAfter(id, MIN_MESSAGES_BURIED).complete().size();
+      final List<Shape> shapes = new ArrayList<>();
+      final var history = new ArrayList<>(ch.getHistoryAfter(id, HISTORY_LIMIT).complete()
+          .getRetrievedHistory());
+      java.util.Collections.reverse(history);      for (final var msg : history) {
+        final List<int[]> images = new ArrayList<>();
+        for (final var a : msg.getAttachments()) {
+          if (a.isImage() || a.isVideo()) images.add(new int[] {a.getWidth(), a.getHeight()});
+        }
+        shapes.add(new Shape(msg.getAuthor().getId(), msg.getContentDisplay(), images,
+            msg.getEmbeds().size()));
+      }
+      return estimateHeightPx(shapes);
     } catch (final RuntimeException e) {
       logger.info("WoW Forever roster: history check failed ({})", e.toString());
       return 0;

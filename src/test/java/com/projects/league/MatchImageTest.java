@@ -77,6 +77,7 @@ class MatchImageTest {
     assertEquals("ENEMY  ·  LOSS", teams.get(1).getAsJsonObject().get("label").getAsString());
     assertEquals(2, spec.getAsJsonArray("tracked").get(0).getAsInt());
     assertEquals(2, spec.getAsJsonArray("deaths").size());
+    assertEquals("Nov 8, 1:12 PM EST", spec.get("when").getAsString());
   }
 
   @Test
@@ -139,7 +140,7 @@ class MatchImageTest {
     info.addProperty("queueId", 420);
     info.addProperty("mapId", 11);
     info.addProperty("gameDuration", 1574);
-    info.addProperty("gameVersion", "16.22.834.8910");
+    info.addProperty("gameStartTimestamp", 1794161520000L);    info.addProperty("gameVersion", "16.22.834.8910");
     final JsonArray parts = new JsonArray();
     for (int i = 0; i < 10; i++) {
       final boolean blue = i < 5;

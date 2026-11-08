@@ -107,6 +107,10 @@ public final class MatchImage {
 
   // ── spec ──────────────────────────────────────────────────────────────────
 
+  private static final java.time.format.DateTimeFormatter WHEN_FMT =
+      java.time.format.DateTimeFormatter.ofPattern("MMM d, h:mm a z", Locale.US)
+          .withZone(java.time.ZoneId.of("America/New_York"));
+
   /** The JSON the renderer paints. Null when the analysis has no tagged player block. */
   public static JsonObject spec(final String matchDataJson, final String timelineJson,
       final String analysis, final Map<String, MatchCard.Tracked> trackedByPuuid,
@@ -144,6 +148,12 @@ public final class MatchImage {
     spec.addProperty("queue", LeagueMatchTracker.queueName(MatchCard.intOf(info, "queueId"),
         MatchCard.str(info, "gameMode")));
     spec.addProperty("length", dur / 60 + ":" + String.format("%02d", dur % 60));
+    final long start = info.has("gameStartTimestamp")
+        ? info.get("gameStartTimestamp").getAsLong()
+        : info.has("gameCreation") ? info.get("gameCreation").getAsLong() : 0L;
+    if (start > 0) {
+      spec.addProperty("when", WHEN_FMT.format(java.time.Instant.ofEpochMilli(start)));
+    }
     spec.addProperty("map", MatchCard.intOf(info, "mapId") == 0 ? 11
         : MatchCard.intOf(info, "mapId"));
     if (lobbyAvg != null) {

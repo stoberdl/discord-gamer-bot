@@ -12,6 +12,7 @@
 | `src/main/java/com/projects/league/LeagueAnalyzer.java` | Builds the two Opus prompts (macro analysis, build/skills) and calls `ClaudeCliRunner.runWaiting` |
 | `src/main/java/com/projects/league/MatchDigest.java` | Turns raw match + timeline JSON into a compact text digest (player table, lane diffs, jungle pathing, event log, plates, map zones) |
 | `src/main/java/com/projects/league/MatchCard.java` | Parses Claude's `@@PLAYER`/`@@GAME` tagged output into JDA embeds. Also computes the GAME FLOW prompt block |
+| `src/main/java/com/projects/league/MatchImage.java` | Builds the JSON spec for the image card (header incl. game start date/time in Eastern, @14 tiles vs lane opponent, coaching sections with death badges, game story, board, death positions) and runs the renderer. `render` returns null on any failure |
 | `src/main/java/com/projects/league/LeagueRank.java` | Parses solo-queue rank, maps it to a monotonic "rung", computes the lobby average |
 | `src/main/java/com/projects/league/DataDragon.java` | TTL-cached current-patch item and champion catalogs from ddragon |
 | `src/main/java/com/projects/league/LolalyticsClient.java` | Scrapes lolalytics' internal `mega` JSON API for core items and early item sets |

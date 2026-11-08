@@ -148,9 +148,39 @@ class WowForeverRosterTest {
   @Test
   void movesDownOnlyAfterAnHourAndEnoughChat() {
     final long hour = WowForeverRoster.REPOST_SECONDS * 1000;
-    final int min = WowForeverRoster.MIN_MESSAGES_BURIED;
+    final int min = WowForeverRoster.SCREEN_PX;
     assertFalse(WowForeverRoster.dueForRepost(hour / 2, 0, min), "half hour: edit only");
     assertFalse(WowForeverRoster.dueForRepost(hour, 0, min - 1), "quiet chat: edit only");
     assertTrue(WowForeverRoster.dueForRepost(hour, 0, min), "hour + buried: repost");
+  }
+
+  @Test
+  void buriedIsAboutAScreenNotAMessageCount() {
+    final List<int[]> none = List.of();
+    final int screen = WowForeverRoster.SCREEN_PX;
+    // Four one-liners from two people: the roster is still in view.
+    final var shortChat = List.of(
+        new WowForeverRoster.Shape("a", "lol", none, 0),
+        new WowForeverRoster.Shape("b", "ya same", none, 0),
+        new WowForeverRoster.Shape("a", "ok", none, 0),
+        new WowForeverRoster.Shape("b", "gn", none, 0));
+    assertTrue(WowForeverRoster.estimateHeightPx(shortChat) < screen);
+    final var longChat = List.of(
+        new WowForeverRoster.Shape("a", "r what spec", none, 0),
+        new WowForeverRoster.Shape("bot", "x".repeat(2500), none, 0),
+        new WowForeverRoster.Shape("a", "ty", none, 0),
+        new WowForeverRoster.Shape("b", "nice", none, 0));
+    assertTrue(WowForeverRoster.estimateHeightPx(longChat) >= screen);
+    final var images = List.of(
+        new WowForeverRoster.Shape("a", "", List.of(new int[] {2000, 2400}), 0),
+        new WowForeverRoster.Shape("a", "", List.of(new int[] {1080, 1920}), 0));
+    assertTrue(WowForeverRoster.estimateHeightPx(images) >= screen);
+    // Same author in a row only pays the name header once.
+    assertTrue(WowForeverRoster.estimateHeightPx(List.of(
+        new WowForeverRoster.Shape("a", "hi", none, 0),
+        new WowForeverRoster.Shape("a", "hi", none, 0)))
+        < WowForeverRoster.estimateHeightPx(List.of(
+        new WowForeverRoster.Shape("a", "hi", none, 0),
+        new WowForeverRoster.Shape("b", "hi", none, 0))));
   }
 }
