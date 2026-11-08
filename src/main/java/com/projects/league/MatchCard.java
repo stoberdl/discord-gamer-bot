@@ -198,11 +198,6 @@ public final class MatchCard {
         }
       }
 
-      final EmbedBuilder last = embeds.get(embeds.size() - 1);
-      final MessageEmbed.Footer footer = last.build().getFooter();
-      last.setFooter(footer != null && footer.getText() != null
-          ? footer.getText() + " · " + BUILD_HINT : BUILD_HINT);
-
       final List<MessageEmbed> out = new ArrayList<>();
       for (final EmbedBuilder eb : embeds) {
         out.add(eb.build());

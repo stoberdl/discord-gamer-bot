@@ -149,7 +149,6 @@ public final class MatchImage {
     if (lobbyAvg != null) {
       spec.addProperty("lobbyAvg", lobbyAvg);
     }
-    spec.addProperty("footer", MatchCard.BUILD_HINT);
 
     // death list first: player sections number their badges from it
     final Map<Integer, List<long[]>> deathsOf = new LinkedHashMap<>();    final JsonArray deaths = new JsonArray();

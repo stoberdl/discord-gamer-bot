@@ -93,7 +93,7 @@ class MatchCardTest {
     final String ours = e.getFields().get(4).getValue();
     assertTrue(ours.contains("**Qiyana** `5/4/2` ◀"));
     assertTrue(e.getFields().get(5).getValue().contains("Vel'Koz"));
-    assertTrue(e.getFooter().getText().contains("⚔️"));
+    assertTrue(e.getFooter() == null || !e.getFooter().getText().contains("⚔️"));
   }
 
   @Test

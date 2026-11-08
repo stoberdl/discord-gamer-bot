@@ -609,8 +609,6 @@ public final class LeagueMatchTracker {
       channel.sendMessageEmbeds(embeds.get(i)).queue(
           sent -> {
             if (last && matchId != null) {
-              sent.addReaction(Emoji.fromUnicode(BUILD_EMOJI)).queue(null,
-                  err -> logger.warn("League tracker: could not add ⚔️: {}", err.getMessage()));
               registerPendingBuild(sent.getId(), matchId, trackedRiotIds);
             }
           },
@@ -636,8 +634,6 @@ public final class LeagueMatchTracker {
     channel.sendFiles(net.dv8tion.jda.api.utils.FileUpload.fromData(gif,
         "match-" + matchId + ".gif")).queue(
         sent -> {
-          sent.addReaction(Emoji.fromUnicode(BUILD_EMOJI)).queue(null,
-              err -> logger.warn("League tracker: could not add ⚔️: {}", err.getMessage()));
           registerPendingBuild(sent.getId(), matchId, trackedRiotIds);
         },
         err -> {
@@ -659,8 +655,7 @@ public final class LeagueMatchTracker {
     }
     // The build/skills deep dive runs on demand: the last message gets a ⚔️ reaction
     // and a footer hint, and the messageId -> matchId mapping is remembered.
-    final String text = matchId != null
-        ? analysis + "\n-# react ⚔️ for the build + skills breakdown" : analysis;
+    final String text = analysis;
     // No programmatic trimming: the 2000-char limit is enforced in the Claude prompt instead.
     // Split into Discord's 2000-char messages, pacing sends to dodge rate limits.
     final List<String> chunks = splitForDiscord(text, 2000);
@@ -680,8 +675,6 @@ public final class LeagueMatchTracker {
       channel.sendMessage(chunks.get(i)).queue(
           sent -> {
             if (last && matchId != null) {
-              sent.addReaction(Emoji.fromUnicode(BUILD_EMOJI)).queue(null,
-                  err -> logger.warn("League tracker: could not add ⚔️: {}", err.getMessage()));
               registerPendingBuild(sent.getId(), matchId, trackedRiotIds);
             }
           },
