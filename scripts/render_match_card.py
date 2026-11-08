@@ -513,6 +513,14 @@ def build(spec):
 
 
 def encode(base, scores, frames):
+    """Frame 0 is the whole card on its own full 256-colour palette (dithered once). Every later
+    frame is only the score patches on a fresh local palette, transparent everywhere else, so the
+    glow gradients get ~255 colours to themselves instead of sharing one palette with the splash
+    art, and the still parts never re-encode.
+
+    owner (100000000000000001), 2026-11-08 12:08 EST: "can we keep the animation of the impact
+    score but reduce compression on the gifs in whatever way we can"
+    """
     rendered = []
     boxes = []
     for k in range(frames):
@@ -520,26 +528,35 @@ def encode(base, scores, frames):
         boxes = [draw_score(f, x, y, s, size, k / frames, i)
                  for i, (x, y, s, size) in enumerate(scores)]
         rendered.append(f)
-    patches = [fr.crop(b) for fr in rendered for b in boxes]
-    extra = sum(p.height for p in patches)
-    sample = Image.new("RGB", (W, base.height + extra), BG)
-    sample.paste(rendered[0], (0, 0))
-    yy = base.height
+    first = rendered[0].quantize(colors=256, method=Image.Quantize.MEDIANCUT, kmeans=2,
+                                 dither=Image.Dither.FLOYDSTEINBERG)
+    q = [first]
+    for fr in rendered[1:]:
+        q.append(patch_frame(fr, boxes))
+    buf = io.BytesIO()
+    q[0].save(buf, format="GIF", save_all=True, append_images=q[1:], duration=FRAME_MS,
+              loop=0, disposal=1, optimize=False)
+    return buf.getvalue()
+
+
+def patch_frame(fr, boxes):
+    """P frame holding just the score boxes of {@code fr}: 255 local colours, index 255 clear."""
+    patches = [fr.crop(b) for b in boxes]
+    sample = Image.new("RGB", (max(p.width for p in patches), sum(p.height for p in patches)), BG)
+    yy = 0
     for p in patches:
         sample.paste(p, (0, yy))
         yy += p.height
-    pal = sample.quantize(colors=255, method=Image.Quantize.MEDIANCUT)
-    still = rendered[0].quantize(palette=pal, dither=Image.Dither.FLOYDSTEINBERG)
-    q = []
-    for fr in rendered:
-        f = still.copy()
-        for b in boxes:
-            f.paste(fr.crop(b).quantize(palette=pal, dither=Image.Dither.NONE), b[:2])
-        q.append(f)
-    buf = io.BytesIO()
-    q[0].save(buf, format="GIF", save_all=True, append_images=q[1:], duration=FRAME_MS,
-              loop=0, disposal=1)
-    return buf.getvalue()
+    pal = sample.quantize(colors=255, method=Image.Quantize.MEDIANCUT, kmeans=2)
+    colours = pal.getpalette()[:255 * 3]
+    colours += [0] * (255 * 3 - len(colours))
+    pal.putpalette(colours)  # exactly 255 entries, so no patch pixel can land on index 255
+    out = Image.new("P", fr.size, 255)
+    out.putpalette(colours + [0, 0, 0])
+    for p, b in zip(patches, boxes):
+        out.paste(p.quantize(palette=pal, dither=Image.Dither.FLOYDSTEINBERG), b[:2])
+    out.info["transparency"] = 255
+    return out
 
 
 def main():

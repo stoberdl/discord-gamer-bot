@@ -114,6 +114,16 @@ class MatchImageTest {
       final javax.imageio.ImageReader r = javax.imageio.ImageIO.getImageReaders(in).next();
       r.setInput(in);
       assertTrue(r.getNumImages(true) > 1, "score glow should animate");
+      // later frames carry only the score patches on their own palette, the rest clear
+      final org.w3c.dom.Node gce = ((org.w3c.dom.Element) r.getImageMetadata(1)
+          .getAsTree("javax_imageio_gif_image_1.0"))
+          .getElementsByTagName("GraphicControlExtension").item(0);
+      assertEquals("TRUE", gce.getAttributes().getNamedItem("transparentColorFlag")
+          .getNodeValue());
+      final org.w3c.dom.Node lct = ((org.w3c.dom.Element) r.getImageMetadata(1)
+          .getAsTree("javax_imageio_gif_image_1.0"))
+          .getElementsByTagName("LocalColorTable").item(0);
+      assertTrue(lct != null, "glow frame should have its own local palette");
     }
   }
 
