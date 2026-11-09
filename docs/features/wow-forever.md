@@ -8,8 +8,6 @@ render fails, the old emoji/ansi embed is posted instead.
 
 ## Files
 - `src/main/java/com/projects/wow/WowForeverRoster.java`: scheduler, parsing, card JSON, embed fallback, posting.
-- `scripts/render-card.js` template `wow_roster` (`buildWowRosterHtml`): the image. Icons are cached
-  on disk in `~/.cache/gamer-bot-icons` (sha1 of url), so a warm render takes ~2.5s vs ~10s cold.
 - `src/main/java/com/projects/wow/WowForeverApi.java`: OAuth client-credentials token + Blizzard profile calls.
 - `data/wow_forever_roster.json`: owners and their character names ("Name Surname"), in display order.
 - `logs/wow_forever_post.json`: {channelId, messageId} of the live post.

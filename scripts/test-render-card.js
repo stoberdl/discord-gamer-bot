@@ -132,6 +132,7 @@ test('wow_roster groups by owner, ghosts unseen chars, colours gear by quality',
   assert.ok(html.includes('#1eff00'), 'uncommon gear border');
   assert.ok(html.includes('#C69B6D'), 'warrior colour');
   assert.ok(!html.includes('@'));
+  assert.ok(html.includes('.ft{color:#ffffff;font-size:15px'), 'updated footer white + larger');
   assert.strictEqual(wowPortraitUrl(d.owners[0].chars[0]),
     'https://wow.zamimg.com/images/wow/icons/large/race_nightelf_female.jpg');
   const urls = wowIconUrls(d);

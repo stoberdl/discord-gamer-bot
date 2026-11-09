@@ -345,7 +345,8 @@ function buildWowRosterHtml(d, icons, now = Date.now()) {
   .profs{margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}
   .pr{display:flex;align-items:center;gap:6px;font-size:11.5px;color:#bbb} .pr span{width:62px} .pr b{width:20px;text-align:right;color:#eee}
   .bar{flex:1;height:5px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden} .bar i{display:block;height:100%}
-  .ft{color:#6f6450;font-size:11px;margin-top:6px;text-align:right}
+  /* owner (100000000000000001), 2026-11-09 13:33 EST: "make the last updated text on wow to white and larger font" */
+  .ft{color:#ffffff;font-size:15px;margin-top:6px;text-align:right}
   </style></head><body><div class="card"><h1>${escapeHtml(d.title || 'WoW Forever Roster')}</h1>
   <div class="hsub">${escapeHtml(d.subtitle || 'grouped by owner')}</div>${body}
   <div class="ft">${escapeHtml(d.footer || '')}</div></div>
