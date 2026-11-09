@@ -2028,8 +2028,14 @@ public final class MessageListener extends ListenerAdapter {
     startReadyCheckFromSaved(event, lastSavedCheck, initiator, timeType, timeValue);
   }
 
+  /** Users whose own "r" / "r in X" / "r at X" never starts a new ready check. */
+  static final java.util.Set<String> NEVER_STARTS_READY_CHECK = java.util.Set.of("100000000000000021");
+
   
   static boolean startsNewReadyCheck(final String timeType, final String userId) {
+    if (NEVER_STARTS_READY_CHECK.contains(userId)) {
+      return false;
+    }
     return timeType != null
         || com.projects.readycheck.ReadyCheckOverride.MEMBER3_OVERRIDE_USERS.contains(userId);
   }

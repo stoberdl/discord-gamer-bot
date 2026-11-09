@@ -73,13 +73,22 @@ class RTriggerPrefixTest {
   @Test
   @DisplayName("bare 'r' starts a new ready check only for the three allowlisted users, timed forms for anyone")
   void bareROnlyStartsReadyCheckForThree() {
-    final String other = "100000000000000021";
+    final String other = "999828121190400054";
     org.junit.jupiter.api.Assertions.assertFalse(MessageListener.startsNewReadyCheck(null, other));
     org.junit.jupiter.api.Assertions.assertTrue(MessageListener.startsNewReadyCheck("in", other));
     org.junit.jupiter.api.Assertions.assertTrue(MessageListener.startsNewReadyCheck("at", other));
     for (String id : java.util.List.of("100000000000000001", "100000000000000023", "100000000000000018")) {
       org.junit.jupiter.api.Assertions.assertTrue(MessageListener.startsNewReadyCheck(null, id));
     }
+  }
+
+  @Test
+  @DisplayName("member4 never starts a new ready check, timed or bare")
+  void member4NeverStartsReadyCheck() {
+    final String viral = "100000000000000021";
+    org.junit.jupiter.api.Assertions.assertFalse(MessageListener.startsNewReadyCheck(null, viral));
+    org.junit.jupiter.api.Assertions.assertFalse(MessageListener.startsNewReadyCheck("in", viral));
+    org.junit.jupiter.api.Assertions.assertFalse(MessageListener.startsNewReadyCheck("at", viral));
   }
 
   @Test
