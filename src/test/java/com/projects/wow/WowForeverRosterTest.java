@@ -86,6 +86,26 @@ class WowForeverRosterTest {
   }
 
   @Test
+  void setBonusCountsWornPiecesAndActiveBonusesOncePerSet() {
+    final String set = "{\"item_set\":{\"name\":\"Defias Leather\",\"id\":161},\"items\":["
+        + "{\"item\":{\"id\":1},\"is_equipped\":true},{\"item\":{\"id\":2},\"is_equipped\":true},"
+        + "{\"item\":{\"id\":3}},{\"item\":{\"id\":4}},{\"item\":{\"id\":5}}],\"effects\":["
+        + "{\"display_string\":\"(2) Set: +5 Arcane Resistance.\",\"required_count\":2},"
+        + "{\"display_string\":\"(3) Set: +15 Attack Power.\",\"required_count\":3}]}";
+    final var eq = json("{\"equipped_items\":[{\"item\":{\"id\":1},\"set\":" + set + "},"
+        + "{\"item\":{\"id\":2},\"set\":" + set + "},{\"item\":{\"id\":9}}]}");
+    final var d = WowForeverRoster.details(json(PROFILE), eq, null, null);
+    assertEquals(1, d.sets().size(), "one set, not one per piece");
+    final var s = d.sets().get(0);
+    assertEquals("Defias Leather", s.name());
+    assertEquals(2, s.have());
+    assertEquals(5, s.total());
+    assertEquals(List.of("+5 Arcane Resistance."), s.active());
+    assertEquals(0, WowForeverRoster.details(json(PROFILE), json("{\"equipped_items\":[]}"),
+        null, null).sets().size());
+  }
+
+  @Test
   void cardCarriesStatsGearAndProfessionsAndKeepsUnseen() {
     final var p = json(PROFILE);
     p.add("gender", json("{\"name\":\"Female\"}"));

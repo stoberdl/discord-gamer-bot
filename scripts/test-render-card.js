@@ -130,6 +130,10 @@ test('wow_roster groups by owner, ghosts unseen chars, colours gear by quality',
   assert.ok(html.includes('Lv 11 Warrior'));
   assert.ok(html.includes('Jessica Breach</div><div class="sub">not visible yet · probably under level 10'));
   assert.ok(html.includes('#1eff00'), 'uncommon gear border');
+  assert.ok(!html.includes('class="sets"'), 'no sets, no set line');
+  const withSet = buildWowRosterHtml({ owners: [{ owner: 'x', chars: [{ ...d.owners[0].chars[0],
+    sets: [{ name: 'Defias Leather', have: 2, total: 5, active: ['+5 Arcane Resistance.'] }] }] }] }, {}, 0);
+  assert.ok(withSet.includes('<b>Defias Leather 2/5</b> · +5 Arcane Resistance.'), 'set line');
   assert.ok(html.includes('#C69B6D'), 'warrior colour');
   assert.ok(!html.includes('@'));
   assert.ok(html.includes('.ft{color:#ffffff;font-size:15px'), 'updated footer white + larger');

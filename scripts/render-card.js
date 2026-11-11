@@ -291,6 +291,9 @@ function buildWowPanel(c, icons, now) {
     return `<div class="pr"><span>${escapeHtml(p.name)}</span><div class="bar"><i style="width:`
       + `${pct}%;background:${col}"></i></div><b>${p.cur}</b></div>`;
   }).join('');
+  const sets = (c.sets || []).map(st => `<div class="set"><b>${escapeHtml(st.name)} `
+    + `${st.have}/${st.total}</b>${(st.active || []).length ? ' · ' : ''}`
+    + `${(st.active || []).map(escapeHtml).join(' · ')}</div>`).join('');
   const badge = icons[c.spec_icon] || icons[wowClassIconUrl(c)] || '';
   const portrait = icons[wowPortraitUrl(c)] || '';
   // The API only updates on logout, so last_login is really the logout time.
@@ -309,7 +312,7 @@ function buildWowPanel(c, icons, now) {
       + `<span><em>AP</em>${c.ap}</span></div>
     <div class="stats"><span>STR <b>${c.str}</b></span><span>AGI <b>${c.agi}</b></span>`
       + `<span>STA <b>${c.sta}</b></span><span>INT <b>${c.int}</b></span></div>
-    <div class="gear">${gear}</div><div class="profs">${profs}</div></div>`;
+    <div class="gear">${gear}</div>${sets ? `<div class="sets">${sets}</div>` : ''}<div class="profs">${profs}</div></div>`;
 }
 
 function buildWowRosterHtml(d, icons, now = Date.now()) {
@@ -342,6 +345,7 @@ function buildWowRosterHtml(d, icons, now = Date.now()) {
   .chips em{font-style:normal;color:#8d8d8d;font-weight:500;margin-right:5px;font-size:11px}
   .stats{display:flex;gap:14px;margin-top:8px;font-size:12px;color:#999} .stats b{color:#eee}
   .gear{display:flex;gap:4px;margin-top:10px;flex-wrap:wrap} .gi{width:34px;height:34px;border-radius:5px;border:2px solid}
+  .sets{margin-top:8px;font-size:13px;color:#b9b9b9;line-height:1.35} .set b{color:#1eff00;font-weight:600}
   .profs{margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}
   .pr{display:flex;align-items:center;gap:6px;font-size:11.5px;color:#bbb} .pr span{width:62px} .pr b{width:20px;text-align:right;color:#eee}
   .bar{flex:1;height:5px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden} .bar i{display:block;height:100%}

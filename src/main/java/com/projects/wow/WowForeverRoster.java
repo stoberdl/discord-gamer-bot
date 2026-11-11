@@ -75,9 +75,13 @@ public final class WowForeverRoster {
 
   /** The extra panel data for the image: identity, stats, gear and professions. */
   record Details(String gender, String faction, int hp, int power, String powerType, int str,
-      int agi, int sta, int intel, int armor, int ap, List<Gear> gear, List<Prof> profs) {}
+      int agi, int sta, int intel, int armor, int ap, List<Gear> gear, List<Prof> profs,
+      List<GearSet> sets) {}
 
   record Gear(int itemId, String quality) {}
+
+  /** An item set the character wears pieces of: worn/total and the bonus lines already active. */
+  record GearSet(String name, int have, int total, List<String> active) {}
 
   record Prof(String name, int cur, int max) {}
 
@@ -389,6 +393,18 @@ public final class WowForeverRoster {
       profs.add(pj);
     }
     j.add("profs", profs);
+    final JsonArray sets = new JsonArray();
+    for (final GearSet g : d.sets() == null ? List.<GearSet>of() : d.sets()) {
+      final JsonObject sj = new JsonObject();
+      sj.addProperty("name", g.name());
+      sj.addProperty("have", g.have());
+      sj.addProperty("total", g.total());
+      final JsonArray act = new JsonArray();
+      g.active().forEach(act::add);
+      sj.add("active", act);
+      sets.add(sj);
+    }
+    j.add("sets", sets);
     return j;
   }
 
@@ -476,12 +492,17 @@ public final class WowForeverRoster {
   static Details details(final JsonObject p, final JsonObject equipment, final JsonObject st,
       final JsonObject profs) {
     final List<Gear> gear = new ArrayList<>();
+    final Map<String, GearSet> sets = new java.util.LinkedHashMap<>();
     if (equipment != null && equipment.has("equipped_items")) {
       for (final JsonElement e : equipment.getAsJsonArray("equipped_items")) {
         final JsonObject i = e.getAsJsonObject();
         if (!i.has("item")) continue;
         gear.add(new Gear(num(i.getAsJsonObject("item"), "id"),
             i.has("quality") ? str(i.getAsJsonObject("quality"), "type") : null));
+        if (i.has("set") && i.get("set").isJsonObject()) {
+          final GearSet g = gearSet(i.getAsJsonObject("set"));
+          if (g != null) sets.putIfAbsent(g.name(), g);
+        }
       }
     }
     final List<Prof> plist = new ArrayList<>();
@@ -501,7 +522,30 @@ public final class WowForeverRoster {
     return new Details(nested(p, "gender"), nested(p, "faction"), num(s, "health"),
         num(s, "power"), nested(s, "power_type"), effective(s, "strength"),
         effective(s, "agility"), effective(s, "stamina"), effective(s, "intellect"),
-        effective(s, "armor"), num(s, "attack_power"), gear, plist);
+        effective(s, "armor"), num(s, "attack_power"), gear, plist, new ArrayList<>(sets.values()));
+  }
+
+  /** Reads one equipped item's "set" block: pieces worn (is_equipped) and the bonuses that are on. */
+  static GearSet gearSet(final JsonObject set) {
+    final String name = nested(set, "item_set");
+    if (name == null || !set.has("items")) return null;
+    final JsonArray items = set.getAsJsonArray("items");
+    int have = 0;
+    for (final JsonElement e : items) {
+      final JsonObject o = e.getAsJsonObject();
+      if (o.has("is_equipped") && o.get("is_equipped").getAsBoolean()) have++;
+    }
+    final List<String> active = new ArrayList<>();
+    if (set.has("effects")) {
+      for (final JsonElement e : set.getAsJsonArray("effects")) {
+        final JsonObject o = e.getAsJsonObject();
+        final boolean on = o.has("is_active") ? o.get("is_active").getAsBoolean()
+            : num(o, "required_count") <= have;
+        final String text = str(o, "display_string");
+        if (on && text != null) active.add(text.replaceFirst("^\\(\\d+\\) Set: ", ""));
+      }
+    }
+    return new GearSet(name, have, items.size(), active);
   }
 
   private static int effective(final JsonObject o, final String k) {
