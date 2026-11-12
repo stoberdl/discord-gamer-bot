@@ -79,6 +79,7 @@ public final class Bot {
 
       ReadyCheckManager.setJDA(jda);
       ClaudeSessionLimitManager.init(jda);
+      com.projects.ai.ContributorEditGuard.init(jda);
       com.projects.ai.DiscordBridge.start(jda);
       ClaudeUsageMonitor.start(jda);
       ChannelRenameQueue.getInstance().init(jda);

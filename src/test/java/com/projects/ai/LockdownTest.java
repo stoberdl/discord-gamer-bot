@@ -35,9 +35,31 @@ class LockdownTest {
     final List<String> locked = ClaudeCliRunner.buildCommand("sonnet", "Read,Bash", null, null,
         null, null, true);
     assertTrue(locked.contains("--settings"));
-    final List<String> owner = ClaudeCliRunner.buildCommand("sonnet", "Read,Edit,Write,Bash", null,
-        null, null, null, true);
+    final List<String> owner = ClaudeCliRunner.buildCommand("sonnet", "Read,Edit,Write,Bash,Agent",
+        null, null, null, null, true);
     assertFalse(owner.contains("--settings"));
+  }
+
+  
+  // Needs private data files or keys, so it is skipped here.
+  @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "PRIVATE_FILES", matches = "true")
+  @Test
+  void contributorKeepsLockdownAndGetsEditFences() {
+    final String tools = com.projects.botconfig.AiConfig.CONTRIBUTOR_TOOLS;
+    assertTrue(tools.contains("Edit"));
+    assertTrue(ClaudeCliRunner.isLockedDown(tools));
+    final List<String> cmd = ClaudeCliRunner.buildCommand("sonnet", tools, null, null, null, null,
+        true);
+    final String settings = cmd.get(cmd.indexOf("--settings") + 1);
+    final var json = JsonParser.parseString(settings).getAsJsonObject();
+    assertTrue(json.getAsJsonObject("sandbox").get("failIfUnavailable").getAsBoolean());
+    final String deny = json.getAsJsonObject("permissions").get("deny").toString();
+    assertTrue(deny.contains("/.env)"), "secret denies kept");
+    assertTrue(deny.contains("Edit(//") && deny.contains("/rules/**)"), "rules fenced");
+    assertTrue(deny.contains("/personas/**)") && deny.contains("/pom.xml)"));
+    assertTrue(deny.contains("/.claude/**)") && deny.contains("/.mcp.json)"), "repo claude config");
+    assertTrue(deny.contains("/src/main/resources/**)"));
+    assertFalse(deny.contains("/src/**)") || deny.contains("/docs/**)"), "src and docs stay open");
   }
 
   @Test

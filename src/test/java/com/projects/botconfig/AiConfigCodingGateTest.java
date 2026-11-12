@@ -9,13 +9,30 @@ import org.junit.jupiter.api.Test;
 
 class AiConfigCodingGateTest {
   @Test
-  void otherUsersCannotCodeAndGetNoWriteTools() {
+  void otherUsersCannotCodeAndNeverGetAgent() {
     final String other = "100000000000000023";    assertFalse(AiConfig.canCode(other));
     final String flag = AiConfig.getChatToolsFlag(other);
-    for (final String banned : List.of("Edit", "Write", "Agent")) {
-      assertFalse(List.of(flag.split(",")).contains(banned), banned + " leaked to a non-coder");
-    }
+    assertFalse(List.of(flag.split(",")).contains("Agent"), "Agent leaked to a non-coder");
+    // Edit/Write only come with the contributor tier (sandboxed, scanned), never for strangers.
+    assertEquals(AiConfig.isContributor(other), List.of(flag.split(",")).contains("Edit"));
+    assertEquals(AiConfig.isContributor(other), List.of(flag.split(",")).contains("Write"));
     assertFalse(AiConfig.canCode(null));
+  }
+
+  
+  // Needs private data files or keys, so it is skipped here.
+  @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "PRIVATE_FILES", matches = "true")
+  @Test
+  void contributorTierIsFullToolsMinusOwnerAndNeverStrangers() {
+    assertFalse(AiConfig.isContributor(null));
+    assertFalse(AiConfig.isContributor("1"));
+    assertFalse(AiConfig.isContributor(AiConfig.CODER_ID));
+    assertFalse(AiConfig.canEdit("1"));
+    assertEquals(true, AiConfig.canEdit(AiConfig.CODER_ID));
+    final String sixtear = "100000000000000023";
+    assertEquals(AiConfig.isContributor(sixtear), AiConfig.canEdit(sixtear));
+    assertFalse(AiConfig.getAllowedToolsFlag("1").contains("Edit"));
+    assertFalse(AiConfig.getChatToolsFlag("1").contains("Edit"));
   }
 
   

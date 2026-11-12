@@ -20,6 +20,10 @@ public final class ClaudeCliRunner {
   /** Working directory for the claude CLI process (repo root; see {@link com.projects.botconfig.AppPaths}). */
   private static final String PROJECT_DIR = com.projects.botconfig.AppPaths.PROJECT_DIR;
   
+  /** Contributor turns hold the write side; owner turns that can edit the tree hold the read side. */
+  private static final java.util.concurrent.locks.ReentrantReadWriteLock TREE_LOCK =
+      new java.util.concurrent.locks.ReentrantReadWriteLock(true);
+
   private static final Semaphore GLOBAL_CLI_LOCK = new Semaphore(globalConcurrency());
 
   /** Permits for {@link #GLOBAL_CLI_LOCK}: {@code CLAUDE_CLI_CONCURRENCY} or 4. */
@@ -155,6 +159,20 @@ public final class ClaudeCliRunner {
   // A multi-turn coding agent driven from Discord. Uses claude's own session
   // persistence (--resume) so the plan, steps, and files read are remembered
   // across Discord messages — we only persist the session_id.
+
+  /** Tells a contributor's turn what the scan will accept, so it doesn't waste edits. */
+  private static final String CONTRIBUTOR_NOTE =
+      "CONTRIBUTOR EDIT LIMITS (this user only): you may make SMALL, SAFE code changes (bug fixes, "
+      + "small features) in src/main/java, src/test/java and docs/*.md, with matching tests. Up to "
+      + "[text kept private]"
+      + "[text kept private]"
+      + "ClaudeCliRunner, ChatStreamPool, DiscordBridge, PostGuard, DiscordCommandExecutor, "
+      + "ChatRebuildTrigger, BackgroundCodeReview, Bot). Do not add dependencies or download "
+      + "anything. No code that runs processes, opens network connections, uses reflection or "
+      + "reads env/secrets/home paths, and no permission or gate logic: a scanner reverts the "
+      + "whole edit and DMs the owner if it finds any of that. Do not emit the rebuild CMD: a "
+      + "scanned edit rebuilds the bot by itself. Reminders need no code (set_reminder). For "
+      + "persona, rule or behaviour changes tell the user only owner can make them.\n\n";
 
   private static final String OWNER_HEALTH_NOTE =
       "HOME APP HEALTH (this user only): when they ask whether their apps are up, run "
@@ -582,8 +600,83 @@ public final class ClaudeCliRunner {
   }
 
   
+  static final String CONTRIBUTOR_SETTINGS = contributorSettings();
+
+  static String contributorSettings() {
+    final String home = System.getProperty("user.home");
+    final com.google.gson.JsonArray deny = new com.google.gson.JsonArray();
+    final String homeRule = "Edit(/" + home + "/**)";
+    com.google.gson.JsonParser.parseString(LOCKDOWN_SETTINGS).getAsJsonObject()
+        .getAsJsonObject("permissions").getAsJsonArray("deny").forEach(e -> {
+          // Lockdown's "nothing under home" would also fence the repo, so it is replaced below.
+          if (!homeRule.equals(e.getAsString())) {
+            deny.add(e);
+          }
+        });
+    final java.util.List<String> fenced = new ArrayList<>();
+    for (final String f : new String[] {"scripts/**", "rules/**", "personas/**", "logs/**",
+        "data/**", "target/**", ".git/**", ".env*", "pom.xml", "mcp.json", "CLAUDE.md",
+        "avatar_state.txt", "README.md", "ARCHITECTURE.md", "DEVELOPMENT.md", "HOST_SETUP.md",
+        "todo.md", "deploy.bat", ".claude/**", ".mcp.json", "CLAUDE.local.md",
+        "src/main/resources/**"}) {
+      fenced.add("/" + PROJECT_DIR + "/" + f);
+    }
+    // Every other top-level repo entry (existing now) too: only src and docs stay writable, so a
+    // hook/agent/skill/config file dropped anywhere at the root can't reach the owner's session.
+    try (var top = java.nio.file.Files.list(java.nio.file.Paths.get(PROJECT_DIR))) {
+      top.filter(c -> !java.util.Set.of("src", "docs").contains(c.getFileName().toString()))
+          .forEach(c -> {
+            fenced.add("/" + c);
+            if (java.nio.file.Files.isDirectory(c)) {
+              fenced.add("/" + c + "/**");
+            }
+          });
+    } catch (final java.io.IOException | RuntimeException e) {
+      logger.warn("Could not list {} for the contributor fence: {}", PROJECT_DIR, e.toString());
+    }
+    for (final String f : ContributorEditGuard.fencedPaths(java.nio.file.Paths.get(PROJECT_DIR))) {
+      fenced.add("/" + PROJECT_DIR + "/" + f);
+    }
+    // Everything else in the home dir: each entry except the directory holding the repo (a
+    // "<home>/*" rule would fence the repo too: parent matches cover their children). Entries
+    // created later are not covered; the sandbox only writes in the repo and the temp dir anyway.
+    final java.nio.file.Path homePath = java.nio.file.Paths.get(home);
+    final java.nio.file.Path repo = java.nio.file.Paths.get(PROJECT_DIR);
+    final java.nio.file.Path repoTop = repo.startsWith(homePath) && !repo.equals(homePath)
+        ? homePath.resolve(homePath.relativize(repo).getName(0)) : null;
+    try (var children = java.nio.file.Files.list(homePath)) {
+      children.filter(c -> !c.equals(repoTop)).forEach(c -> {
+        fenced.add("/" + c);
+        if (java.nio.file.Files.isDirectory(c)) {
+          fenced.add("/" + c + "/**");
+        }
+      });
+    } catch (final java.io.IOException | RuntimeException e) {
+      logger.warn("Could not list {} for the contributor fence: {}", home, e.toString());
+    }
+    for (final String p : fenced) {
+      for (final String tool : new String[] {"Edit", "Write"}) {
+        deny.add(tool + "(" + p + ")");
+      }
+    }
+    final com.google.gson.JsonObject root = com.google.gson.JsonParser.parseString(LOCKDOWN_SETTINGS)
+        .getAsJsonObject();
+    root.getAsJsonObject("permissions").add("deny", deny);
+    return root.toString();
+  }
+
+  /**
+   * Every tier below the owner's is locked down (sandboxed Bash, secret denies, scrubbed env).
+   * The owner is the only one with Agent; contributors have Edit/Write but stay locked down.
+   */
   static boolean isLockedDown(final String allowedTools) {
-    return !java.util.Arrays.asList(allowedTools.split(",")).contains("Edit");
+    return !java.util.Arrays.asList(allowedTools.split(",")).contains("Agent");
+  }
+
+  /** A locked-down tier that may also edit files (a contributor). */
+  static boolean isContributorTools(final String allowedTools) {
+    return isLockedDown(allowedTools)
+        && java.util.Arrays.asList(allowedTools.split(",")).contains("Edit");
   }
 
   /**
@@ -711,13 +804,51 @@ public final class ClaudeCliRunner {
         Thread.currentThread().interrupt();
         return new ChatTurn(resumeSessionId, "Interrupted waiting for CLI slot.");
       }
+      // A contributor's edits are scanned (and reverted on failure) before anything can rebuild.
+      // The global lock has several permits, so a separate tree lock keeps the delta attributable:
+      // a contributor turn runs alone (write lock), turns that can edit as the owner share it.
+      final boolean contributor = com.projects.botconfig.AiConfig.isContributor(userId);
+      final boolean ownerEdits = com.projects.botconfig.AiConfig.canCode(userId);
+      final java.util.concurrent.locks.Lock tree = contributor ? TREE_LOCK.writeLock()
+          : ownerEdits ? TREE_LOCK.readLock() : null;
+      boolean treeHeld = false;
+      ContributorEditGuard.Baseline editBase = null;
       try {
+        if (tree != null) {
+          try {
+            treeHeld = tree.tryLock(300, TimeUnit.SECONDS);
+          } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+          if (!treeHeld) {
+            return new ChatTurn(resumeSessionId, "Di queue full and mi cyaan get a slot, try again bredda.");
+          }
+        }
+        if (contributor) {
+          try {
+            editBase = ContributorEditGuard.baseline();
+          } catch (final RuntimeException e) {
+            // Fail closed: an edit nobody can check must not happen.
+            logger.warn("[CONTRIB] no baseline, refusing the turn: {}", e.toString());
+            return new ChatTurn(resumeSessionId,
+                "Cannot check the code tree right now, so no edit turn. Try again in a bit.");
+          }
+        }
         final ChatTurn turn = executeChatTurnInternal(message, model, allowedTools,
             conversationContext, systemPromptOverride, resumeSessionId, userId, channelId, guildId);
         ClaudeUsageMonitor.notifyClaudeUsed();
         return turn;
       } finally {
-        GLOBAL_CLI_LOCK.release();
+        try {
+          if (editBase != null) {
+            ContributorEditGuard.vetAndRevert(editBase, userId);
+          }
+        } finally {
+          if (treeHeld) {
+            tree.unlock();
+          }
+          GLOBAL_CLI_LOCK.release();
+        }
       }
     } finally {
       lock.release();
@@ -738,7 +869,9 @@ public final class ClaudeCliRunner {
     PersonaAvatar.applyAsync(persona);
     final String contextForUser = com.projects.botconfig.AiConfig.CODER_ID.equals(userId)
         ? OWNER_HEALTH_NOTE + (conversationContext == null ? "" : conversationContext)
-        : conversationContext;
+        : com.projects.botconfig.AiConfig.isContributor(userId)
+            ? CONTRIBUTOR_NOTE + (conversationContext == null ? "" : conversationContext)
+            : conversationContext;
     final List<String> command = buildCommand(model, allowedTools, contextForUser,
         systemPromptOverride, resumeSessionId, persona, true);
     if (resumeSessionId != null && !resumeSessionId.isEmpty()) {
@@ -760,8 +893,9 @@ public final class ClaudeCliRunner {
     try {
       // Live process first (Phase 3); null means "use the one-shot path below".
       final ChatStreamPool.Outcome live = ChatStreamPool.runTurn(resumeSessionId, model,
-          allowedTools, persona, systemPromptOverride, conversationContext, message, userId,
-          bridgeToken, TIMEOUT_SECONDS);
+          allowedTools, persona, systemPromptOverride,
+          com.projects.botconfig.AiConfig.isContributor(userId) ? contextForUser : conversationContext,
+          message, userId, bridgeToken, TIMEOUT_SECONDS);
       if (live != null) {
         final List<String> posted = DiscordBridge.postedIds(bridgeToken);
         if (live.timedOut()) {
@@ -1742,7 +1876,8 @@ public final class ClaudeCliRunner {
   static boolean wantsAdvisor(final boolean jsonOutput, final String baseModel,
       final String allowedTools) {
     return jsonOutput && "sonnet".equals(baseModel) && allowedTools != null
-        && allowedTools.contains("Edit") && OPUS_MODEL.equals(effectiveModel(OPUS_MODEL));
+        && allowedTools.contains("Edit") && !isLockedDown(allowedTools)
+        && OPUS_MODEL.equals(effectiveModel(OPUS_MODEL));
   }
 
   private static List<String> buildCommand(final String model,
@@ -1782,7 +1917,7 @@ public final class ClaudeCliRunner {
     cmd.add("--dangerously-skip-permissions");
     if (jsonOutput && allowedTools != null && isLockedDown(allowedTools)) {
       cmd.add("--settings");
-      cmd.add(LOCKDOWN_SETTINGS);
+      cmd.add(isContributorTools(allowedTools) ? CONTRIBUTOR_SETTINGS : LOCKDOWN_SETTINGS);
     } else if (!jsonOutput && (allowedTools == null || allowedTools.contains("Edit")
         || allowedTools.contains("Write"))) {
       cmd.add("--settings");

@@ -230,6 +230,8 @@ starboard, league/rivals/apex/letterboxd/pepito pollers) stays.
 
 ## Lockdown for everyone but the owner (2026-10-28)
 
+- `isLockedDown(tools)` = the tool flag has no `Agent` (every tier except the owner's; contributors hold
+  Edit/Write but still no Agent, so they stay locked down).
 - Locked-down turns get `--settings LOCKDOWN_SETTINGS`: Bash sandbox on (bubblewrap;
   `allowUnsandboxedCommands:false`) + deny rules on Read/Grep/Glob for `.env`, `.env.*`,
   `~/.gamer-bot/**`, `~/.ssh/**`, `~/.claude/.credentials.json`, `~/.claude.json`,
@@ -285,3 +287,25 @@ compacting and sets the Discord status to "🗜️ compacting memory"; `status:n
   global slot) with status "🗜️ compacting memory, message queued", up to 10 min, then resumes the
   compacted session. The session id does not change across a compaction (verified on 2.1.139).
 - `ChatStreamPool.interruptForFollowUp` does not interrupt; the follow-up queues on `live.lock`.
+
+## Contributor tier: minor, scanned edits (2026-11-12)
+
+- Tools: `AiConfig.CONTRIBUTOR_TOOLS` (web, Read/Glob/Grep, Edit, Write, sandboxed Bash) plus the
+  `failIfUnavailable`, secret read denies, env scrub) with Edit/Write denied on everything but
+  the code/test/docs paths (scripts, rules, personas, logs, data, pom, .git, .env, mcp.json,
+  CLAUDE.md, `.claude/`, `.mcp.json`, src/main/resources, every other top-level repo entry, the
+  fenced security classes, other home dirs that existed at startup). Only `src` and `docs` stay open.
+- `ClaudeCliRunner.runChatTurnOnce` takes `TREE_LOCK` (contributor turn = write lock, owner turns =
+  read lock, because the global CLI lock has several permits), then `ContributorEditGuard.baseline()`
+  (no baseline = turn refused, fail closed), and calls `vetAndRevert` in the `finally` (a crashing
+  scan reverts everything that differs from the baseline). New git-ignored paths count as edits too. Only the delta of this turn is scanned: at
+  most 6 files / 250 changed lines, java under src/main/java and src/test/java (minus
+  `FENCED_CLASSES` and their tests) and `docs/*.md`; no deletes, binaries or symlinks; added lines
+  may not match `DANGEROUS` (process, network, reflection, env/secrets, home paths, encoding
+  tricks) and no line added or removed may match `AUTH` (permission/gate code).
+  not rebuild. A passing edit rebuilds through the normal fingerprint path; `host-rebuild.sh` runs
+  the tests first and `BackgroundCodeReview` still reviews the commit.
+- Limits: merged code runs inside the bot JVM (the scan makes an edit minor, not sandboxed); the
+  scan is heuristic (file-write, process, network, reflection and env APIs are blocked by regex), a background process started in the sandbox could write after
+  the vet, no rebuild cooldown, and the home fence only covers dirs that existed at startup.
+  Reminders need no code (bridge `set_reminder`).

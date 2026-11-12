@@ -34,7 +34,7 @@ class ThinkingFlagTest {
   
   @Test
   void sonnetEditorGetsOpusAdvisor() {
-    final List<String> c = chat("sonnet", "Read,Edit,Write,Bash");
+    final List<String> c = chat("sonnet", "Read,Edit,Write,Bash,Agent");
     final int i = c.indexOf("--advisor");
     assertEquals(ClaudeCliRunner.OPUS_MODEL, c.get(i + 1));
   }

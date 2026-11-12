@@ -50,7 +50,7 @@ public final class ChatRebuildTrigger {
    * git failed). Null means "no opinion" - {@link #changed} never fires on it.
    */
   public static String snapshot(final String userId) {
-    if (userId == null || !AiConfig.canCode(userId)) {
+    if (userId == null || !AiConfig.canEdit(userId)) {
       return null;    }
     final List<String> diffArgs = new ArrayList<>(List.of("diff", "HEAD", "--"));
     diffArgs.addAll(SOURCE_PATHS);

@@ -24,11 +24,33 @@ public final class AiConfig {
    */
   public static final String CODER_ID = "100000000000000001";
 
+  /** Contributor tool set: the owner's minus Agent (Agent is also what marks the owner's tier). */
+  public static final String CONTRIBUTOR_TOOLS = "WebSearch,WebFetch,Read,Glob,Grep,Edit,Write,Bash";
+
   private AiConfig() {}
 
   /** True only for the owner: may edit code, run Bash, rebuild/restart the bot. */
   public static boolean canCode(final String userId) {
     return CODER_ID.equals(userId) && TOOLS_FULL_USERS.contains(userId);
+  }
+
+  /**
+   * A contributor: any other AI_TOOLS_FULL user. They get Edit/Write inside the Bash sandbox and
+   * a fenced settings block (see {@code ClaudeCliRunner.CONTRIBUTOR_SETTINGS}), may only touch
+   * small parts of src/ and docs/, and every edit is scanned by {@code ContributorEditGuard}
+   * before it can trigger a rebuild. Fails closed like {@link #canUseShell}: no working sandbox,
+   * no contributor. They never get Agent, the rebuild CMD, or the owner-only gates ({@link
+   * #canCode} is still the owner check everywhere else).
+   *
+   */
+  public static boolean isContributor(final String userId) {
+    return userId != null && !canCode(userId) && TOOLS_FULL_USERS.contains(userId)
+        && sandboxWorks();
+  }
+
+  /** The owner or a contributor: may hold Edit/Write (contributors only inside the fences). */
+  public static boolean canEdit(final String userId) {
+    return canCode(userId) || isContributor(userId);
   }
 
   /**
@@ -112,6 +134,9 @@ public final class AiConfig {
     if (canCode(userId)) {
       return "WebSearch,WebFetch,Read,Glob,Grep,Edit,Write,Bash,Agent";
     }
+    if (isContributor(userId)) {
+      return CONTRIBUTOR_TOOLS;
+    }
     if (canUseShell(userId)) {
       return "WebSearch,WebFetch,Read,Glob,Grep,Bash";
     }
@@ -125,6 +150,9 @@ public final class AiConfig {
   public static String getChatToolsFlag(final String userId) {
     if (canCode(userId)) {
       return "[text kept private]";
+    }
+    if (isContributor(userId)) {
+      return CONTRIBUTOR_TOOLS + ",mcp__duckduckgo,mcp__discord";
     }
     if (canUseShell(userId)) {
       return "WebSearch,WebFetch,Read,Glob,Grep,Bash,mcp__duckduckgo,mcp__discord";
