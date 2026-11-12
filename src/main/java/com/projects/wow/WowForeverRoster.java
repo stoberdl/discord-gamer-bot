@@ -422,11 +422,12 @@ public final class WowForeverRoster {
       final Optional<JsonObject> profile = WowForeverApi.profile(slug);
       if (profile.isEmpty()) return Char.unseen(name);
       final JsonObject specs = WowForeverApi.specializations(slug).orElse(null);
-      final Char c = parse(name, profile.get(), specs,
-          optional(() -> WowForeverApi.equipment(slug)),
+      final JsonObject equipment = optional(() -> WowForeverApi.equipment(slug));
+      final Char c = parse(name, profile.get(), specs, equipment,
           optional(() -> WowForeverApi.statistics(slug)),
           optional(() -> WowForeverApi.professions(slug)));
       LAST_GOOD.put(name, c);
+      if (equipment != null) WowForeverHistory.record(slug, c, equipment, Instant.now());
       return c;
     } catch (final IOException e) {
       // A timeout is not a 404: show what we knew last time rather than a gray tile.
