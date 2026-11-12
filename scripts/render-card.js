@@ -248,8 +248,10 @@ async function cachedBase64(url, maxAgeMs = Infinity) {
 }
 
 /** Race portrait + class icon from wowhead's CDN (Blizzard has no render for Forever chars). */
+const WOW_RACE_ICON_ALIASES = { highorderskyborne: 'skyborne' };
 function wowPortraitUrl(c) {
-  const race = String(c.race || '').toLowerCase().replace(/[^a-z]/g, '');
+  const raw = String(c.race || '').toLowerCase().replace(/[^a-z]/g, '');
+  const race = WOW_RACE_ICON_ALIASES[raw] || raw;
   const gender = String(c.gender || 'male').toLowerCase().startsWith('f') ? 'female' : 'male';
   return race ? `https://wow.zamimg.com/images/wow/icons/large/race_${race}_${gender}.jpg` : '';
 }

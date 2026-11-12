@@ -139,6 +139,8 @@ test('wow_roster groups by owner, ghosts unseen chars, colours gear by quality',
   assert.ok(html.includes('.ft{color:#ffffff;font-size:15px'), 'updated footer white + larger');
   assert.strictEqual(wowPortraitUrl(d.owners[0].chars[0]),
     'https://wow.zamimg.com/images/wow/icons/large/race_nightelf_female.jpg');
+  assert.strictEqual(wowPortraitUrl({ race: 'High Order Skyborne', gender: 'Female' }),
+    'https://wow.zamimg.com/images/wow/icons/large/race_skyborne_female.jpg');
   const urls = wowIconUrls(d);
   assert.ok(urls.includes('https://x/1.jpg'));
   assert.strictEqual(urls.length, 3, 'portrait + class icon + gear, nothing for the unseen char');
