@@ -74,6 +74,16 @@ final class WowForeverApi {
         + "?namespace=profile-forever-us&locale=en_US");
   }
 
+  /** Any character sub-endpoint ("hunter-pets", "reputations", ...); empty on 404. */
+  static Optional<JsonObject> characterSub(final String slug, final String what) throws IOException {
+    return sub(slug, what);
+  }
+
+  /** Static game data ("/data/wow/..."), namespace static-forever-us; empty on 404. */
+  static Optional<JsonObject> staticData(final String path) throws IOException {
+    return get(path + "?namespace=static-forever-us&locale=en_US");
+  }
+
   // Media urls never change, so each one is looked up once per process.
   private static final Map<String, String> ICON_CACHE = new ConcurrentHashMap<>();
 

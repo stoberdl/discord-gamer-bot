@@ -67,9 +67,15 @@ public final class WowForeverRoster {
 
   /** What the API said about one character. {@code visible=false} means a 404 so far. */
   record Char(String name, boolean visible, int level, String cls, String race, String spec,
-      int specId, int itemLevel, long lastLoginMs, Details details) {
+      int specId, int itemLevel, long lastLoginMs, Details details, JsonObject extra) {
     static Char unseen(final String name) {
-      return new Char(name, false, 0, null, null, null, 0, 0, 0, null);
+      return new Char(name, false, 0, null, null, null, 0, 0, 0, null, null);
+    }
+
+    /** The same character with the WowForeverExtras block (talents, pets, career, ...). */
+    Char withExtra(final JsonObject x) {
+      return new Char(name, visible, level, cls, race, spec, specId, itemLevel, lastLoginMs,
+          details, x);
     }
   }
 
@@ -363,9 +369,40 @@ public final class WowForeverRoster {
     }
   }
 
+  /** Fields only the character pages use (render-wow.js reads them from a file instead). */
+  private static final java.util.Set<String> PAGE_ONLY =
+      java.util.Set.of("stats2", "mounts", "reps", "quests", "career", "bosses");
+
+  /**
+   * The card JSON for the roster image. render-card.js gets it as one command-line argument, and
+   * Linux caps a single argument at 128 KB; the full talent trees and career stats (~25 KB a
+   * character) would pass that, so the roster image gets each tree's icon and points only.
+   */
+  static JsonObject rosterCard(final JsonObject card) {
+    final JsonObject out = card.deepCopy();
+    for (final JsonElement oe : out.getAsJsonArray("owners")) {
+      for (final JsonElement ce : oe.getAsJsonObject().getAsJsonArray("chars")) {
+        final JsonObject c = ce.getAsJsonObject();
+        PAGE_ONLY.forEach(c::remove);
+        if (!c.has("talent_trees")) continue;
+        final JsonArray slim = new JsonArray();
+        for (final JsonElement te : c.getAsJsonArray("talent_trees")) {
+          final JsonObject t = te.getAsJsonObject();
+          final JsonObject st = new JsonObject();
+          st.add("name", t.get("name"));
+          st.add("icon", t.get("icon"));
+          st.add("spent", t.get("spent"));
+          slim.add(st);
+        }
+        c.add("talent_trees", slim);
+      }
+    }
+    return out;
+  }
+
   /** Renders the roster image; null when the renderer fails (caller falls back to the embed). */
   private static Path render(final JsonObject card) {
-    final String path = DiscordCommandExecutor.renderCard(card);
+    final String path = DiscordCommandExecutor.renderCard(rosterCard(card));
     return path == null ? null : Path.of(path);
   }
 
@@ -482,6 +519,8 @@ public final class WowForeverRoster {
       sets.add(sj);
     }
     j.add("sets", sets);
+    // Talents, pets, career, reputations, ... (WowForeverExtras) go in as they are.
+    if (c.extra() != null) c.extra().entrySet().forEach(e -> j.add(e.getKey(), e.getValue().deepCopy()));
     return j;
   }
 
@@ -500,9 +539,10 @@ public final class WowForeverRoster {
       if (profile.isEmpty()) return Char.unseen(name);
       final JsonObject specs = WowForeverApi.specializations(slug).orElse(null);
       final JsonObject equipment = optional(() -> WowForeverApi.equipment(slug));
-      final Char c = parse(name, profile.get(), specs, equipment,
-          optional(() -> WowForeverApi.statistics(slug)),
-          optional(() -> WowForeverApi.professions(slug)));
+      final JsonObject stats = optional(() -> WowForeverApi.statistics(slug));
+      final Char c = parse(name, profile.get(), specs, equipment, stats,
+          optional(() -> WowForeverApi.professions(slug)))
+          .withExtra(WowForeverExtras.build(slug, profile.get(), specs, stats));
       LAST_GOOD.put(name, c);
       if (equipment != null) WowForeverHistory.record(slug, c, equipment, Instant.now());
       return c;
@@ -564,7 +604,7 @@ public final class WowForeverRoster {
     return new Char(name, true, num(p, "level"), nested(p, "character_class"), nested(p, "race"),
         spec, specId[0], num(p, "equipped_item_level"),
         p.has("last_login_timestamp") ? p.get("last_login_timestamp").getAsLong() : 0,
-        details(p, equipment, stats, profs));
+        details(p, equipment, stats, profs), null);
   }
 
   static Details details(final JsonObject p, final JsonObject equipment, final JsonObject st,

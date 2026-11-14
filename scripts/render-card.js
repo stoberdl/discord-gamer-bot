@@ -265,7 +265,8 @@ function wowIconUrls(d) {
   for (const o of d.owners || []) {
     for (const c of o.chars || []) {
       if (!c.visible) continue;
-      [wowPortraitUrl(c), wowClassIconUrl(c), c.spec_icon, ...(c.gear || []).map(g => g.icon)]
+      [wowPortraitUrl(c), wowClassIconUrl(c), c.spec_icon, ...(c.gear || []).map(g => g.icon),
+        ...(c.talent_trees || []).map(t => t.icon), ...(c.pets || []).flatMap(p => [p.icon, p.family_icon])]
         .forEach(u => u && urls.add(u));
     }
   }
@@ -277,6 +278,37 @@ function wowAgo(ms, now) {
   if (m < 60) return `${m}m ago`;
   if (m < 1440) return `${Math.round(m / 60)}h ago`;
   return `${Math.round(m / 1440)}d ago`;
+}
+
+/** Talent points per tree ("0/17/0"), total spent and unspent (a point per level from 10). */
+function wowTalentSplit(c) {
+  const t = c.talent_trees || [];
+  const spent = t.reduce((a, x) => a + (x.spent || 0), 0);
+  return { text: t.map(x => x.spent || 0).join('/'), spent,
+    free: Math.max(0, (c.level || 0) - 9 - spent) };
+}
+
+/** The pet shown on a card: the active one, else the first. */
+function wowPet(c) {
+  return (c.pets || []).find(p => p.active) || (c.pets || [])[0] || null;
+}
+
+function wowCardExtras(c, icons) {
+  const t = wowTalentSplit(c);
+  const xp = c.xp && c.xp.next ? Math.min(100, (100 * c.xp.cur) / c.xp.next) : 0;
+  const fmt = n => Number(n || 0).toLocaleString('en-US');
+  const trees = (c.talent_trees || []).map(x => `<img class="${x.spent ? 'on' : ''}" src="${icons[x.icon] || ''}">`).join('');
+  const pet = wowPet(c);
+  return {
+    guild: c.guild ? `<div class="gld">&lt;${escapeHtml(c.guild)}&gt;</div>` : '',
+    xp: c.xp && c.xp.next ? `<div class="xp"><i style="width:${xp}%"></i><span>XP ${fmt(c.xp.cur)} / ${fmt(c.xp.next)} · ${Math.floor(xp)}%</span></div>` : '',
+    talents: trees ? `<div class="meta"><span class="tri">${trees}<b>${t.text}</b>${t.free ? `<em class="free">+${t.free} unspent</em>` : ''}</span></div>` : '',
+    petModel: pet && icons[pet.icon] ? `<div class="petm"><img src="${icons[pet.icon]}"></div>` : '',
+    petRow: pet ? `<div class="petl">${icons[pet.family_icon] ? `<img src="${icons[pet.family_icon]}">` : ''}`
+      + `<div><div class="pn"><b>${escapeHtml(pet.name)}</b> <span>Lv ${pet.level}${pet.family ? ` ${escapeHtml(pet.family)}` : ''}</span></div>`
+      + `<div class="ps">${escapeHtml(pet.species || '')}${(c.pets || []).length > 1 ? ` · ${(c.pets.length - 1)} more stabled` : ''}</div></div>`
+      + `<em>PET</em></div>` : '',
+  };
 }
 
 function buildWowPanel(c, icons, now) {
@@ -300,20 +332,21 @@ function buildWowPanel(c, icons, now) {
   const portrait = icons[wowPortraitUrl(c)] || '';
   // The API only updates on logout, so last_login is really the logout time.
   const seen = c.last_login ? ` · logged out ${wowAgo(c.last_login, now)}` : '';
-  const rend = icons[c.render] ? `<div class="rend"><img src="${icons[c.render]}"></div>` : '';
-  return `<div class="p" style="--c:${col}">${rend}
+  const x = wowCardExtras(c, icons);
+  const rend = icons[c.render] ? `<div class="rend${x.petModel ? ' withpet' : ''}"><img src="${icons[c.render]}"></div>` : '';
+  return `<div class="p" style="--c:${col}">${rend}${x.petModel}
     <div class="top"><div class="porw">${portrait ? `<img class="por" src="${portrait}">`
       : '<div class="por q">?</div>'}${badge ? `<img class="ci" src="${badge}">` : ''}</div>
-    <div><div class="nm">${escapeHtml(c.name)}</div>
+    <div><div class="nm">${escapeHtml(c.name)}</div>${x.guild}
     <div class="cl">Lv ${c.level} ${escapeHtml(spec)}${escapeHtml(c.cls || '')}</div>
     <div class="sub">${escapeHtml(c.gender || '')} ${escapeHtml(c.race || '')} · `
       + `${escapeHtml(c.faction || '')}${seen}</div></div>
-    <div class="lvl">${c.level}</div></div>
+    <div class="lvl">${c.level}</div></div>${x.xp}
     <div class="chips"><span><em>HP</em>${c.hp}</span><span><em>${escapeHtml(c.power_type || 'Power')}`
       + `</em>${c.power}</span><span><em>iLvl</em>${c.ilvl}</span><span><em>Armor</em>${c.armor}</span>`
       + `<span><em>AP</em>${c.ap}</span></div>
     <div class="stats"><span>STR <b>${c.str}</b></span><span>AGI <b>${c.agi}</b></span>`
-      + `<span>STA <b>${c.sta}</b></span><span>INT <b>${c.int}</b></span></div>
+      + `<span>STA <b>${c.sta}</b></span><span>INT <b>${c.int}</b></span></div>${x.talents}${x.petRow}
     <div class="gear">${gear}</div>${sets ? `<div class="sets">${sets}</div>` : ''}<div class="profs">${profs}</div></div>`;
 }
 
@@ -356,7 +389,21 @@ function buildWowRosterHtml(d, icons, now = Date.now()) {
   .gc{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;max-width:1900px}
   .gc .p{flex:none;width:466px}
   .p{position:relative;overflow:hidden;flex:1 1 440px;max-width:466px;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,transparent),rgba(255,255,255,.035));border:1px solid color-mix(in srgb,var(--c) 45%,transparent);border-left:4px solid var(--c);border-radius:12px;padding:14px}
-  .p>*:not(.rend){position:relative;z-index:1}
+  .p>*:not(.rend):not(.petm){position:relative;z-index:1}
+  .rend.withpet{right:150px}
+  .petm{position:absolute;top:40px;right:8px;width:140px;height:132px;z-index:0}
+  .petm img{display:none}.petm canvas{position:absolute;filter:brightness(1.35) drop-shadow(0 0 6px rgba(0,0,0,.7))}
+  .gld{font-size:12.5px;color:#ffd27a;margin-top:1px}
+  .xp{position:relative;height:13px;margin:9px 0 0;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.12);border-radius:7px;overflow:hidden}
+  .xp i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#7a3fd0,#b67cff)}
+  .xp span{position:relative;display:block;text-align:center;font-size:10px;line-height:12px;color:#fff;font-weight:700;text-shadow:0 1px 2px #000}
+  .meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .meta>span{display:flex;align-items:center;gap:6px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:3px 8px 3px 4px;font-size:13px;color:#ddd}
+  .meta img{width:20px;height:20px;border-radius:4px;opacity:.35}.meta img.on{opacity:1}.meta b{color:#fff}.meta .free{color:#ffd100;font-style:normal}
+  .petl{display:flex;align-items:center;gap:9px;margin-top:8px;padding:6px 10px 6px 6px;border-radius:9px;background:linear-gradient(90deg,rgba(170,211,114,.16),rgba(0,0,0,.3));border:1px solid rgba(170,211,114,.35)}
+  .petl img{width:34px;height:34px;border-radius:6px;border:1px solid #aad372}
+  .petl .pn{font-size:14px;color:#ddd}.petl .pn b{color:#fff;font-size:15px}.petl .pn span{color:#aad372;font-weight:700}
+  .petl .ps{font-size:12px;color:#9aa0a0}.petl em{margin-left:auto;font-style:normal;font-size:10px;letter-spacing:.15em;color:#aad372;font-weight:800}
   .rend{position:absolute;top:4px;right:52px;width:130px;height:186px;z-index:0;overflow:hidden}
   .rend img{display:none} .rend canvas{position:absolute;filter:drop-shadow(0 0 8px rgba(0,0,0,.55))}
   .ghost{display:flex;gap:14px;align-items:center;opacity:.5;border:1px dashed #666;--c:#666;align-self:flex-start}
@@ -403,6 +450,33 @@ function buildWowRosterHtml(d, icons, now = Date.now()) {
         cv.style.width = (w * s) + 'px';
         cv.style.left = ((W - bw * s) / 2 - x0 * s) + 'px';
         cv.style.top = (-y0 * s) + 'px';
+        im.replaceWith(cv);
+      } catch (e) { /* leave the box empty */ }
+    });
+    // Pet renders are game models on a flat dark backdrop (a JPEG, no transparency): fade out
+    // pixels close to the corner colour, then crop to the creature and stand it on the box floor.
+    document.querySelectorAll('.petm img').forEach(im => {
+      try {
+        const w = im.naturalWidth, h = im.naturalHeight, cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        const g = cv.getContext('2d'); g.drawImage(im, 0, 0);
+        const img = g.getImageData(0, 0, w, h), px = img.data;
+        const bg = [px[0], px[1], px[2]];
+        let x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const d = Math.max(Math.abs(px[i] - bg[0]), Math.abs(px[i + 1] - bg[1]), Math.abs(px[i + 2] - bg[2]));
+          const a = Math.max(0, Math.min(1, (d - 6) / 16));
+          px[i + 3] = Math.round(a * 255);
+          if (a > 0.5) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        }
+        if (x1 < 0) return;
+        g.putImageData(img, 0, 0);
+        const box = im.parentNode, W = box.clientWidth, H = box.clientHeight;
+        const bw = x1 - x0 + 1, bh = y1 - y0 + 1, s = Math.min(H / bh, W / bw);
+        cv.style.width = (w * s) + 'px'; cv.style.height = (h * s) + 'px';
+        cv.style.left = ((W - bw * s) / 2 - x0 * s) + 'px';
+        cv.style.top = (H - bh * s - y0 * s) + 'px';
         im.replaceWith(cv);
       } catch (e) { /* leave the box empty */ }
     });
@@ -1132,6 +1206,6 @@ if (require.main === module) {
 
 module.exports = {
   buildLaunchOpts, resolveExecPath, renderOnce, closeBrowser, attemptWithDeadline,
-  buildWowRosterHtml, wowIconUrls, wowPortraitUrl, cachedBase64, wowRows,
+  buildWowRosterHtml, wowIconUrls, wowPortraitUrl, cachedBase64, wowRows, wowTalentSplit, wowCardExtras,
   HARD_TIMEOUT_MS, CLOSE_TIMEOUT_MS, ATTEMPT_TIMEOUT_MS, MAX_ATTEMPTS, IMAGE_FETCH_TIMEOUT_MS,
 };

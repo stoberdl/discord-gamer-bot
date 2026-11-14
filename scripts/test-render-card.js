@@ -159,3 +159,25 @@ test('wow_roster packs owner groups into wide rows of up to 4 cards, in order', 
   assert.ok(buildWowRosterHtml({ owners: [o('s', 2)] }, {}, 0).includes('class="grp" style="width:944px"'),
     'two cards sit side by side, not stacked');
 });
+
+test('wow_roster cards show guild, XP, talent split and the hunter pet with its model', () => {
+  const { wowCardExtras, wowTalentSplit, wowIconUrls } = require('./render-card.js');
+  const c = { name: 'Jessica Fletch', visible: true, level: 23, guild: 'cat enthusiasts cafe',
+    xp: { cur: 4701, next: 29400 },
+    talent_trees: [{ icon: 'bm.jpg', spent: 14 }, { icon: 'mm.jpg', spent: 0 }, { icon: 'sv.jpg', spent: 0 }],
+    pets: [{ name: 'Birdio', level: 23, species: 'Shadowgale Shriekling', family: 'Bird of Prey',
+      active: true, icon: 'pet.jpg', family_icon: 'fam.jpg' }] };
+  const icons = { 'pet.jpg': 'data:P', 'fam.jpg': 'data:F', 'bm.jpg': 'data:B' };
+  assert.deepStrictEqual(wowTalentSplit(c), { text: '14/0/0', spent: 14, free: 0 });
+  assert.strictEqual(wowTalentSplit({ level: 27, talent_trees: [{ spent: 17 }] }).free, 1, 'one unspent');
+  const x = wowCardExtras(c, icons);
+  assert.ok(x.guild.includes('&lt;cat enthusiasts cafe&gt;'));
+  assert.ok(x.xp.includes('XP 4,701 / 29,400 · 15%'));
+  assert.ok(x.talents.includes('<b>14/0/0</b>'));
+  assert.ok(x.petModel.includes('class="petm"><img src="data:P"'), 'pet game model next to the character');
+  assert.ok(x.petRow.includes('<b>Birdio</b> <span>Lv 23 Bird of Prey</span>'));
+  assert.ok(x.petRow.includes('Shadowgale Shriekling'));
+  assert.strictEqual(wowCardExtras({ name: 'x', level: 5 }, {}).petRow, '', 'no pet, no row');
+  const urls = wowIconUrls({ owners: [{ chars: [{ ...c, race: 'Night Elf', gender: 'Female', cls: 'Hunter' }] }] });
+  assert.ok(urls.includes('pet.jpg') && urls.includes('fam.jpg') && urls.includes('bm.jpg'));
+});

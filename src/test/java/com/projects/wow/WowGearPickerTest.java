@@ -33,23 +33,30 @@ class WowGearPickerTest {
   @Test
   void rosterViewHasOnlyTheDropdownAndCharacterViewAddsBack() {
     final var picks = WowGearPicker.picksFrom(CARD);
-    final var roster = WowGearPicker.rows(picks, null, false);
+    final var roster = WowGearPicker.rows(picks, null, WowGearPicker.View.ROSTER);
     assertEquals(1, roster.size());
     final var menu = (StringSelectMenu) roster.get(0).getComponents().get(0);
     assertEquals(WowGearPicker.SELECT_ID, menu.getId());
     assertEquals(2, menu.getOptions().size());
     assertTrue(menu.getOptions().stream().noneMatch(o -> o.isDefault()));
 
-    final var view = WowGearPicker.rows(picks, "player5", true);
+    final var view = WowGearPicker.rows(picks, "player5", WowGearPicker.View.GEAR);
     assertEquals(2, view.size());
     final var picked = (StringSelectMenu) view.get(0).getComponents().get(0);
     assertTrue(picked.getOptions().get(1).isDefault(), "picked character shows as chosen");
     assertEquals(WowGearPicker.BACK_ID, ((Button) view.get(1).getComponents().get(0)).getId());
+    assertEquals("wowroster:talents:player5", ((Button) view.get(1).getComponents().get(1)).getId(),
+        "gear screen offers the talent page");
+    final var tal = WowGearPicker.rows(picks, "player5", WowGearPicker.View.TALENTS);
+    assertEquals("wowroster:gearview:player5", ((Button) tal.get(1).getComponents().get(1)).getId(),
+        "talent page offers the gear screen");
+    assertEquals("player5-talents.png",
+        WowGearPicker.pageFile("player5", WowGearPicker.View.TALENTS).getFileName().toString());
   }
 
   @Test
   void noPicksMeansNoComponents() {
-    assertEquals(List.of(), WowGearPicker.rows(List.of(), null, false));
+    assertEquals(List.of(), WowGearPicker.rows(List.of(), null, WowGearPicker.View.ROSTER));
   }
 
   @Test

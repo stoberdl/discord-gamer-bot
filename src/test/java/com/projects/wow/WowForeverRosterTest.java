@@ -224,4 +224,41 @@ class WowForeverRosterTest {
     assertEquals(java.time.LocalDate.of(2026, 11, 13), java.time.Instant.ofEpochMilli(
         WowForeverRoster.postedAtMs("1570589009510400064")).atZone(java.time.ZoneOffset.UTC).toLocalDate());
   }
+
+  @Test
+  void rosterImageGetsASlimCardThatFitsOneCommandLineArgument() {
+    final StringBuilder nodes = new StringBuilder();
+    for (int i = 0; i < 20; i++) {
+      if (i > 0) nodes.append(',');
+      nodes.append("{\"name\":\"Talent ").append(i).append("\",\"desc\":\"")
+          .append("x".repeat(400)).append("\"}");
+    }
+    final StringBuilder chars = new StringBuilder();
+    for (int c = 0; c < 10; c++) {
+      if (c > 0) chars.append(',');
+      chars.append("{\"name\":\"C").append(c).append("\",\"visible\":true,\"guild\":\"g\",")
+          .append("\"career\":[{\"label\":\"Deaths\",\"n\":3}],\"reps\":[],\"stats2\":{},")
+          .append("\"pets\":[{\"name\":\"Birdio\"}],\"talent_trees\":[");
+      for (int t = 0; t < 3; t++) {
+        if (t > 0) chars.append(',');
+        chars.append("{\"name\":\"T").append(t).append("\",\"icon\":\"i.jpg\",\"spent\":")
+            .append(t).append(",\"nodes\":[").append(nodes).append("]}");
+      }
+      chars.append("]}");
+    }
+    final var card = com.google.gson.JsonParser.parseString("{\"owners\":[{\"owner\":\"o\",\"chars\":["
+        + chars + "]}]}").getAsJsonObject();
+    assertTrue(card.toString().length() > 128 * 1024, "the full card would not fit");
+    final var slim = WowForeverRoster.rosterCard(card);
+    assertTrue(slim.toString().length() < 32 * 1024, "the roster image card does");
+    final var c0 = slim.getAsJsonArray("owners").get(0).getAsJsonObject().getAsJsonArray("chars")
+        .get(0).getAsJsonObject();
+    assertEquals(3, c0.getAsJsonArray("talent_trees").size());
+    assertEquals(2, c0.getAsJsonArray("talent_trees").get(2).getAsJsonObject().get("spent").getAsInt());
+    assertTrue(!c0.getAsJsonArray("talent_trees").get(0).getAsJsonObject().has("nodes"));
+    assertTrue(!c0.has("career") && !c0.has("stats2"), "page-only data left out");
+    assertEquals("Birdio", c0.getAsJsonArray("pets").get(0).getAsJsonObject().get("name").getAsString());
+    assertTrue(card.getAsJsonArray("owners").get(0).getAsJsonObject().getAsJsonArray("chars").get(0)
+        .getAsJsonObject().has("career"), "the original card keeps everything for the pages");
+  }
 }

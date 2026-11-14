@@ -43,6 +43,11 @@ public final class WowGearPicker extends ListenerAdapter {
   private static final Logger logger = LoggerFactory.getLogger(WowGearPicker.class);
   static final String SELECT_ID = "wowroster:gear";
   static final String BACK_ID = "wowroster:back";
+  static final String TALENTS_PREFIX = "wowroster:talents:";
+  static final String GEAR_PREFIX = "wowroster:gearview:";
+
+  
+  enum View { ROSTER, GEAR, TALENTS }
   static final Path DIR = Path.of(System.getProperty("user.home"), ".gamer-bot", "wow-gear");
   private static final Path ROSTER = DIR.resolve("roster.png");
   private static final Path HASHES = DIR.resolve("hashes.json");
@@ -78,11 +83,11 @@ public final class WowGearPicker extends ListenerAdapter {
 
   /** The roster view: just the dropdown. */
   static List<ActionRow> rosterRows() {
-    return rows(picks, null, false);
+    return rows(picks, null, View.ROSTER);
   }
 
   
-  static List<ActionRow> rows(final List<Pick> list, final String selected, final boolean back) {
+  static List<ActionRow> rows(final List<Pick> list, final String selected, final View view) {
     if (list.isEmpty()) return List.of();
     final StringSelectMenu.Builder menu = StringSelectMenu.create(SELECT_ID)
         .setPlaceholder("View a character’s gear…");
@@ -94,8 +99,12 @@ public final class WowGearPicker extends ListenerAdapter {
     }
     final List<ActionRow> rows = new ArrayList<>();
     rows.add(ActionRow.of(menu.build()));
-    if (back) {
-      rows.add(ActionRow.of(Button.secondary(BACK_ID, "Roster").withEmoji(Emoji.fromUnicode("↩️"))));
+    if (view != View.ROSTER && selected != null) {
+      final Button back = Button.secondary(BACK_ID, "Roster").withEmoji(Emoji.fromUnicode("↩️"));
+      final Button other = view == View.GEAR
+          ? Button.secondary(TALENTS_PREFIX + selected, "Talents").withEmoji(Emoji.fromUnicode("✨"))
+          : Button.secondary(GEAR_PREFIX + selected, "Gear").withEmoji(Emoji.fromUnicode("🛡️"));
+      rows.add(ActionRow.of(back, other));
     }
     return rows;
   }
@@ -119,25 +128,47 @@ public final class WowGearPicker extends ListenerAdapter {
     if (!SELECT_ID.equals(event.getComponentId())) return;
     final String slug = event.getValues().isEmpty() ? null : event.getValues().get(0);
     // Only a slug from the current list is turned into a file name.
+    show(event, slug, View.GEAR);
+  }
+
+  /** The picture file for a character page. */
+  static Path pageFile(final String slug, final View view) {
+    return DIR.resolve(slug + (view == View.TALENTS ? "-talents.png" : ".png"));
+  }
+
+  /** Swaps the message to a character's gear screen or talent page. */
+  private static <E extends net.dv8tion.jda.api.interactions.callbacks.IMessageEditCallback
+      & net.dv8tion.jda.api.interactions.callbacks.IReplyCallback> void show(final E event,
+      final String slug, final View view) {
+    // Only a slug from the current list is turned into a file name.
     final Pick p = picks.stream().filter(x -> x.slug().equals(slug)).findFirst().orElse(null);
-    final Path file = p == null ? null : DIR.resolve(p.slug() + ".png");
+    final Path file = p == null ? null : pageFile(p.slug(), view);
     if (file == null || !Files.exists(file)) {
-      event.reply("That character screen is still being drawn, try again in a minute.")
-          .setEphemeral(true).queue();
+      event.reply("That page is still being drawn, try again in a minute.").setEphemeral(true).queue();
       return;
     }
     event.deferEdit().queue();
     event.getHook().editOriginal(new MessageEditBuilder()
-        .setContent("**" + p.name() + "** · " + p.line())
+        .setContent("**" + p.name() + "** · " + p.line() + (view == View.TALENTS ? " · talents" : ""))
         .setEmbeds(List.of())
-        .setAttachments(FileUpload.fromData(file.toFile(), "wow-gear-" + p.slug() + ".png"))
-        .setComponents(rows(picks, p.slug(), true))
+        .setAttachments(FileUpload.fromData(file.toFile(),
+            "wow-" + (view == View.TALENTS ? "talents" : "gear") + "-" + p.slug() + ".png"))
+        .setComponents(rows(picks, p.slug(), view))
         .build()).queue(ok -> {}, e -> logger.warn("WoW gear picker: edit failed: {}", e.toString()));
   }
 
   @Override
   public void onButtonInteraction(final ButtonInteractionEvent event) {
-    if (!BACK_ID.equals(event.getComponentId())) return;
+    final String id = event.getComponentId();
+    if (id.startsWith(TALENTS_PREFIX)) {
+      show(event, id.substring(TALENTS_PREFIX.length()), View.TALENTS);
+      return;
+    }
+    if (id.startsWith(GEAR_PREFIX)) {
+      show(event, id.substring(GEAR_PREFIX.length()), View.GEAR);
+      return;
+    }
+    if (!BACK_ID.equals(id)) return;
     if (!Files.exists(ROSTER)) {
       event.reply("The roster is being redrawn, try again in a minute.").setEphemeral(true).queue();
       return;
@@ -200,10 +231,14 @@ public final class WowGearPicker extends ListenerAdapter {
       for (final JsonElement oe : card.getAsJsonArray("owners")) {
         for (final JsonElement ce : oe.getAsJsonObject().getAsJsonArray("chars")) {
           final JsonObject c = ce.getAsJsonObject();
+          final Path t = out.resolve("talents-" + n + ".png");
           final Path f = out.resolve("gear-" + n++ + ".png");
           if (!Files.exists(f)) continue;
           final String slug = WowForeverApi.slug(c.get("name").getAsString());
-          Files.move(f, DIR.resolve(slug + ".png"), StandardCopyOption.REPLACE_EXISTING);
+          Files.move(f, pageFile(slug, View.GEAR), StandardCopyOption.REPLACE_EXISTING);
+          if (Files.exists(t)) {
+            Files.move(t, pageFile(slug, View.TALENTS), StandardCopyOption.REPLACE_EXISTING);
+          }
           hashes.put(slug, hash(c));
         }
       }

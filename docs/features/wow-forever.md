@@ -99,3 +99,31 @@ live post's own creation time (its snowflake id), so bot restarts no longer rese
   `withRolls` puts the full suffix name ("Bandit Cinch of Power") and the real stats in place of
   that line, and adds permanent enchants ("Enchanted: Armor +20") in green. Tests:
   scripts/test-render-wow.js.
+
+## Everything else from the API: talents, pets, career (2026-11-14)
+- `WowForeverExtras.java` builds one extra block per character, merged into its card JSON:
+  `guild`, `xp` {cur, next} (next from the classic XP table, the API only gives current XP), `spi`,
+  `stats2` (melee/ranged/spell crit, dodge, parry, block, defense, spell power, mana regen,
+  main/off hand damage and speed, resistances), `talent_trees` (all three trees of the class: every
+  node with row/col, icon, rank/max, current and next rank text, prerequisites), `pets` (hunters:
+  name, level, species, family + family icon, game model render), `mounts`, `reps` (best standing
+  first), `quests` {in_progress, completed}, `career` (per-character counters: deaths, kills,
+  quests, potions, fish, hearthstones, need/greed ...) and `bosses` (dungeon boss kills).
+  Left out on purpose: achievements (0 points), titles/PvP/lockouts (empty), battle pets, and
+  "highest skill" statistics (account-wide). Warlock pets are not in the API (hunter-pets only).
+- Static game data (classes, talent trees, spell/creature media) is cached on disk in
+  `~/.gamer-bot/wow-static-cache.json`, so restarts do not refetch ~300 icons.
+- Roster cards: guild, XP bar, talent split with tree icons (+ unspent points), and for hunters the
+  active pet: its game model stands right of the character render (the JPEG backdrop is keyed out
+  in the page) with a pet row (family icon, name, level, family, species, how many more stabled).
+- The roster image gets a slim card (`WowForeverRoster.rosterCard`): render-card.js takes the card
+  as one command-line argument and Linux caps one argument at 128 KB; full trees and career data
+  would pass that. render-wow.js reads the full card from a file.
+- Character screen (render-wow.js): XP bar and guild in the header, plus a bottom row of four
+  panels (character stats, career + bosses, reputation bars, talents/pet/mounts/quests).
+- Talent page (`talentHtml`, `<slug>-talents.png`): the three trees like the in-game window
+  (gold = maxed, green = partly ranked, grey = none, arrows for prerequisites) and every picked
+  talent written out with its current rank and what the next rank adds. `fixTree` corrects
+  Blizzard's typo'd positions (Improved Serpent Sting row 63, Lightning Reflexes column 170).
+- Buttons: the gear screen shows Roster + Talents, the talent page Roster + Gear
+  (`wowroster:talents:<slug>`, `wowroster:gearview:<slug>`); the roster view has no buttons.

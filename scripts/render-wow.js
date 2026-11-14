@@ -126,7 +126,7 @@ function slotCard(slot, g, tips, icons, ctx) {
 }
 
 /** The character screen: paper-doll columns of full tooltips around a big character render. */
-function gearHtml(c, owner, tips, icons, now) {
+function baseGearHtml(c, owner, tips, icons, now) {
   const col = CLASS_COLORS[String(c.cls || '').toLowerCase()] || '#cccccc';
   const bySlot = {};
   for (const g of c.gear || []) if (g.slot) bySlot[g.slot] = g;
@@ -217,6 +217,221 @@ function gearHtml(c, owner, tips, icons, now) {
   </script></body></html>`;
 }
 
+
+const fmt = n => (n == null ? '–' : Number(n).toLocaleString('en-US'));
+const pct = (v, d = 2) => (v == null ? '–' : `${Number(v).toFixed(d)}%`);
+const STANDING = {
+  Hated: '#cc2222', Hostile: '#ff4444', Unfriendly: '#ee6622', Neutral: '#e6d300',
+  Friendly: '#00cc33', Honored: '#00e0a0', Revered: '#00c8ff', Exalted: '#c27cff',
+};
+const RES = { arcane: '#e8e8ff', fire: '#ff6a2a', frost: '#6fc3ff', nature: '#5fe05f', shadow: '#b07cff' };
+
+/** "0/17/0" with each tree's points, plus unspent (talent points = level - 9). */
+function talentSplit(c) {
+  const t = c.talent_trees || [];
+  const spent = t.reduce((a, x) => a + x.spent, 0);
+  const free = Math.max(0, (c.level || 0) - 9 - spent);
+  return { text: t.map(x => x.spent).join('/'), spent, free, top: t.slice().sort((a, b) => b.spent - a.spent)[0] };
+}
+
+// ---------- character screen v2 ----------
+const SHEET_CSS = `<style>
+.hd .gld{font-size:17px;color:#ffd27a;margin-top:3px}
+.xpw{margin:-4px 0 16px;position:relative;height:18px;background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.12);border-radius:9px;overflow:hidden}
+.xpw i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#6a35c0,#b67cff)}
+.xpw span{position:relative;display:block;text-align:center;font-size:13px;line-height:16px;font-weight:700;color:#fff;text-shadow:0 1px 2px #000}
+.lower{display:grid;grid-template-columns:1.3fr 1.3fr 1fr 1fr;gap:14px;margin-top:16px;align-items:start}
+.pn{background:rgba(8,12,30,.88);border:1px solid #454b62;border-radius:10px;padding:12px 14px}
+.pn h3{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#ffd100;margin-bottom:8px;font-weight:700}
+.pn h4{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#7f879c;margin:10px 0 4px}
+.two>div>h4:first-child{margin-top:0}.two{align-items:start}
+.kv{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:14.5px;color:#c9cbd6;white-space:nowrap}
+.kv b{color:#fff;text-align:right;font-weight:600}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}
+.res{display:flex;gap:6px}.res span{flex:1;text-align:center;border-radius:7px;padding:4px 0;font-size:15px;font-weight:700;background:rgba(0,0,0,.4);border:1px solid}
+.res em{display:block;font-style:normal;font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.85;font-weight:500}
+.boss{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}.boss span{font-size:12.5px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:6px;padding:2px 7px;color:#ddd}.boss b{color:#ffd100}
+.rep{display:grid;grid-template-columns:1fr 118px;gap:3px 10px;align-items:center;font-size:14px;color:#ddd}
+.rep .rb{height:14px;border-radius:4px;background:rgba(255,255,255,.08);position:relative;overflow:hidden}
+.rep .rb i{position:absolute;inset:0 auto 0 0}.rep .rb span{position:relative;display:block;font-size:10px;line-height:14px;text-align:center;color:#fff;font-weight:700;text-shadow:0 1px 2px #000}
+.trees{display:flex;flex-direction:column;gap:6px}
+.trees div{display:flex;align-items:center;gap:8px;font-size:15px;color:#bbb}.trees img{width:30px;height:30px;border-radius:6px;border:1px solid #555}
+.trees .off img{filter:grayscale(1);opacity:.45}.trees b{margin-left:auto;color:#fff;font-size:17px}
+.trees .free{color:#ffd100;font-size:14px}
+.pet{display:flex;gap:10px;align-items:center;margin-top:4px}.pet img,.pet canvas{width:76px;height:76px;flex:none;border-radius:10px;border:2px solid #aad372;object-fit:cover;background:#000}
+.pet .pn2{font-size:17px;font-weight:700;color:#fff}.pet .ps{font-size:13.5px;color:#aab}
+.mts{display:flex;flex-direction:column;gap:6px;margin-top:4px}.mts div{display:flex;gap:8px;align-items:center;font-size:14.5px;color:#ddd}
+.mts img,.mts canvas{width:52px;height:52px;flex:none;border-radius:8px;border:1px solid #666;object-fit:cover;background:#000}
+.qs{display:flex;gap:10px}.qs span{flex:1;background:rgba(0,0,0,.35);border-radius:8px;padding:6px;text-align:center;font-size:12px;color:#aab}.qs b{display:block;font-size:22px;color:#fff}
+</style>`;
+
+// Pet and mount renders are a small model on a dark backdrop: crop to the pixels that differ from
+// the backdrop (corner colour) and draw that square, so the creature fills its frame.
+const CROP_JS = `<script>window.addEventListener('load',()=>{for(const im of document.querySelectorAll('img.crop')){try{
+const w=im.naturalWidth,h=im.naturalHeight;if(!w)continue;const cv=document.createElement('canvas');cv.width=w;cv.height=h;
+const g=cv.getContext('2d');g.drawImage(im,0,0);const d=g.getImageData(0,0,w,h).data;const bg=[d[0],d[1],d[2]];
+let x0=w,y0=h,x1=-1,y1=-1;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;
+if(Math.abs(d[i]-bg[0])+Math.abs(d[i+1]-bg[1])+Math.abs(d[i+2]-bg[2])>40){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}}
+if(x1<0)continue;const side=Math.max(x1-x0,y1-y0)*1.12,cx=(x0+x1)/2,cy=(y0+y1)/2;const o=document.createElement('canvas');o.width=o.height=160;
+const og=o.getContext('2d');og.fillStyle='rgb('+bg.join(',')+')';og.fillRect(0,0,160,160);og.drawImage(cv,cx-side/2,cy-side/2,side,side,0,0,160,160);
+o.className=im.className;o.style.cssText=getComputedStyle(im).cssText;im.replaceWith(o);}catch(e){}}});</script>`;
+
+function statsPanel(c) {
+  const s = c.stats2 || {};
+  const mh = s.mh || {};
+  const oh = s.oh || {};
+  const wpn = (label, w) => (w && w.speed ? `<span>${label}</span><b>${Math.round(w.min)}–${Math.round(w.max)}</b>`
+    + `<span style="padding-left:12px;color:#8f95a8">speed · dps</span><b>${Number(w.speed).toFixed(2)} · ${Number(w.dps).toFixed(1)}</b>` : '');
+  const hasOff = (c.gear || []).some(g => g.slot === 'Off Hand');
+  const res = Object.entries(s.resist || {}).map(([k, v]) => `<span style="border-color:${RES[k]};color:${RES[k]}"><em>${k}</em>${v ?? 0}</span>`).join('');
+  return `<div class="pn"><h3>Character stats</h3><div class="two">
+    <div><h4>Base</h4><div class="kv"><span>Strength</span><b>${c.str}</b><span>Agility</span><b>${c.agi}</b><span>Stamina</span><b>${c.sta}</b><span>Intellect</span><b>${c.int}</b><span>Spirit</span><b>${c.spi ?? '–'}</b></div>
+      <h4>Defense</h4><div class="kv"><span>Armor</span><b>${fmt(c.armor)}</b><span>Defense</span><b>${s.defense ?? '–'}</b><span>Dodge</span><b>${pct(s.dodge)}</b><span>Parry</span><b>${pct(s.parry)}</b><span>Block</span><b>${pct(s.block)}</b></div></div>
+    <div><h4>Melee</h4><div class="kv"><span>Attack power</span><b>${c.ap}</b><span>Crit</span><b>${pct(s.melee_crit)}</b></div>
+      <div class="kv" style="margin-top:2px">${wpn('Main hand', mh)}${hasOff ? wpn('Off hand', oh) : ''}</div>
+      <h4>Ranged</h4><div class="kv"><span>Crit</span><b>${pct(s.ranged_crit)}</b></div>
+      <h4>Spell</h4><div class="kv"><span>Spell power</span><b>${s.spell_power ?? '–'}</b><span>Crit</span><b>${pct(s.spell_crit)}</b><span>Mana regen</span><b>${s.mana_regen != null ? Math.round(s.mana_regen) + ' / 5s' : '–'}</b></div></div></div>
+    <h4>Resistances</h4><div class="res">${res}</div></div>`;
+}
+
+function careerPanel(c) {
+  const rows = (c.career || []).map(x => `<span>${esc(x.label)}</span><b>${fmt(x.n)}</b>`);
+  const half = Math.ceil(rows.length / 2);
+  const bosses = (c.bosses || []).map(b => `<span>${esc(b.name)}${b.n > 1 ? ` <b>×${b.n}</b>` : ''}</span>`).join('');
+  return `<div class="pn"><h3>Career</h3><div class="two"><div class="kv">${rows.slice(0, half).join('')}</div><div class="kv">${rows.slice(half).join('')}</div></div>`
+    + (bosses ? `<h4>Dungeon bosses killed</h4><div class="boss">${bosses}</div>` : '') + '</div>';
+}
+
+function repPanel(c) {
+  const reps = (c.reps || []).slice(0, 9).map(r => {
+    const w = r.max ? Math.min(100, (100 * r.value) / r.max) : 100;
+    const col = STANDING[r.standing] || '#888';
+    return `<span>${esc(r.name)}</span><div class="rb"><i style="width:${w}%;background:${col}"></i><span>${esc(r.standing)}</span></div>`;
+  }).join('');
+  return `<div class="pn"><h3>Reputation</h3><div class="rep">${reps || '<span>none yet</span>'}</div></div>`;
+}
+
+function sidePanel(c, icons) {
+  const t = talentSplit(c);
+  const trees = (c.talent_trees || []).map(x => `<div class="${x.spent ? '' : 'off'}"><img src="${icons[x.icon] || ''}">${esc(x.name)}<b>${x.spent}</b></div>`).join('');
+  const pets = (c.pets || []).map(p => `<div class="pet"><img class="crop" src="${icons[p.icon] || ''}"><div><div class="pn2">${esc(p.name)}</div>`
+    + `<div class="ps">Level ${p.level}${p.family ? ` ${esc(p.family)}` : ''} · ${esc(p.species)}${p.active ? ' · active' : ''}</div></div></div>`).join('');
+  const mounts = (c.mounts || []).map(m => `<div><img class="crop" src="${icons[m.icon] || ''}">${esc(m.name)}</div>`).join('');
+  const q = c.quests || {};
+  return `<div class="pn"><h3>Talents</h3><div class="trees">${trees}${t.free ? `<div class="free">${t.free} talent point${t.free > 1 ? 's' : ''} unspent</div>` : ''}</div>`
+    + (pets ? `<h4 style="margin-top:12px">Pet</h4>${pets}` : '')
+    + (mounts ? `<h4 style="margin-top:12px">Mounts</h4><div class="mts">${mounts}</div>` : '')
+    + `<h4 style="margin-top:12px">Quests</h4><div class="qs"><span><b>${q.in_progress ?? 0}</b>in log</span><span><b>${q.completed ?? 0}</b>completed</span></div></div>`;
+}
+
+function sheetHtml(c, owner, tips, icons, now) {
+  let html = baseGearHtml(c, owner, tips, icons, now);
+  if (c.guild) html = html.replace(/(<div class="sub">)/, `<div class="gld">&lt;${esc(c.guild)}&gt;</div>$1`);
+  const xp = c.xp && c.xp.next ? Math.min(100, (100 * c.xp.cur) / c.xp.next) : 0;
+  const xpBar = c.xp && c.xp.next ? `<div class="xpw"><i style="width:${xp}%"></i><span>Level ${c.level} · ${fmt(c.xp.cur)} / ${fmt(c.xp.next)} XP · ${Math.floor(xp)}% to ${c.level + 1}</span></div>` : '';
+  html = html.replace('<div class="grid">', xpBar + '<div class="grid">');
+  const lower = `<div class="lower">${statsPanel(c)}${careerPanel(c)}${repPanel(c)}${sidePanel(c, icons)}</div>`;
+  html = html.replace('<div class="ft">', lower + '<div class="ft">');
+  return html.replace('</head>', SHEET_CSS + '</head>').replace('</body>', CROP_JS + '</body>');
+}
+
+// ---------- talent page ----------
+// Blizzard's WoW Forever data has a few typo'd positions (Improved Serpent Sting row 63, Lightning
+// Reflexes column 170): an extra digit. Columns are per tree (1-4, 7-10, 14-17), so each tree is
+// shifted to 1-4 and anything still outside the 4x7 grid loses its extra digit.
+function fixTree(tr) {
+  const sane = tr.nodes.filter(n => n.row <= 9 && n.col <= 40);
+  const base = Math.min(...sane.map(n => n.col));
+  const fix = (v, lo, hi) => { while (v > hi && v >= 10) v = Math.floor(v / 10); return v; };
+  return { ...tr, nodes: tr.nodes.map(n => ({ ...n, row: fix(n.row, 1, 9), col: fix(n.col, base, base + 3) - base + 1 })) };
+}
+function talentHtml(c, owner, icons) {
+  const col = { warrior: '#c69b6d', paladin: '#f48cba', hunter: '#aad372', rogue: '#fff468', priest: '#ffffff', shaman: '#0070dd', mage: '#3fc7eb', warlock: '#8788ee', druid: '#ff7c0a' }[String(c.cls).toLowerCase()] || '#ccc';
+  const t = talentSplit(c);
+  const trees = (c.talent_trees || []).map(fixTree);
+  const ncols = 4;
+  const nrows = Math.max(7, ...trees.flatMap(x => x.nodes.map(n => n.row)));
+  const c0 = 1;
+  const CELL = 66; const GAP = 22;
+  const treeHtml = tr => {
+    const byId = Object.fromEntries(tr.nodes.map(n => [n.id, n]));
+    const pos = n => ({ x: (n.col - c0) * (CELL + GAP), y: (n.row - 1) * (CELL + GAP) });
+    const arrows = tr.nodes.flatMap(n => (n.locked_by || []).map(id => {
+      const a = byId[id]; if (!a) return '';
+      const pa = pos(a), pb = pos(n);
+      const on = a.rank === a.max;
+      const cls = on ? 'ar on' : 'ar';
+      if (pa.x === pb.x) {
+        return `<div class="${cls}" style="left:${pa.x + CELL / 2 - 3}px;top:${pa.y + CELL}px;width:6px;height:${pb.y - pa.y - CELL}px"></div>`;
+      }
+      if (pa.y === pb.y) {
+        const l = Math.min(pa.x, pb.x) + CELL, w = Math.abs(pb.x - pa.x) - CELL;
+        return `<div class="${cls}" style="left:${l}px;top:${pa.y + CELL / 2 - 3}px;width:${w}px;height:6px"></div>`;
+      }
+      // L shape: across from a, then down into b
+      const xl = Math.min(pa.x + CELL, pb.x + CELL / 2), xr = Math.max(pa.x, pb.x + CELL / 2 + 3);
+      return `<div class="${cls}" style="left:${pa.x < pb.x ? pa.x + CELL : pb.x + CELL / 2 - 3}px;top:${pa.y + CELL / 2 - 3}px;width:${Math.abs(pb.x + CELL / 2 - (pa.x < pb.x ? pa.x + CELL : pa.x)) + 3}px;height:6px"></div>`
+        + `<div class="${cls}" style="left:${pb.x + CELL / 2 - 3}px;top:${pa.y + CELL / 2 - 3}px;width:6px;height:${pb.y - pa.y - CELL / 2 + 3}px"></div>`;
+    })).join('');
+    const cells = tr.nodes.map(n => {
+      const p = pos(n);
+      const st = n.rank === 0 ? 'zero' : n.rank === n.max ? 'max' : 'part';
+      return `<div class="tc ${st}" style="left:${p.x}px;top:${p.y}px"><img src="${icons[n.icon] || ''}"><span class="rk">${n.rank}/${n.max}</span></div>`;
+    }).join('');
+    const picked = tr.nodes.filter(n => n.rank > 0).sort((a, b) => a.row - b.row || a.col - b.col);
+    const list = picked.map(n => `<div class="li"><img src="${icons[n.icon] || ''}"><div><div class="ln">${esc(n.name)} <span class="${n.rank === n.max ? 'mx' : 'pt'}">${n.rank}/${n.max}</span>`
+      + `${n.cast && n.cast !== 'Passive' ? ` <em>${esc(n.cast)}</em>` : ''}</div><div class="ld">${esc(n.desc)}</div>`
+      + `${n.next ? `<div class="nx">Next rank: ${esc(n.next)}</div>` : ''}</div></div>`).join('');
+    const w = ncols * CELL + (ncols - 1) * GAP, h = nrows * CELL + (nrows - 1) * GAP;
+    return `<div class="tree ${tr.spent ? '' : 'dim'}"><div class="th"><img src="${icons[tr.icon] || ''}"><div><div class="tn">${esc(tr.name)}</div>`
+      + `<div class="ts">${tr.spent} point${tr.spent === 1 ? '' : 's'}</div></div></div>`
+      + `<div class="board"><div class="gridt" style="width:${w}px;height:${h}px">${arrows}${cells}</div></div>`
+      + `<div class="list">${list || '<div class="empty">No points in this tree.</div>'}</div></div>`;
+  };
+  const portrait = icons[rc.wowPortraitUrl(c)] || '';
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+  *{margin:0;padding:0;box-sizing:border-box}body{background:transparent;font-family:Inter,sans-serif;color:#eee}
+  .card{--c:${col};width:1600px;padding:26px 28px 22px;border-radius:18px;background:radial-gradient(ellipse at 50% 30%,color-mix(in srgb,var(--c) 14%,#1b2236) 0%,#11141d 55%,#0a0b10 100%);box-shadow:0 0 0 1px #3a3f52}
+  .hd{display:flex;align-items:center;gap:18px;margin-bottom:18px}
+  .por{width:84px;height:84px;border-radius:14px;border:3px solid var(--c)}
+  .nm{font-size:40px;font-weight:800;color:var(--c);line-height:1.05}.cl{font-size:20px;color:#e6e6e6;margin-top:4px}
+  .sum{margin-left:auto;text-align:right}.sum .big{font-size:44px;font-weight:900;color:#fff;letter-spacing:.02em}.sum .sm{font-size:16px;color:#9aa0b0}.sum .free{color:#ffd100;font-weight:700}
+  .trees{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;align-items:start}
+  .tree{background:rgba(8,12,30,.88);border:1px solid #454b62;border-radius:12px;padding:14px;min-width:0}
+  .tree.dim .board{opacity:.55}
+  .th{display:flex;align-items:center;gap:10px;margin-bottom:12px}.th img{width:42px;height:42px;border-radius:8px;border:1px solid #666}
+  .tn{font-size:21px;font-weight:800;color:#fff}.ts{font-size:14px;color:#ffd100}.tree.dim .ts{color:#7f879c}
+  .board{display:flex;justify-content:center;padding:10px 0 14px;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:10px;background:radial-gradient(ellipse at center,rgba(255,255,255,.04),transparent 70%)}
+  .gridt{position:relative}
+  .tc{position:absolute;width:${CELL}px;height:${CELL}px;border-radius:9px;border:3px solid #555;background:#000}
+  .tc img{width:100%;height:100%;border-radius:6px;display:block}
+  .tc.zero img{filter:grayscale(1) brightness(.55)}.tc.zero{border-color:#3a3d46}
+  .tc.part{border-color:#1eff00;box-shadow:0 0 10px rgba(30,255,0,.45)}
+  .tc.max{border-color:#ffd100;box-shadow:0 0 12px rgba(255,209,0,.55)}
+  .rk{position:absolute;right:-8px;bottom:-9px;background:#0b0d14;border:1px solid #555;border-radius:6px;padding:0 5px;font-size:12.5px;font-weight:800;color:#bbb}
+  .part .rk{color:#1eff00;border-color:#1eff00}.max .rk{color:#ffd100;border-color:#ffd100}
+  .ar{position:absolute;background:#3a3d46;border-radius:3px}.ar.on{background:#ffd100}
+  .list{display:flex;flex-direction:column;gap:9px}
+  .li{display:flex;gap:9px}.li img{width:34px;height:34px;border-radius:6px;border:1px solid #666;flex:none}
+  .ln{font-size:15.5px;font-weight:700;color:#fff}.ln .mx{color:#ffd100}.ln .pt{color:#1eff00}.ln em{font-style:normal;font-size:12px;color:#9aa0b0;font-weight:500}
+  .ld{font-size:13.5px;line-height:1.35;color:#ffd96a;font-family:Verdana,'DejaVu Sans',sans-serif}
+  .nx{font-size:12.5px;line-height:1.3;color:#8f95a8;margin-top:2px;font-family:Verdana,'DejaVu Sans',sans-serif}
+  .empty{font-size:14px;color:#7f879c;text-align:center;padding:6px}
+  .ft{color:#7c8296;font-size:14px;margin-top:14px;text-align:right}
+  </style></head><body><div class="card">
+  <div class="hd"><img class="por" src="${portrait}"><div><div class="nm">${esc(c.name)}</div>
+    <div class="cl">Level ${c.level} ${esc(t.top && t.top.spent ? t.top.name : '')} ${esc(c.cls)} · ${esc(owner)}</div></div>
+    <div class="sum"><div class="big">${t.text}</div><div class="sm">${t.spent} of ${Math.max(0, c.level - 9)} points spent${t.free ? ` · <span class="free">${t.free} unspent</span>` : ''}</div></div></div>
+  <div class="trees">${trees.map(treeHtml).join('')}</div>
+  <div class="ft">talent trees and descriptions from the Blizzard API (WoW Forever) · gold = maxed, green = partly ranked</div></div></body></html>`;
+}
+
+
+/** The character screen with the extras (falls back to the plain screen without them). */
+function gearHtml(c, owner, tips, icons, now) {
+  return sheetHtml(c, owner, tips, icons, now);
+}
+
 // One character on its own, in the same panel the roster image uses.
 const TILE_CSS = '<style>.card{width:500px;padding:10px;border-radius:14px}h1,.hsub,.ft,.gh{display:none}'
   + '.wrow{padding:0;border:0}.grp{padding:0;border:0}.gc .p{width:480px;max-width:none}</style>';
@@ -243,7 +458,12 @@ async function main() {
   for (const o of input.owners || []) for (const c of o.chars || []) flat.push({ owner: o.owner, c });
 
   const urls = new Set(rc.wowIconUrls(input));
-  for (const { c } of flat) if (c.visible && c.render) urls.add(c.render);
+  for (const { c } of flat) {
+    if (c.visible && c.render) urls.add(c.render);
+    for (const t of c.talent_trees || []) { if (t.icon) urls.add(t.icon); for (const n of t.nodes || []) if (n.icon) urls.add(n.icon); }
+    for (const p of c.pets || []) [p.icon, p.family_icon].forEach(u => u && urls.add(u));
+    for (const m of c.mounts || []) if (m.icon) urls.add(m.icon);
+  }
   const icons = {};
   await Promise.all([...urls].map(async u => {
     icons[u] = await rc.cachedBase64(u, u.includes('render.worldofwarcraft') ? 3 * 3600 * 1000 : Infinity);
@@ -253,7 +473,7 @@ async function main() {
   await Promise.all([...ids].filter(Boolean).map(async id => { tips[id] = await tooltip(id); }));
 
   const browser = await puppeteer.launch(rc.buildLaunchOpts(rc.resolveExecPath()));
-  const result = { cards: [], gear: [] };
+  const result = { cards: [], gear: [], talents: [] };
   try {
     for (let n = 0; n < flat.length; n++) {
       const { owner, c } = flat[n];
@@ -267,6 +487,11 @@ async function main() {
         const gearFile = path.join(out, `gear-${n}.png`);
         await shot(browser, gearHtml(c, owner, tips, icons, now), gearFile, 1660, 1.25);
         result.gear.push(gearFile);
+        if ((c.talent_trees || []).some(t => (t.nodes || []).length)) {
+          const talFile = path.join(out, `talents-${n}.png`);
+          await shot(browser, talentHtml(c, owner, icons), talFile, 1660, 1.25);
+          result.talents.push(talFile);
+        }
       }
     }
   } finally {
@@ -275,7 +500,7 @@ async function main() {
   return result;
 }
 
-module.exports = { gearHtml, cleanTooltip, withRolls, setBlock, LEFT, RIGHT, WEAPONS };
+module.exports = { gearHtml, talentHtml, fixTree, talentSplit, cleanTooltip, withRolls, setBlock, LEFT, RIGHT, WEAPONS };
 
 if (require.main === module) {
   const watchdog = setTimeout(() => { console.error('render-wow exceeded time limit'); process.exit(1); }, HARD_TIMEOUT_MS);
