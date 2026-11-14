@@ -146,8 +146,10 @@ public final class WowForeverRoster {
     });
     scheduler.scheduleWithFixedDelay(
         () -> {
-          retries = 0;          logger.info("WoW Forever roster: {}", safeRun(dueForRepost(System.currentTimeMillis(),
-              lastRepostMs, pxAfterPost()), false));
+          retries = 0;          final long now = System.currentTimeMillis();
+          final int px = pxAfterPost();
+          logger.info("WoW Forever roster check: {}", moveDecision(now, lastRepostMs, px));
+          logger.info("WoW Forever roster: {}", safeRun(dueForRepost(now, lastRepostMs, px), false));
         }, 60, REFRESH_SECONDS,
         TimeUnit.SECONDS);
     logger.info("WoW Forever roster started");
@@ -163,6 +165,19 @@ public final class WowForeverRoster {
     }
     s.execute(() -> done.complete(safeRun(true, true)));
     return done;
+  }
+
+  /** When a Discord message was created, from its snowflake id. */
+  static long postedAtMs(final String snowflake) {
+    return net.dv8tion.jda.api.utils.TimeUtil.getTimeCreated(Long.parseLong(snowflake))
+        .toInstant().toEpochMilli();
+  }
+
+  static String moveDecision(final long nowMs, final long lastRepostMs, final int pxAfter) {
+    final long mins = (nowMs - lastRepostMs) / 60_000;
+    return (dueForRepost(nowMs, lastRepostMs, pxAfter) ? "moving down" : "staying put")
+        + ": chat under it ~" + pxAfter + "/" + SCREEN_PX + "px, " + mins + "/"
+        + REPOST_SECONDS / 60 + " min since last move";
   }
 
   
@@ -760,6 +775,9 @@ public final class WowForeverRoster {
       channelId = str(j, "channelId");
       postedImage = j.has("image") && j.get("image").getAsBoolean();
       previewMessageId = str(j, "previewMessageId");
+      // The live post was created by the last move, so its id gives the time of that move; a
+      // restart no longer restarts the hour.
+      if (messageId != null) lastRepostMs = postedAtMs(messageId);
     } catch (final IOException | RuntimeException e) {
       logger.warn("WoW Forever state unreadable: {}", e.toString());
     }

@@ -207,4 +207,17 @@ class WowForeverRosterTest {
         new WowForeverRoster.Shape("a", "hi", none, 0),
         new WowForeverRoster.Shape("b", "hi", none, 0))));
   }
+
+  @Test
+  void moveDecisionSaysWhatItMeasuredAndRepostClockComesFromThePostId() {
+    final long h = 3_600_000L;
+    assertEquals("staying put: chat under it ~704/650px, 31/60 min since last move",
+        WowForeverRoster.moveDecision(10 * h + 31 * 60_000, 10 * h, 704));
+    assertEquals("moving down: chat under it ~704/650px, 61/60 min since last move",
+        WowForeverRoster.moveDecision(10 * h + 61 * 60_000, 10 * h, 704));
+    assertEquals("staying put: chat under it ~300/650px, 120/60 min since last move",
+        WowForeverRoster.moveDecision(12 * h, 10 * h, 300));
+    assertEquals(java.time.LocalDate.of(2026, 11, 13), java.time.Instant.ofEpochMilli(
+        WowForeverRoster.postedAtMs("1570589009510400064")).atZone(java.time.ZoneOffset.UTC).toLocalDate());
+  }
 }

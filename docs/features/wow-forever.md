@@ -88,3 +88,7 @@ grouping, unseen entries, no "@". Gap: network and Discord posting are untested.
 - A character lookup that throws (timeout) reuses that character's last good data (`LAST_GOOD`,
   in memory) instead of the gray "not visible yet" tile. A real 404 is still gray.
 - Each scheduled run logs its result: `WoW Forever roster: Roster updated.`
+
+## Move-down check logging (2026-11-14)
+Each 30 minute cycle logs `WoW Forever roster check: staying put|moving down: chat under it
+live post's own creation time (its snowflake id), so bot restarts no longer reset it.
