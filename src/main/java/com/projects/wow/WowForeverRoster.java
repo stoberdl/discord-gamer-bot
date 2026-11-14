@@ -79,7 +79,21 @@ public final class WowForeverRoster {
       List<GearSet> sets) {}
 
   /** One equipped item; slot ("Head") and name feed the character screen (WowGearPicker). */
-  record Gear(int itemId, String quality, String slot, String name) {}
+  record Gear(int itemId, String quality, String slot, String name, List<String> stats,
+      List<String> enchants) {}
+
+  /** The display_string of each entry of an equipment array ("+8 Attack Power"). */
+  private static List<String> displays(final JsonObject item, final String key, final boolean nested) {
+    final List<String> out = new ArrayList<>();
+    if (!item.has(key) || !item.get(key).isJsonArray()) return out;
+    for (final JsonElement e : item.getAsJsonArray(key)) {
+      final JsonObject o = e.getAsJsonObject();
+      final JsonObject d = nested ? (o.has("display") ? o.getAsJsonObject("display") : null) : o;
+      final String s = d == null ? null : str(d, "display_string");
+      if (s != null && !s.isBlank()) out.add(s);
+    }
+    return out;
+  }
 
   /** An item set the character wears pieces of: worn/total and the bonus lines already active. */
   record GearSet(String name, int have, int total, List<String> active) {}
@@ -438,6 +452,12 @@ public final class WowForeverRoster {
       gj.addProperty("id", g.itemId());
       gj.addProperty("slot", g.slot());
       gj.addProperty("name", g.name());
+      final JsonArray st = new JsonArray();
+      g.stats().forEach(st::add);
+      gj.add("stats", st);
+      final JsonArray en = new JsonArray();
+      g.enchants().forEach(en::add);
+      gj.add("enchants", en);
       gear.add(gj);
     }
     j.add("gear", gear);
@@ -557,7 +577,8 @@ public final class WowForeverRoster {
         if (!i.has("item")) continue;
         gear.add(new Gear(num(i.getAsJsonObject("item"), "id"),
             i.has("quality") ? str(i.getAsJsonObject("quality"), "type") : null,
-            nested(i, "slot"), str(i, "name")));
+            nested(i, "slot"), str(i, "name"),
+            displays(i, "stats", true), displays(i, "enchantments", false)));
         if (i.has("set") && i.get("set").isJsonObject()) {
           final GearSet g = gearSet(i.getAsJsonObject("set"));
           if (g != null) sets.putIfAbsent(g.name(), g);

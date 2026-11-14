@@ -92,3 +92,10 @@ grouping, unseen entries, no "@". Gap: network and Discord posting are untested.
 ## Move-down check logging (2026-11-14)
 Each 30 minute cycle logs `WoW Forever roster check: staying put|moving down: chat under it
 live post's own creation time (its snowflake id), so bot restarts no longer reset it.
+
+## Random enchantments, enchants, and druid forms (2026-11-14)
+- Wowhead's tooltip only knows the base item ("Bandit Cinch", `<Random enchantment>`). Gear entries
+  now carry Blizzard's `stats` (display strings of the rolled copy) and `enchants`; render-wow.js
+  `withRolls` puts the full suffix name ("Bandit Cinch of Power") and the real stats in place of
+  that line, and adds permanent enchants ("Enchanted: Armor +20") in green. Tests:
+  scripts/test-render-wow.js.

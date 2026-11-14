@@ -101,11 +101,25 @@ function ago(ms, now) {
   return `${Math.round(m / 1440)}d ago`;
 }
 
+const RANDOM_LINE = /<span class="q2">&lt;Random enchantment&gt;<\/span>/;
+
+/** The Wowhead tooltip with this copy's real name, rolled stats and enchants filled in. */
+function withRolls(html, g) {
+  let h = String(html || '');
+  if (RANDOM_LINE.test(h) && (g.stats || []).length) {
+    h = h.replace(RANDOM_LINE, (g.stats || []).map(s => `<span class="q2">${esc(s)}</span>`).join('<br>'));
+    if (g.name) h = h.replace(/(<!--nstart--><b class="q\d">)[^<]*(<\/b>)/, `$1${esc(g.name)}$2`);
+  }
+  const ench = (g.enchants || []).map(e => `<br><span class="q2">${esc(e)}</span>`).join('');
+  if (ench) h = h.includes('<!--e-->') ? h.replace('<!--e-->', '<!--e-->' + ench) : h + ench;
+  return h;
+}
+
 function slotCard(slot, g, tips, icons, ctx) {
   if (!g) return `<div class="tt empty"><div class="slot">${esc(slot)}</div><div class="none">empty</div></div>`;
   const t = tips[g.id];
   const q = QUALITY_COLORS[g.quality] || '#666';
-  const body = t && t.tooltip ? cleanTooltip(setBlock(t.tooltip, ctx.sets, ctx.worn, ctx.seen))
+  const body = t && t.tooltip ? cleanTooltip(setBlock(withRolls(t.tooltip, g), ctx.sets, ctx.worn, ctx.seen))
     : `<b style="color:${q}">${esc(g.name || ('Item ' + g.id))}</b>`;
   return `<div class="tt"><div class="slot">${esc(slot)}</div><div class="row">`
     + `<img class="ic" style="border-color:${q}" src="${icons[g.icon] || ''}"><div class="body">${body}</div></div></div>`;
@@ -261,7 +275,7 @@ async function main() {
   return result;
 }
 
-module.exports = { gearHtml, cleanTooltip, setBlock, LEFT, RIGHT, WEAPONS };
+module.exports = { gearHtml, cleanTooltip, withRolls, setBlock, LEFT, RIGHT, WEAPONS };
 
 if (require.main === module) {
   const watchdog = setTimeout(() => { console.error('render-wow exceeded time limit'); process.exit(1); }, HARD_TIMEOUT_MS);
