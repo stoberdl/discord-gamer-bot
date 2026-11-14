@@ -335,7 +335,8 @@ function wowRows(owners) {
 function buildWowRosterHtml(d, icons, now = Date.now()) {
   const group = o => {
     const n = (o.chars || []).length;
-    return `<div class="grp"><div class="gh">${escapeHtml(o.owner)}<span>${n} character`
+    const cols = Math.min(WOW_ROW_CARDS, Math.max(1, n));
+    return `<div class="grp" style="width:${cols * 466 + (cols - 1) * 12}px"><div class="gh">${escapeHtml(o.owner)}<span>${n} character`
       + `${n === 1 ? '' : 's'}</span></div><div class="gc">`
       + `${(o.chars || []).map(c => buildWowPanel(c, icons, now)).join('')}</div></div>`;
   };
@@ -348,7 +349,7 @@ function buildWowRosterHtml(d, icons, now = Date.now()) {
   .hsub{color:#a89878;font-size:14px;margin:4px 0 18px}
   .wrow{display:flex;align-items:stretch;padding:14px 0;border-top:2px solid #4a3a22}
   .wrow:first-of-type{border-top:0;padding-top:4px}
-  .grp{display:flex;flex-direction:column;padding:0 16px;border-left:2px solid #4a3a22}
+  .grp{flex:none;box-sizing:content-box;display:flex;flex-direction:column;padding:0 16px;border-left:2px solid #4a3a22}
   .grp:first-child{border-left:0;padding-left:0}
   .gh{font-size:21px;font-weight:800;color:#f3e6c8;margin-bottom:10px}
   .gh span{font-size:13px;color:#8f7f60;margin-left:10px;font-weight:500}

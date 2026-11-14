@@ -156,4 +156,6 @@ test('wow_roster packs owner groups into wide rows of up to 4 cards, in order', 
   const html = buildWowRosterHtml({ owners: [o('a', 1), o('b', 1)] }, {}, 0);
   assert.strictEqual((html.match(/class="wrow"/g) || []).length, 1);
   assert.strictEqual((html.match(/class="grp"/g) || []).length, 2);
+  assert.ok(buildWowRosterHtml({ owners: [o('s', 2)] }, {}, 0).includes('class="grp" style="width:944px"'),
+    'two cards sit side by side, not stacked');
 });

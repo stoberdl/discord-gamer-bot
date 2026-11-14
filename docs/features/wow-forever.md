@@ -29,6 +29,8 @@ minute refresh returns the message to the roster too.
 - `scripts/render-wow.js`: `gearHtml` (character screen), `setBlock`, `cleanTooltip`; can also draw
   one card per character (`cards` not false), unused by the bot now.
 - Gear entries in the card JSON now carry `id`, `slot` and `name` for the screens.
+- Each owner group is a fixed width of min(cards, 4) cards, so a 2-character owner sits side by
+  side instead of stacking (and leaving a hole in the row).
 
 ## Files
 - `src/main/java/com/projects/wow/WowForeverRoster.java`: scheduler, parsing, card JSON, embed fallback, posting.

@@ -307,7 +307,7 @@ public final class WowForeverRoster {
   }
 
   static final String PREVIEW_CHANNEL_ID = "1110356420198400045";
-  static final boolean PICKER_LIVE = false;
+  static final boolean PICKER_LIVE = true;
   private static String previewMessageId;
 
   
