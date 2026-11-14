@@ -120,4 +120,79 @@ class WowForeverExtrasTest {
     assertTrue(p.get("active").getAsBoolean());
     assertNull(p.get("icon"), "no display id, no model");
   }
+
+  @Test
+  void professionsGiveTierRecipesWhatTheyMakeAndReagents() {
+    final JsonObject profs = json("{\"primaries\":[{\"profession\":{\"name\":\"Alchemy\",\"id\":171},"
+        + "\"tiers\":[{\"skill_points\":225,\"max_skill_points\":225,\"known_recipes\":["
+        + "{\"name\":\"Elixir of Wisdom\",\"id\":1814}]}]},"
+        + "{\"profession\":{\"name\":\"Herbalism\",\"id\":182},\"tiers\":[{\"skill_points\":159,"
+        + "\"max_skill_points\":225,\"known_recipes\":[{\"name\":\"Herbalism\",\"id\":1419}]}]}],"
+        + "\"secondaries\":[{\"profession\":{\"name\":\"Cooking\",\"id\":185},\"tiers\":[{\"skill_points\":19,"
+        + "\"max_skill_points\":75,\"known_recipes\":[]}]}]}");
+    final Map<String, JsonObject> st = Map.of(
+        "/data/wow/recipe/1814", json("{\"crafted_item\":{\"name\":\"Elixir of Wisdom\",\"id\":3383},"
+            + "\"crafted_quantity\":{\"value\":1.0},\"reagents\":[{\"reagent\":{\"name\":\"Briarthorn\"},\"quantity\":2}]}"),
+        "/data/wow/item/3383", json("{\"quality\":{\"type\":\"COMMON\"}}"));
+    final var out = WowForeverExtras.professions(profs, st::get, (path, key) -> "icon:" + path);
+    assertEquals(3, out.size());
+    final JsonObject alch = out.get(0).getAsJsonObject();
+    assertEquals("Expert", alch.get("tier").getAsString());
+    assertEquals("primary", alch.get("kind").getAsString());
+    assertEquals("icon:/data/wow/media/profession/171", alch.get("icon").getAsString());
+    final JsonObject r = alch.getAsJsonArray("recipes").get(0).getAsJsonObject();
+    assertEquals("Elixir of Wisdom", r.get("item").getAsString());
+    assertEquals("COMMON", r.get("quality").getAsString());
+    assertEquals("Briarthorn", r.getAsJsonArray("reagents").get(0).getAsJsonObject().get("name").getAsString());
+    assertEquals(2, r.getAsJsonArray("reagents").get(0).getAsJsonObject().get("n").getAsInt());
+    assertEquals(0, out.get(1).getAsJsonObject().getAsJsonArray("recipes").size(),
+        "the gathering skill itself is not a recipe");
+    assertEquals("Apprentice", out.get(2).getAsJsonObject().get("tier").getAsString());
+    assertEquals("secondary", out.get(2).getAsJsonObject().get("kind").getAsString());
+    assertEquals("Journeyman", WowForeverExtras.tier(150));
+    assertEquals("Artisan", WowForeverExtras.tier(300));
+  }
+
+  @Test
+  void explorationMarksEveryAreaByCriteriaId() {
+    final JsonObject zone = json("{\"id\":123351,\"name\":\"Explore Elwynn Forest\",\"criteria\":{\"child_criteria\":["
+        + "{\"id\":1,\"description\":\"Goldshire\"},{\"id\":2,\"description\":\"Northshire Valley\"}]}}");
+    final JsonObject other = json("{\"id\":124236,\"name\":\"Explore Teldrassil\",\"criteria\":{\"child_criteria\":["
+        + "{\"id\":5,\"description\":\"Dolanaar\"}]}}");
+    final JsonObject earned = json("{\"achievements\":[{\"id\":123351,\"criteria\":{\"child_criteria\":["
+        + "{\"id\":2,\"is_completed\":false},{\"id\":1,\"is_completed\":true}]}},"
+        + "{\"id\":124236,\"completed_timestamp\":1,\"criteria\":{\"child_criteria\":[{\"id\":5,\"is_completed\":true}]}}]}");
+    final var ex = WowForeverExtras.exploration(earned,
+        java.util.List.of(Map.entry("Eastern Kingdoms", zone), Map.entry("Kalimdor", other)));
+    final JsonObject elwynn = ex.get(0).getAsJsonObject();
+    assertEquals("Elwynn Forest", elwynn.get("zone").getAsString());
+    assertEquals("Eastern Kingdoms", elwynn.get("cont").getAsString());
+    assertTrue(!elwynn.get("done").getAsBoolean());
+    assertTrue(elwynn.getAsJsonArray("subs").get(0).getAsJsonObject().get("done").getAsBoolean(), "Goldshire found");
+    assertTrue(!elwynn.getAsJsonArray("subs").get(1).getAsJsonObject().get("done").getAsBoolean());
+    assertTrue(ex.get(1).getAsJsonObject().get("done").getAsBoolean());
+    final var none = WowForeverExtras.exploration(json("{}"), java.util.List.of(Map.entry("Kalimdor", other)));
+    assertTrue(!none.get(0).getAsJsonObject().getAsJsonArray("subs").get(0).getAsJsonObject().get("done").getAsBoolean(),
+        "an untouched zone is listed with nothing found");
+  }
+
+  @Test
+  void milestonesSkipExplorationAndMatchProgressById() {
+    final JsonObject earned = json("{\"achievements\":["
+        + "{\"id\":1,\"achievement\":{\"name\":\"Explore Westfall\"}},"
+        + "{\"id\":230759,\"achievement\":{\"name\":\"Novice Spelunker\"},\"criteria\":{\"child_criteria\":["
+        + "{\"id\":11,\"amount\":2,\"is_completed\":true}]}}]}");
+    final Map<String, JsonObject> st = Map.of("/data/wow/achievement/230759", json("{\"category\":{\"name\":\"Dungeons\"},"
+        + "\"media\":{\"id\":7},\"criteria\":{\"child_criteria\":[{\"id\":10,\"description\":\"Wailing Caverns\",\"amount\":1},"
+        + "{\"id\":11,\"description\":\"The Deadmines\",\"amount\":1}]}}"));
+    final var ms = WowForeverExtras.milestones(earned, st::get, (path, key) -> "icon:" + path);
+    assertEquals(1, ms.size(), "Explore achievements belong to the map");
+    final JsonObject sp = ms.get(0).getAsJsonObject();
+    assertEquals("Dungeons", sp.get("cat").getAsString());
+    assertEquals("icon:/data/wow/media/achievement/7", sp.get("icon").getAsString());
+    final var crit = sp.getAsJsonArray("crit");
+    assertTrue(!crit.get(0).getAsJsonObject().get("ok").getAsBoolean(), "Wailing Caverns not done");
+    assertTrue(crit.get(1).getAsJsonObject().get("ok").getAsBoolean(), "matched by id, not position");
+    assertEquals(2, crit.get(1).getAsJsonObject().get("have").getAsInt());
+  }
 }

@@ -237,6 +237,9 @@ class WowForeverRosterTest {
     for (int c = 0; c < 10; c++) {
       if (c > 0) chars.append(',');
       chars.append("{\"name\":\"C").append(c).append("\",\"visible\":true,\"guild\":\"g\",")
+          .append("\"explore\":[{\"zone\":\"Westfall\"}],\"milestones\":[],")
+          .append("\"professions\":[{\"name\":\"Alchemy\",\"tier\":\"Expert\",\"icon\":\"a.jpg\",")
+          .append("\"recipes\":[{\"name\":\"").append("r".repeat(2000)).append("\"}]}],")
           .append("\"career\":[{\"label\":\"Deaths\",\"n\":3}],\"reps\":[],\"stats2\":{},")
           .append("\"pets\":[{\"name\":\"Birdio\"}],\"talent_trees\":[");
       for (int t = 0; t < 3; t++) {
@@ -257,6 +260,12 @@ class WowForeverRosterTest {
     assertEquals(2, c0.getAsJsonArray("talent_trees").get(2).getAsJsonObject().get("spent").getAsInt());
     assertTrue(!c0.getAsJsonArray("talent_trees").get(0).getAsJsonObject().has("nodes"));
     assertTrue(!c0.has("career") && !c0.has("stats2"), "page-only data left out");
+    assertTrue(!c0.has("explore") && !c0.has("milestones"), "no exploration on the roster");
+    final var prof = c0.getAsJsonArray("professions").get(0).getAsJsonObject();
+    assertEquals("Expert", prof.get("tier").getAsString());
+    assertEquals("a.jpg", prof.get("icon").getAsString());
+    assertTrue(!prof.has("recipes"), "the card gets tier and icon only");
+    assertEquals("## WoW Forever Roster", WowForeverRoster.TITLE);
     assertEquals("Birdio", c0.getAsJsonArray("pets").get(0).getAsJsonObject().get("name").getAsString());
     assertTrue(card.getAsJsonArray("owners").get(0).getAsJsonObject().getAsJsonArray("chars").get(0)
         .getAsJsonObject().has("career"), "the original card keeps everything for the pages");

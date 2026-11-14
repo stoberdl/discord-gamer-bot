@@ -127,3 +127,21 @@ live post's own creation time (its snowflake id), so bot restarts no longer rese
   Blizzard's typo'd positions (Improved Serpent Sting row 63, Lightning Reflexes column 170).
 - Buttons: the gear screen shows Roster + Talents, the talent page Roster + Gear
   (`wowroster:talents:<slug>`, `wowroster:gearview:<slug>`); the roster view has no buttons.
+
+## Professions and Exploration pages, roster title (2026-11-14)
+- Roster cards: the only new thing is each profession's tier (Apprentice/Journeyman/Expert/Artisan
+  from the trained skill cap, coloured) under its name, with the profession icon ("dont put
+  exploration on rsoter page, nothing esle new execept profession tier", "keep profession icons").
+  `rosterCard` slims `professions` to name/tier/icon and drops `explore`/`milestones`.
+- Extras gained `professions` (skill, cap, tier, icon and every known recipe: icon, crafted item,
+  its quality, quantity, reagents; the gathering skill itself is not listed), `explore` (every
+  "Explore <zone>" achievement of the Kalimdor and Eastern Kingdoms categories with each area and
+  whether it is found, matched by criteria id) and `milestones` (other started/earned
+  achievements, e.g. Spelunker dungeon lists and profession ranks, criteria matched by id).
+  Recipes, items and achievements are static data, cached in `wow-static-cache.json`.
+- Dropdown text is "View a character's details…". Character pages: Gear, Talents, Professions,
+  Exploration; each shows Roster plus the other three (`wowroster:page:<VIEW>:<slug>`; old
+  talents/gearview button ids on earlier posts still work). Files `<slug>-professions.png`,
+  `<slug>-exploration.png`.
+- Professions page (`professionsHtml`): per profession tier badge, skill bar, cap advice ("At the
+  Expert cap: train Artisan (level 35)"), next profession achievement progress, and a recipe grid.

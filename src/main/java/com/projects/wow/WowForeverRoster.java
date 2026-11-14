@@ -54,6 +54,8 @@ public final class WowForeverRoster {
       Path.of(AppPaths.PROJECT_DIR, "logs", "wow_forever_post.json");
   private static final Gson GSON = new Gson();
   private static final String IMAGE_NAME = "wow-roster.png";
+  /** Message text above the roster image. */
+  static final String TITLE = "## WoW Forever Roster";
   private static final DateTimeFormatter FOOTER_TIME =
       DateTimeFormatter.ofPattern("MMM d, h:mm a").withZone(ZoneId.of("America/New_York"));
 
@@ -303,7 +305,7 @@ public final class WowForeverRoster {
     final MessageEditBuilder b = new MessageEditBuilder();
     if (image != null) {
       b.setEmbeds(List.of()).setAttachments(FileUpload.fromData(image.toFile(), IMAGE_NAME))
-          .setContent("").setComponents(PICKER_LIVE ? WowGearPicker.rosterRows() : List.of());
+          .setContent(TITLE).setComponents(PICKER_LIVE ? WowGearPicker.rosterRows() : List.of());
     } else {
       b.setEmbeds(embed).setAttachments(List.of());
     }
@@ -325,7 +327,7 @@ public final class WowForeverRoster {
     final String oldMessage = messageId;
     final String oldChannel = channelId;
     final var msg = image != null
-        ? channel.sendFiles(FileUpload.fromData(image.toFile(), IMAGE_NAME))
+        ? channel.sendFiles(FileUpload.fromData(image.toFile(), IMAGE_NAME)).setContent(TITLE)
             .setComponents(PICKER_LIVE ? WowGearPicker.rosterRows() : List.of()).complete()
         : channel.sendMessageEmbeds(embed).complete();
     messageId = msg.getId();
@@ -371,7 +373,8 @@ public final class WowForeverRoster {
 
   /** Fields only the character pages use (render-wow.js reads them from a file instead). */
   private static final java.util.Set<String> PAGE_ONLY =
-      java.util.Set.of("stats2", "mounts", "reps", "quests", "career", "bosses");
+      java.util.Set.of("stats2", "mounts", "reps", "quests", "career", "bosses", "explore",
+          "milestones");
 
   /**
    * The card JSON for the roster image. render-card.js gets it as one command-line argument, and
@@ -384,6 +387,17 @@ public final class WowForeverRoster {
       for (final JsonElement ce : oe.getAsJsonObject().getAsJsonArray("chars")) {
         final JsonObject c = ce.getAsJsonObject();
         PAGE_ONLY.forEach(c::remove);
+        if (c.has("professions")) {
+          final JsonArray tiers = new JsonArray();
+          for (final JsonElement pe : c.getAsJsonArray("professions")) {
+            final JsonObject t = new JsonObject();
+            t.add("name", pe.getAsJsonObject().get("name"));
+            t.add("tier", pe.getAsJsonObject().get("tier"));
+            if (pe.getAsJsonObject().has("icon")) t.add("icon", pe.getAsJsonObject().get("icon"));
+            tiers.add(t);
+          }
+          c.add("professions", tiers);
+        }
         if (!c.has("talent_trees")) continue;
         final JsonArray slim = new JsonArray();
         for (final JsonElement te : c.getAsJsonArray("talent_trees")) {
@@ -436,8 +450,6 @@ public final class WowForeverRoster {
       final java.util.function.Function<String, String> render, final Instant now) {
     final JsonObject card = new JsonObject();
     card.addProperty("template", "wow_roster");
-    card.addProperty("title", "WoW Forever Roster");
-    card.addProperty("subtitle", "grouped by owner · updates every 30 min · moves down hourly if buried");
     card.addProperty("footer", "updated " + FOOTER_TIME.format(now) + " EST");
     final JsonArray os = new JsonArray();
     for (final Owner o : owners) {
@@ -540,9 +552,9 @@ public final class WowForeverRoster {
       final JsonObject specs = WowForeverApi.specializations(slug).orElse(null);
       final JsonObject equipment = optional(() -> WowForeverApi.equipment(slug));
       final JsonObject stats = optional(() -> WowForeverApi.statistics(slug));
-      final Char c = parse(name, profile.get(), specs, equipment, stats,
-          optional(() -> WowForeverApi.professions(slug)))
-          .withExtra(WowForeverExtras.build(slug, profile.get(), specs, stats));
+      final JsonObject profs = optional(() -> WowForeverApi.professions(slug));
+      final Char c = parse(name, profile.get(), specs, equipment, stats, profs)
+          .withExtra(WowForeverExtras.build(slug, profile.get(), specs, stats, profs));
       LAST_GOOD.put(name, c);
       if (equipment != null) WowForeverHistory.record(slug, c, equipment, Instant.now());
       return c;

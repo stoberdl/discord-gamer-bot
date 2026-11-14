@@ -50,3 +50,39 @@ test('talent trees: typo positions fixed, ranks drawn, picked talents spelled ou
   assert.ok(html.includes('1 unspent'));
   assert.ok(html.includes('No points in this tree.'));
 });
+
+test('professions page: tier, cap advice, recipes with what they make and reagents', () => {
+  const { professionsHtml } = require('./render-wow.js');
+  const c = { name: 'Purr', cls: 'Druid', level: 27,
+    milestones: [{ name: 'Artisan Alchemist', cat: 'Alchemy', done: false, crit: [{ d: '300 Alchemy Skill', need: 300, have: 225 }] }],
+    professions: [
+      { name: 'Alchemy', kind: 'primary', skill: 225, max: 225, tier: 'Expert', icon: 'a.jpg',
+        recipes: [{ name: 'Elixir of Wisdom', item: 'Elixir of Wisdom', quality: 'COMMON', icon: 'r.jpg',
+          reagents: [{ name: 'Mageroyal', n: 1 }, { name: 'Briarthorn', n: 2 }] }] },
+      { name: 'Herbalism', kind: 'primary', skill: 159, max: 225, tier: 'Expert', recipes: [] }] };
+  const html = professionsHtml(c, 'owner', {});
+  assert.ok(html.includes('At the Expert cap: train Artisan (level 35)'));
+  assert.ok(html.includes('Artisan Alchemist: 225/300'));
+  assert.ok(html.includes('1 Mageroyal · 2 Briarthorn'));
+  assert.ok(html.includes('66 points to the Expert cap'));
+  assert.ok(html.includes('gathering'));
+});
+
+test('exploration page: every zone placed, fill data and level brackets passed to the map', () => {
+  const { explorationHtml, MAP_ZONES } = require('./render-wow.js');
+  const names = Object.values(MAP_ZONES).flatMap(z => Object.keys(z));
+  assert.strictEqual(names.length, 43, 'all Kalimdor + Eastern Kingdoms zones the API lists');
+  const c = { name: 'Purr', cls: 'Druid', level: 27,
+    explore: [{ zone: 'Westfall', cont: 'Eastern Kingdoms', done: false,
+      subs: [{ name: 'Sentinel Hill', done: true }, { name: 'Jangolode Mine', done: false }] },
+    { zone: 'Teldrassil', cont: 'Kalimdor', done: true, subs: [{ name: 'Dolanaar', done: true }] }],
+    milestones: [{ name: 'Novice Spelunker', cat: 'Dungeons', crit: [{ d: 'The Deadmines', ok: true }, { d: 'Wailing Caverns', ok: false }] }] };
+  const html = explorationHtml(c, 'owner', {});
+  assert.ok(html.includes('<b>1</b> zones explored'));
+  assert.ok(html.includes('<b>2</b>/3 areas'));
+  assert.ok(html.includes('Jangolode Mine'), 'missing areas spelled out');
+  assert.ok(html.includes('✔ The Deadmines') && html.includes('○ Wailing Caverns'));
+  assert.ok(html.includes('"name":"Westfall"') && html.includes('"n":1,"t":2'), 'zone fill passed to the map');
+  assert.ok(html.includes('"min":10,"max":20'), 'level bracket on the map');
+  assert.ok(html.includes('not the game'), 'says the map is drawn, not game art');
+});

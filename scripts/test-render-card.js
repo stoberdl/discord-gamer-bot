@@ -181,3 +181,14 @@ test('wow_roster cards show guild, XP, talent split and the hunter pet with its 
   const urls = wowIconUrls({ owners: [{ chars: [{ ...c, race: 'Night Elf', gender: 'Female', cls: 'Hunter' }] }] });
   assert.ok(urls.includes('pet.jpg') && urls.includes('fam.jpg') && urls.includes('bm.jpg'));
 });
+
+test('wow_roster profession rows show tier and icon; no title in the picture', () => {
+  const rc = require('./render-card.js');
+  const c = { name: 'Purr', visible: true, level: 27, cls: 'Druid', profs: [{ name: 'Alchemy', cur: 225, max: 225 }],
+    professions: [{ name: 'Alchemy', tier: 'Expert', icon: 'alc.jpg' }] };
+  const html = rc.buildWowRosterHtml({ owners: [{ owner: 'owner', chars: [c] }] }, { 'alc.jpg': 'data:A' }, Date.now());
+  assert.ok(html.includes('<img class="pi" src="data:A">'));
+  assert.ok(html.includes('>Expert</em>'));
+  assert.ok(!html.includes('<h1>'), 'title lives in the message text now');
+  assert.ok(rc.wowIconUrls({ owners: [{ chars: [c] }] }).includes('alc.jpg'));
+});

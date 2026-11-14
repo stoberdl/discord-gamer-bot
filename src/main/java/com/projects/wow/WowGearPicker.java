@@ -46,8 +46,24 @@ public final class WowGearPicker extends ListenerAdapter {
   static final String TALENTS_PREFIX = "wowroster:talents:";
   static final String GEAR_PREFIX = "wowroster:gearview:";
 
-  
-  enum View { ROSTER, GEAR, TALENTS }
+  static final String PAGE_PREFIX = "wowroster:page:";
+
+  /** What the message shows: the roster or one of a character's pages (file suffix, button). */
+  enum View {
+    ROSTER("", "", ""), GEAR(".png", "Gear", "🛡️"), TALENTS("-talents.png", "Talents", "✨"),
+    PROFESSIONS("-professions.png", "Professions", "⚗️"),
+    EXPLORATION("-exploration.png", "Exploration", "🗺️");
+
+    final String suffix;
+    final String label;
+    final String emoji;
+
+    View(final String suffix, final String label, final String emoji) {
+      this.suffix = suffix;
+      this.label = label;
+      this.emoji = emoji;
+    }
+  }
   static final Path DIR = Path.of(System.getProperty("user.home"), ".gamer-bot", "wow-gear");
   private static final Path ROSTER = DIR.resolve("roster.png");
   private static final Path HASHES = DIR.resolve("hashes.json");
@@ -86,11 +102,14 @@ public final class WowGearPicker extends ListenerAdapter {
     return rows(picks, null, View.ROSTER);
   }
 
-  
+  /**
+   * Dropdown (with {@code selected} shown as chosen) and, on a character's pages only, a button
+   * row: Roster plus the character's other pages.
+   */
   static List<ActionRow> rows(final List<Pick> list, final String selected, final View view) {
     if (list.isEmpty()) return List.of();
     final StringSelectMenu.Builder menu = StringSelectMenu.create(SELECT_ID)
-        .setPlaceholder("View a character’s gear…");
+        .setPlaceholder("View a character’s details…");
     for (final Pick p : list.subList(0, Math.min(MAX_OPTIONS, list.size()))) {
       menu.addOption(cut(p.name()), p.slug(), cut(p.line()));
     }
@@ -101,10 +120,13 @@ public final class WowGearPicker extends ListenerAdapter {
     rows.add(ActionRow.of(menu.build()));
     if (view != View.ROSTER && selected != null) {
       final Button back = Button.secondary(BACK_ID, "Roster").withEmoji(Emoji.fromUnicode("↩️"));
-      final Button other = view == View.GEAR
-          ? Button.secondary(TALENTS_PREFIX + selected, "Talents").withEmoji(Emoji.fromUnicode("✨"))
-          : Button.secondary(GEAR_PREFIX + selected, "Gear").withEmoji(Emoji.fromUnicode("🛡️"));
-      rows.add(ActionRow.of(back, other));
+      final List<Button> buttons = new ArrayList<>(List.of(back));
+      for (final View v : View.values()) {
+        if (v == View.ROSTER || v == view) continue;
+        buttons.add(Button.secondary(PAGE_PREFIX + v.name() + ":" + selected, v.label)
+            .withEmoji(Emoji.fromUnicode(v.emoji)));
+      }
+      rows.add(ActionRow.of(buttons));
     }
     return rows;
   }
@@ -133,7 +155,7 @@ public final class WowGearPicker extends ListenerAdapter {
 
   /** The picture file for a character page. */
   static Path pageFile(final String slug, final View view) {
-    return DIR.resolve(slug + (view == View.TALENTS ? "-talents.png" : ".png"));
+    return DIR.resolve(slug + view.suffix);
   }
 
   /** Swaps the message to a character's gear screen or talent page. */
@@ -149,10 +171,11 @@ public final class WowGearPicker extends ListenerAdapter {
     }
     event.deferEdit().queue();
     event.getHook().editOriginal(new MessageEditBuilder()
-        .setContent("**" + p.name() + "** · " + p.line() + (view == View.TALENTS ? " · talents" : ""))
+        .setContent("**" + p.name() + "** · " + p.line()
+            + (view == View.GEAR ? "" : " · " + view.label.toLowerCase(java.util.Locale.ROOT)))
         .setEmbeds(List.of())
         .setAttachments(FileUpload.fromData(file.toFile(),
-            "wow-" + (view == View.TALENTS ? "talents" : "gear") + "-" + p.slug() + ".png"))
+            "wow-" + view.name().toLowerCase(java.util.Locale.ROOT) + "-" + p.slug() + ".png"))
         .setComponents(rows(picks, p.slug(), view))
         .build()).queue(ok -> {}, e -> logger.warn("WoW gear picker: edit failed: {}", e.toString()));
   }
@@ -160,6 +183,12 @@ public final class WowGearPicker extends ListenerAdapter {
   @Override
   public void onButtonInteraction(final ButtonInteractionEvent event) {
     final String id = event.getComponentId();
+    final View page = pageOf(id);
+    if (page != null) {
+      show(event, id.substring(PAGE_PREFIX.length() + page.name().length() + 1), page);
+      return;
+    }
+    // Buttons on posts from before the Professions/Exploration pages.
     if (id.startsWith(TALENTS_PREFIX)) {
       show(event, id.substring(TALENTS_PREFIX.length()), View.TALENTS);
       return;
@@ -175,11 +204,25 @@ public final class WowGearPicker extends ListenerAdapter {
     }
     event.deferEdit().queue();
     event.getHook().editOriginal(new MessageEditBuilder()
-        .setContent("")
+        .setContent(WowForeverRoster.TITLE)
         .setEmbeds(List.of())
         .setAttachments(FileUpload.fromData(ROSTER.toFile(), "wow-roster.png"))
         .setComponents(rosterRows())
         .build()).queue(ok -> {}, e -> logger.warn("WoW gear picker: back failed: {}", e.toString()));
+  }
+
+  /** The page a {@code wowroster:page:<VIEW>:<slug>} button opens, or null. */
+  static View pageOf(final String id) {
+    if (id == null || !id.startsWith(PAGE_PREFIX)) return null;
+    final String rest = id.substring(PAGE_PREFIX.length());
+    final int colon = rest.indexOf(':');
+    if (colon <= 0) return null;
+    try {
+      final View v = View.valueOf(rest.substring(0, colon));
+      return v == View.ROSTER ? null : v;
+    } catch (final IllegalArgumentException e) {
+      return null;
+    }
   }
 
   /** Characters (by name) whose screen must be drawn: new data, or no picture on disk yet. */
@@ -231,13 +274,17 @@ public final class WowGearPicker extends ListenerAdapter {
       for (final JsonElement oe : card.getAsJsonArray("owners")) {
         for (final JsonElement ce : oe.getAsJsonObject().getAsJsonArray("chars")) {
           final JsonObject c = ce.getAsJsonObject();
-          final Path t = out.resolve("talents-" + n + ".png");
-          final Path f = out.resolve("gear-" + n++ + ".png");
+          final int i = n++;
+          final Path f = out.resolve("gear-" + i + ".png");
           if (!Files.exists(f)) continue;
           final String slug = WowForeverApi.slug(c.get("name").getAsString());
           Files.move(f, pageFile(slug, View.GEAR), StandardCopyOption.REPLACE_EXISTING);
-          if (Files.exists(t)) {
-            Files.move(t, pageFile(slug, View.TALENTS), StandardCopyOption.REPLACE_EXISTING);
+          // render-wow.js writes talents-N, professions-N and exploration-N next to gear-N.
+          for (final View v : List.of(View.TALENTS, View.PROFESSIONS, View.EXPLORATION)) {
+            final Path extra = out.resolve(v.name().toLowerCase(java.util.Locale.ROOT) + "-" + i + ".png");
+            if (Files.exists(extra)) {
+              Files.move(extra, pageFile(slug, v), StandardCopyOption.REPLACE_EXISTING);
+            }
           }
           hashes.put(slug, hash(c));
         }

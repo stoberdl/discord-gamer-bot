@@ -432,6 +432,154 @@ function gearHtml(c, owner, tips, icons, now) {
   return sheetHtml(c, owner, tips, icons, now);
 }
 
+const PROF_TIER_COL = { Apprentice: '#bdbdbd', Journeyman: '#1eff00', Expert: '#3a9cff', Artisan: '#c77dff' };
+const ITEM_Q = { POOR: '#9d9d9d', COMMON: '#ffffff', UNCOMMON: '#1eff00', RARE: '#0070dd', EPIC: '#a335ee', LEGENDARY: '#ff8000' };
+// Next tier and the character level classic trainers ask for it.
+const PROF_NEXT = { Apprentice: ['Journeyman', 10], Journeyman: ['Expert', 20], Expert: ['Artisan', 35] };
+const GATHERING = new Set(['Herbalism', 'Mining', 'Skinning', 'Fishing']);
+
+function professionsHtml(c, owner, icons) {
+  const col = CLASS_COLORS[String(c.cls || '').toLowerCase()] || '#ffd27a';
+  const portrait = icons[rc.wowPortraitUrl(c)] || '';
+  const ms = c.milestones || [];
+  const list = c.professions || [];
+  const secs = list.map(p => {
+    const nx = PROF_NEXT[p.tier];
+    const recs = p.recipes || [];
+    const goal = ms.find(m => m.cat === p.name && !m.done);
+    const tc = PROF_TIER_COL[p.tier] || '#bbb';
+    const meta = [
+      p.skill >= p.max && nx ? `<span class="cap">At the ${esc(p.tier)} cap: train ${nx[0]} (level ${nx[1]})</span>`
+        : nx ? `${p.max - p.skill} points to the ${esc(p.tier)} cap` : 'Highest tier',
+      goal && goal.crit[0] ? `<span class="am">${esc(goal.name)}: ${goal.crit[0].have}/${goal.crit[0].need}</span>` : '',
+      GATHERING.has(p.name) ? 'gathering' : '',
+      recs.length ? `<b>${recs.length}</b> recipe${recs.length > 1 ? 's' : ''} known` : '',
+    ].filter(Boolean).join(' · ');
+    const grid = recs.length ? `<div class="rg">${recs.map(r => `<div class="rc">`
+      + `<img src="${icons[r.icon] || ''}" style="border-color:${ITEM_Q[r.quality] || '#666'}">`
+      + `<div><b style="color:${ITEM_Q[r.quality] || '#fff'}">${esc(r.item || r.name)}${r.qty > 1 ? ` ×${r.qty}` : ''}</b>`
+      + `<div class="rr">${(r.reagents || []).map(g => `${g.n} ${esc(g.name)}`).join(' · ') || 'no reagents'}</div></div></div>`).join('')}</div>` : '';
+    return `<div class="ps"><div class="ph"><img src="${icons[p.icon] || ''}"><div class="pn">${esc(p.name)}`
+      + `<span class="tier" style="color:${tc};border-color:${tc}">${esc(p.tier)}</span>`
+      + `${p.kind === 'secondary' ? '<span class="sec">secondary</span>' : ''}</div>`
+      + `<div class="pbar"><i style="width:${p.max ? (100 * p.skill) / p.max : 0}%;background:${tc}"></i>`
+      + `<span>${p.skill} / ${p.max}</span></div></div><div class="pmeta">${meta}</div>${grid}</div>`;
+  }).join('') || '<div class="none">No professions learned yet.</div>';
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{margin:0;background:transparent;font-family:Inter,'Segoe UI',system-ui,sans-serif}
+.card{width:1500px;padding:22px 26px;background:linear-gradient(180deg,#141a26,#0b0f17);color:#ddd;border-radius:14px;box-sizing:border-box}
+.hd{display:flex;align-items:center;gap:16px;margin-bottom:14px}.por{width:64px;height:64px;border-radius:10px;border:2px solid ${col}}
+.nm{font-size:30px;font-weight:800;color:${col}}.cl{color:#aaa;font-size:16px}
+.ps{background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.ph{display:flex;align-items:center;gap:12px}.ph img{width:38px;height:38px;border-radius:7px;border:1px solid #444}
+.pn{font-size:19px;font-weight:700;color:#fff;width:330px;display:flex;align-items:center;gap:8px}
+.tier{font-size:12px;font-weight:700;border:1.5px solid;border-radius:20px;padding:1px 9px}.sec{font-size:11px;color:#888}
+.pbar{flex:1;position:relative;height:20px;background:rgba(0,0,0,.5);border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,.1)}
+.pbar i{position:absolute;left:0;top:0;bottom:0;opacity:.75}.pbar span{position:relative;display:block;text-align:center;font-size:12.5px;font-weight:700;color:#fff;line-height:20px;text-shadow:0 1px 2px #000}
+.pmeta{color:#999;font-size:13px;margin:7px 0 0 50px}.pmeta b{color:#eee}.cap{color:#ffd27a}.am{color:#c7a4ff}
+.rg{display:grid;grid-template-columns:repeat(3,1fr);gap:7px 14px;margin:10px 0 2px 50px}
+.rc{display:flex;gap:8px;align-items:flex-start}.rc img{width:32px;height:32px;border-radius:5px;border:2px solid;flex:none}
+.rc b{font-size:13.5px;font-weight:600}.rr{color:#8b8b8b;font-size:11.5px;margin-top:1px}
+.none{color:#999;font-size:16px;padding:20px}.ft{color:#777;font-size:12px;text-align:right;margin-top:8px}
+</style></head><body><div class="card"><div class="hd">${portrait ? `<img class="por" src="${portrait}">` : ''}<div>
+<div class="nm">${esc(c.name)} · Professions</div><div class="cl">Level ${c.level} ${esc(c.cls)} · ${esc(owner)}</div></div></div>
+${secs}<div class="ft">recipes, reagents and skill from the Blizzard API (WoW Forever) · tier colour = skill cap trained</div></div></body></html>`;
+}
+
+const MAP_ZONES = {
+  Kalimdor: {
+    Teldrassil: [22, 9, 1, 10, 'forest'], Moonglade: [47, 7, 1, 60, 'forest'], Winterspring: [68, 13, 55, 60, 'snow'],
+    Darkshore: [29, 22, 10, 20, 'dark'], Felwood: [46, 21, 48, 55, 'fel'], 'Mount Hyjal': [62, 27, 0, 0, 'forest', 1],
+    Azshara: [83, 27, 45, 55, 'autumn'], Ashenvale: [43, 33, 18, 30, 'forest'], 'Stonetalon Mountains': [25, 39, 15, 27, 'rock'],
+    Durotar: [73, 42, 1, 10, 'red'], 'The Barrens': [54, 49, 10, 25, 'savanna'], Desolace: [27, 52, 30, 40, 'waste'],
+    "Shen'dralas": [12, 62, 0, 0, 'waste', 1], Mulgore: [41, 61, 1, 10, 'plains'], Feralas: [28, 73, 40, 50, 'jungle'],
+    'Dustwallow Marsh': [72, 62, 35, 45, 'marsh'], 'Thousand Needles': [52, 72, 25, 35, 'canyon'],
+    "Un'Goro Crater": [40, 84, 48, 55, 'jungle'], Silithus: [22, 89, 55, 60, 'sand'], Tanaris: [64, 86, 40, 50, 'sand'],
+  },
+  'Eastern Kingdoms': {
+    'Tirisfal Glades': [24, 8, 1, 10, 'gloom'], 'Western Plaguelands': [52, 14, 51, 58, 'plague'],
+    'Eastern Plaguelands': [80, 8, 53, 60, 'plague'], Riverglades: [12, 30, 0, 0, 'plains', 1],
+    'Silverpine Forest': [22, 21, 10, 20, 'dark'], 'Alterac Mountains': [46, 26, 30, 40, 'snow'],
+    'The Hinterlands': [76, 24, 40, 50, 'forest'], 'Hillsbrad Foothills': [32, 36, 20, 30, 'plains'],
+    'Arathi Highlands': [62, 37, 30, 40, 'savanna'], Wetlands: [52, 46, 20, 30, 'marsh'], 'Dun Morogh': [36, 55, 1, 10, 'snow'],
+    'Loch Modan': [60, 55, 10, 20, 'plains'], 'Searing Gorge': [37, 63, 43, 50, 'lava'], Badlands: [63, 63, 35, 45, 'canyon'],
+    'Burning Steppes': [50, 70, 50, 58, 'lava'], 'Elwynn Forest': [32, 76, 1, 10, 'forest'],
+    'Redridge Mountains': [64, 76, 15, 25, 'red'], Westfall: [15, 83, 10, 20, 'farm'], Duskwood: [34, 86, 18, 30, 'dark'],
+    'Deadwind Pass': [52, 87, 55, 60, 'waste'], 'Swamp of Sorrows': [74, 85, 35, 45, 'marsh'],
+    'Stranglethorn Vale': [26, 95, 30, 45, 'jungle'], 'Blasted Lands': [68, 95, 45, 55, 'red'],
+  },
+};
+const TERRAIN = {
+  forest: [84, 126, 62], dark: [58, 82, 60], jungle: [62, 132, 66], snow: [214, 222, 230], marsh: [96, 112, 76],
+  plains: [128, 156, 78], farm: [188, 168, 96], savanna: [184, 156, 96], red: [176, 102, 64], waste: [140, 128, 110],
+  rock: [138, 126, 104], canyon: [186, 128, 84], sand: [222, 194, 128], lava: [118, 58, 42], plague: [118, 108, 78],
+  autumn: [182, 116, 64], gloom: [92, 100, 80], fel: [92, 116, 58],
+};
+const MAP_SEA = {
+  Kalimdor: [[14, 15], [33, 9], [17, 26], [8, 40], [6, 50], [10, 78], [8, 95], [36, 98], [52, 96], [80, 96], [88, 75],
+    [90, 50], [88, 40], [95, 15], [60, 3], [36, 3], [84, 52], [56, 60]],
+  'Eastern Kingdoms': [[8, 8], [6, 18], [18, 42], [28, 44], [80, 42], [88, 55], [88, 30], [92, 10], [5, 60], [12, 68],
+    [6, 95], [46, 99], [88, 96], [88, 78], [20, 3], [60, 1], [40, 99]],
+};
+
+function explorationHtml(c, owner, icons) {
+  const col = CLASS_COLORS[String(c.cls || '').toLowerCase()] || '#ffd27a';
+  const portrait = icons[rc.wowPortraitUrl(c)] || '';
+  const all = c.explore || [];
+  const W = 2000, H = 1260;
+  const boxes = { Kalimdor: [30, 20, 930, 1220], 'Eastern Kingdoms': [1050, 20, 1970, 1220] };
+  const zones = [], sea = [];
+  for (const [cont, zs] of Object.entries(MAP_ZONES)) {
+    const [x0, y0, x1, y1] = boxes[cont];
+    for (const [name, p] of Object.entries(zs)) {
+      const e = all.find(z => z.zone === name) || { subs: [], done: false };
+      zones.push({ name, x: x0 + (p[0] / 100) * (x1 - x0), y: y0 + (p[1] / 100) * (y1 - y0), min: p[2], max: p[3],
+        rgb: TERRAIN[p[4]] || TERRAIN.plains, fo: !!p[5], n: e.subs.filter(s => s.done).length, t: e.subs.length, done: !!e.done });
+    }
+    for (const s of MAP_SEA[cont]) sea.push({ x: x0 + (s[0] / 100) * (x1 - x0), y: y0 + (s[1] / 100) * (y1 - y0) });
+  }
+  const done = all.filter(z => z.done).length, visited = all.filter(z => z.subs.some(s => s.done)).length;
+  const areas = all.reduce((a, z) => a + z.subs.length, 0), seen = all.reduce((a, z) => a + z.subs.filter(s => s.done).length, 0);
+  const share = z => z.subs.filter(s => s.done).length / z.subs.length;
+  const near = all.filter(z => !z.done && z.subs.some(s => s.done)).sort((a, b) => share(b) - share(a)).slice(0, 5)
+    .map(z => `<div class="nz"><b>${esc(z.zone)}</b> <span>${z.subs.filter(s => s.done).length}/${z.subs.length}</span>`
+      + `<div class="miss">${z.subs.filter(s => !s.done).map(s => esc(s.name)).join(' · ')}</div></div>`).join('')
+    || '<div class="miss">Nothing started yet.</div>';
+  const spel = (c.milestones || []).filter(m => m.cat === 'Dungeons').map(m => `<div class="sp"><b>${esc(m.name)}</b> `
+    + `<span>${m.crit.filter(k => k.ok).length}/${m.crit.length}</span><div class="dgs">`
+    + m.crit.map(k => `<i class="${k.ok ? 'ok' : ''}">${k.ok ? '✔' : '○'} ${esc(k.d)}</i>`).join('') + '</div></div>').join('')
+    || '<div class="miss">None started.</div>';
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{margin:0;background:transparent;font-family:Inter,'Segoe UI',system-ui,sans-serif}
+.card{width:2040px;padding:20px;background:#0b0f17;border-radius:14px;box-sizing:border-box;color:#ddd}
+.hd{display:flex;align-items:center;gap:16px;margin:0 6px 12px}.por{width:60px;height:60px;border-radius:10px;border:2px solid ${col}}
+.nm{font-size:30px;font-weight:800;color:${col};font-family:Georgia,'DejaVu Serif',serif}.cl{color:#aaa;font-size:16px}
+.sum{margin-left:auto;text-align:right;font-size:15px;color:#aaa}.sum b{color:#ffd27a;font-size:24px}
+canvas{display:block;border-radius:10px;box-shadow:0 0 0 1px rgba(255,210,122,.25)}
+.low{display:flex;gap:16px;margin-top:14px}.near{flex:1.4}.spel{flex:1;display:flex;flex-direction:column;gap:8px}
+.lh{color:#ffd27a;font-weight:800;letter-spacing:.12em;font-size:12px;margin-bottom:7px}
+.nz{font-size:15px;color:#eee;margin-bottom:8px}.nz span{color:#5fe07a;font-weight:700}.miss{color:#8f8f8f;font-size:12.5px}
+.sp{background:rgba(255,255,255,.04);border-radius:8px;padding:8px 10px;font-size:14.5px;color:#eee}.sp span{color:#aaa}
+.dgs{display:flex;flex-wrap:wrap;gap:3px 12px;margin-top:4px}.dgs i{font-style:normal;font-size:12.5px;color:#888}.dgs i.ok{color:#9be59b}
+.leg{display:flex;gap:16px;align-items:center;margin:10px 6px 0;color:#999;font-size:13px}
+.ft{color:#777;font-size:12px;text-align:right;margin-top:8px}
+</style></head><body><div class="card">
+<div class="hd">${portrait ? `<img class="por" src="${portrait}">` : ''}<div><div class="nm">${esc(c.name)} · Exploration</div>
+<div class="cl">Level ${c.level} ${esc(c.cls)} · ${esc(owner)}</div></div>
+<div class="sum"><b>${done}</b> zones explored · <b>${visited}</b> visited · <b>${seen}</b>/${areas} areas</div></div>
+<canvas id="m" width="${W}" height="${H}"></canvas>
+<div class="leg"><span>bright = explored (fills from the bottom) · fog = not yet · ★ gold edge = fully explored</span>
+<span>level: <b style="color:#9d9d9d">grey</b> too low · <b style="color:#40c040">green</b> right · <b style="color:#ffd100">yellow</b> a bit high · <b style="color:#ff3b3b">red</b> too high</span>
+<span style="margin-left:auto">dashed = Forever-only zone (place and levels approximate)</span></div>
+<div class="low"><div class="near"><div class="lh">CLOSEST TO DONE · AREAS STILL MISSING</div>${near}</div>
+<div class="spel"><div class="lh">DUNGEON ACHIEVEMENTS</div>${spel}</div></div>
+<div class="ft">areas from the Blizzard API (WoW Forever) · original map drawn from zone positions, not the game's map art</div>
+</div><script>${MAP_JS}
+draw(${JSON.stringify(zones)}, ${JSON.stringify(sea)}, ${Number(c.level) || 1});</script></body></html>`;
+}
+
+const MAP_JS = `[text kept private]`;
+
 // One character on its own, in the same panel the roster image uses.
 const TILE_CSS = '<style>.card{width:500px;padding:10px;border-radius:14px}h1,.hsub,.ft,.gh{display:none}'
   + '.wrow{padding:0;border:0}.grp{padding:0;border:0}.gc .p{width:480px;max-width:none}</style>';
@@ -463,6 +611,7 @@ async function main() {
     for (const t of c.talent_trees || []) { if (t.icon) urls.add(t.icon); for (const n of t.nodes || []) if (n.icon) urls.add(n.icon); }
     for (const p of c.pets || []) [p.icon, p.family_icon].forEach(u => u && urls.add(u));
     for (const m of c.mounts || []) if (m.icon) urls.add(m.icon);
+    for (const p of c.professions || []) { if (p.icon) urls.add(p.icon); for (const r of p.recipes || []) if (r.icon) urls.add(r.icon); }
   }
   const icons = {};
   await Promise.all([...urls].map(async u => {
@@ -473,7 +622,7 @@ async function main() {
   await Promise.all([...ids].filter(Boolean).map(async id => { tips[id] = await tooltip(id); }));
 
   const browser = await puppeteer.launch(rc.buildLaunchOpts(rc.resolveExecPath()));
-  const result = { cards: [], gear: [], talents: [] };
+  const result = { cards: [], gear: [], talents: [], professions: [], exploration: [] };
   try {
     for (let n = 0; n < flat.length; n++) {
       const { owner, c } = flat[n];
@@ -492,6 +641,16 @@ async function main() {
           await shot(browser, talentHtml(c, owner, icons), talFile, 1660, 1.25);
           result.talents.push(talFile);
         }
+        if (c.professions) {
+          const f = path.join(out, `professions-${n}.png`);
+          await shot(browser, professionsHtml(c, owner, icons), f, 1500, 1.25);
+          result.professions.push(f);
+        }
+        if (c.explore) {
+          const f = path.join(out, `exploration-${n}.png`);
+          await shot(browser, explorationHtml(c, owner, icons), f, 2080, 1);
+          result.exploration.push(f);
+        }
       }
     }
   } finally {
@@ -500,7 +659,7 @@ async function main() {
   return result;
 }
 
-module.exports = { gearHtml, talentHtml, fixTree, talentSplit, cleanTooltip, withRolls, setBlock, LEFT, RIGHT, WEAPONS };
+module.exports = { gearHtml, talentHtml, professionsHtml, explorationHtml, MAP_ZONES, fixTree, talentSplit, cleanTooltip, withRolls, setBlock, LEFT, RIGHT, WEAPONS };
 
 if (require.main === module) {
   const watchdog = setTimeout(() => { console.error('render-wow exceeded time limit'); process.exit(1); }, HARD_TIMEOUT_MS);

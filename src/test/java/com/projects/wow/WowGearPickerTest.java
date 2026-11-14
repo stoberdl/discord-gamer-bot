@@ -45,11 +45,20 @@ class WowGearPickerTest {
     final var picked = (StringSelectMenu) view.get(0).getComponents().get(0);
     assertTrue(picked.getOptions().get(1).isDefault(), "picked character shows as chosen");
     assertEquals(WowGearPicker.BACK_ID, ((Button) view.get(1).getComponents().get(0)).getId());
-    assertEquals("wowroster:talents:player5", ((Button) view.get(1).getComponents().get(1)).getId(),
-        "gear screen offers the talent page");
-    final var tal = WowGearPicker.rows(picks, "player5", WowGearPicker.View.TALENTS);
-    assertEquals("wowroster:gearview:player5", ((Button) tal.get(1).getComponents().get(1)).getId(),
-        "talent page offers the gear screen");
+    assertEquals(List.of(WowGearPicker.BACK_ID, "wowroster:page:TALENTS:player5",
+        "wowroster:page:PROFESSIONS:player5", "wowroster:page:EXPLORATION:player5"),
+        view.get(1).getComponents().stream().map(b -> ((Button) b).getId()).toList(),
+        "gear screen offers Roster and the other three pages");
+    final var tal = WowGearPicker.rows(picks, "player5", WowGearPicker.View.EXPLORATION);
+    assertEquals(List.of("Roster", "Gear", "Talents", "Professions"),
+        tal.get(1).getComponents().stream().map(b -> ((Button) b).getLabel()).toList(),
+        "a page never links to itself");
+    assertEquals("View a character’s details…", picked.getPlaceholder());
+    assertEquals(WowGearPicker.View.PROFESSIONS, WowGearPicker.pageOf("wowroster:page:PROFESSIONS:player5"));
+    assertEquals(null, WowGearPicker.pageOf("wowroster:page:ROSTER:x"));
+    assertEquals(null, WowGearPicker.pageOf("wowroster:page:NOPE:x"));
+    assertEquals("player5-exploration.png",
+        WowGearPicker.pageFile("player5", WowGearPicker.View.EXPLORATION).getFileName().toString());
     assertEquals("player5-talents.png",
         WowGearPicker.pageFile("player5", WowGearPicker.View.TALENTS).getFileName().toString());
   }

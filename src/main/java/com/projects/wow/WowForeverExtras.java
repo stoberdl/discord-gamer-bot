@@ -67,7 +67,7 @@ final class WowForeverExtras {
 
   /** All extras for one character; parts whose lookup fails are left out. Never throws. */
   static JsonObject build(final String slug, final JsonObject profile, final JsonObject specs,
-      final JsonObject stats) {
+      final JsonObject stats, final JsonObject profs) {
     final JsonObject x = new JsonObject();
     try {
       basics(x, profile, stats);
@@ -82,6 +82,14 @@ final class WowForeverExtras {
       final JsonObject ach = profile(slug, "achievements/statistics");
       x.add("career", career(ach));
       x.add("bosses", bosses(ach));
+      if (profs != null) x.add("professions", professions(profs, WowForeverExtras::staticJson,
+          WowForeverExtras::mediaAsset));
+      final JsonObject earned = profile(slug, "achievements");
+      if (earned != null) {
+        x.add("explore", exploration(earned, exploreZones()));
+        x.add("milestones", milestones(earned, WowForeverExtras::staticJson,
+            WowForeverExtras::mediaAsset));
+      }
     } catch (final RuntimeException e) {
       logger.info("WoW Forever extras for {} incomplete: {}", slug, e.toString());
     }
@@ -272,6 +280,188 @@ final class WowForeverExtras {
       final JsonObject o = new JsonObject();
       o.addProperty("label", c[0]);
       o.addProperty("n", v.longValue());
+      out.add(o);
+    }
+    return out;
+  }
+
+  /** Profession tier from the trained skill cap (75/150/225/300). */
+  static String tier(final int max) {
+    if (max <= 75) return "Apprentice";
+    if (max <= 150) return "Journeyman";
+    if (max <= 225) return "Expert";
+    return "Artisan";
+  }
+
+  /**
+   * Every profession with skill, cap, tier and known recipes (icon, what it makes and its quality,
+   * reagents). The gathering skill itself ("Herbalism" under Herbalism) is not a recipe.
+   */
+  static JsonArray professions(final JsonObject pj,
+      final java.util.function.Function<String, JsonObject> stat,
+      final java.util.function.BiFunction<String, String, String> media) {
+    final JsonArray out = new JsonArray();
+    for (final String kind : new String[] {"primaries", "secondaries"}) {
+      for (final JsonElement e : arr(pj, kind)) {
+        final JsonObject p = e.getAsJsonObject();
+        final JsonArray tiers = arr(p, "tiers");
+        if (tiers.isEmpty()) continue;
+        final JsonObject t = tiers.get(0).getAsJsonObject();
+        final String name = nestedName(p, "profession");
+        final int max = num(t, "max_skill_points");
+        final JsonObject o = new JsonObject();
+        o.addProperty("name", name);
+        o.addProperty("kind", "primaries".equals(kind) ? "primary" : "secondary");
+        o.addProperty("skill", num(t, "skill_points"));
+        o.addProperty("max", max);
+        o.addProperty("tier", tier(max));
+        final String icon = media.apply("/data/wow/media/profession/" + nestedId(p, "profession"), "icon");
+        if (icon != null) o.addProperty("icon", icon);
+        final JsonArray recs = new JsonArray();
+        for (final JsonElement re : arr(t, "known_recipes")) {
+          final JsonObject r = re.getAsJsonObject();
+          final String rn = str(r, "name");
+          final int id = num(r, "id");
+          if (rn == null || rn.equals(name)) continue;
+          final JsonObject rj = new JsonObject();
+          rj.addProperty("name", rn);
+          final String ri = media.apply("/data/wow/media/recipe/" + id, "icon");
+          if (ri != null) rj.addProperty("icon", ri);
+          final JsonObject rd = stat.apply("/data/wow/recipe/" + id);
+          final JsonObject ci = obj(rd, "crafted_item");
+          if (ci != null) {
+            rj.addProperty("item", str(ci, "name"));
+            final int iid = num(ci, "id");
+            final String q = iid > 0 ? str(obj(stat.apply("/data/wow/item/" + iid), "quality"), "type") : null;
+            if (q != null) rj.addProperty("quality", q);
+          }
+          final JsonObject cq = obj(rd, "crafted_quantity");
+          if (cq != null && cq.has("value")) rj.addProperty("qty", cq.get("value").getAsDouble());
+          final JsonArray rg = new JsonArray();
+          for (final JsonElement ge : arr(rd, "reagents")) {
+            final JsonObject g = ge.getAsJsonObject();
+            final JsonObject gj = new JsonObject();
+            gj.addProperty("name", nestedName(g, "reagent"));
+            gj.addProperty("n", num(g, "quantity"));
+            rg.add(gj);
+          }
+          rj.add("reagents", rg);
+          recs.add(rj);
+        }
+        o.add("recipes", recs);
+        out.add(o);
+      }
+    }
+    return out;
+  }
+
+  /** Continent achievement categories whose "Explore <zone>" achievements make the map. */
+  static final List<String> CONTINENTS = List.of("Kalimdor", "Eastern Kingdoms");
+
+  /** Every "Explore <zone>" achievement (static JSON) with its continent, from the static data. */
+  private static List<Map.Entry<String, JsonObject>> exploreZones() {
+    final List<Map.Entry<String, JsonObject>> out = new ArrayList<>();
+    for (final JsonElement ce : arr(staticJson("/data/wow/achievement-category/index"), "categories")) {
+      final JsonObject c = ce.getAsJsonObject();
+      if (CONTINENTS.contains(str(c, "name"))) exploreCat(num(c, "id"), str(c, "name"), out, 0);
+    }
+    return out;
+  }
+
+  private static void exploreCat(final int id, final String cont,
+      final List<Map.Entry<String, JsonObject>> out, final int depth) {
+    final JsonObject cat = staticJson("/data/wow/achievement-category/" + id);
+    for (final JsonElement ae : arr(cat, "achievements")) {
+      final JsonObject st = staticJson("/data/wow/achievement/" + num(ae.getAsJsonObject(), "id"));
+      final String n = str(st, "name");
+      if (n != null && n.startsWith("Explore ")) out.add(Map.entry(cont, st));
+    }
+    if (depth < 3) {
+      for (final JsonElement se : arr(cat, "subcategories")) {
+        exploreCat(num(se.getAsJsonObject(), "id"), cont, out, depth + 1);
+      }
+    }
+  }
+
+  /** The character's earned/in-progress achievements by achievement id. */
+  private static Map<Integer, JsonObject> earnedById(final JsonObject earned) {
+    final Map<Integer, JsonObject> m = new HashMap<>();
+    for (final JsonElement e : arr(earned, "achievements")) {
+      m.put(num(e.getAsJsonObject(), "id"), e.getAsJsonObject());
+    }
+    return m;
+  }
+
+  /** Criteria id -> the character's progress on it. */
+  private static Map<Integer, JsonObject> progress(final JsonObject a) {
+    final Map<Integer, JsonObject> m = new HashMap<>();
+    for (final JsonElement e : arr(obj(a, "criteria"), "child_criteria")) {
+      m.put(num(e.getAsJsonObject(), "id"), e.getAsJsonObject());
+    }
+    return m;
+  }
+
+  /** Zones with every area (sub-criterion) and whether this character has discovered it. */
+  static JsonArray exploration(final JsonObject earned, final List<Map.Entry<String, JsonObject>> zones) {
+    final Map<Integer, JsonObject> got = earnedById(earned);
+    final JsonArray out = new JsonArray();
+    for (final Map.Entry<String, JsonObject> z : zones) {
+      final JsonObject st = z.getValue();
+      final JsonObject mine = got.get(num(st, "id"));
+      final Map<Integer, JsonObject> have = progress(mine);
+      final JsonObject o = new JsonObject();
+      o.addProperty("zone", str(st, "name").substring("Explore ".length()));
+      o.addProperty("cont", z.getKey());
+      o.addProperty("done", mine != null && mine.has("completed_timestamp"));
+      final JsonArray subs = new JsonArray();
+      for (final JsonElement ce : arr(obj(st, "criteria"), "child_criteria")) {
+        final JsonObject c = ce.getAsJsonObject();
+        final JsonObject a = new JsonObject();
+        a.addProperty("name", str(c, "description"));
+        final JsonObject h = have.get(num(c, "id"));
+        a.addProperty("done", h != null && h.has("is_completed") && h.get("is_completed").getAsBoolean());
+        subs.add(a);
+      }
+      o.add("subs", subs);
+      out.add(o);
+    }
+    return out;
+  }
+
+  /**
+   * Other achievements the character has started or earned (dungeon Spelunker lists, profession
+   * ranks, class level), each criterion matched to its progress by criteria id.
+   */
+  static JsonArray milestones(final JsonObject earned,
+      final java.util.function.Function<String, JsonObject> stat,
+      final java.util.function.BiFunction<String, String, String> media) {
+    final JsonArray out = new JsonArray();
+    for (final JsonElement e : arr(earned, "achievements")) {
+      final JsonObject mine = e.getAsJsonObject();
+      final String name = nestedName(mine, "achievement");
+      if (name == null || name.startsWith("Explore ")) continue;
+      final JsonObject st = stat.apply("/data/wow/achievement/" + num(mine, "id"));
+      final JsonObject o = new JsonObject();
+      o.addProperty("name", name);
+      o.addProperty("done", mine.has("completed_timestamp"));
+      o.addProperty("cat", nestedName(st, "category"));
+      o.addProperty("desc", str(st, "description"));
+      final int mid = nestedId(st, "media");
+      final String icon = mid > 0 ? media.apply("/data/wow/media/achievement/" + mid, "icon") : null;
+      if (icon != null) o.addProperty("icon", icon);
+      final Map<Integer, JsonObject> have = progress(mine);
+      final JsonArray crit = new JsonArray();
+      for (final JsonElement ce : arr(obj(st, "criteria"), "child_criteria")) {
+        final JsonObject c = ce.getAsJsonObject();
+        final JsonObject h = have.get(num(c, "id"));
+        final JsonObject k = new JsonObject();
+        k.addProperty("d", str(c, "description"));
+        k.addProperty("need", num(c, "amount"));
+        k.addProperty("have", num(h, "amount"));
+        k.addProperty("ok", h != null && h.has("is_completed") && h.get("is_completed").getAsBoolean());
+        crit.add(k);
+      }
+      o.add("crit", crit);
       out.add(o);
     }
     return out;

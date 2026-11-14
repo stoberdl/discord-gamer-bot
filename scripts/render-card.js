@@ -266,7 +266,8 @@ function wowIconUrls(d) {
     for (const c of o.chars || []) {
       if (!c.visible) continue;
       [wowPortraitUrl(c), wowClassIconUrl(c), c.spec_icon, ...(c.gear || []).map(g => g.icon),
-        ...(c.talent_trees || []).map(t => t.icon), ...(c.pets || []).flatMap(p => [p.icon, p.family_icon])]
+        ...(c.talent_trees || []).map(t => t.icon), ...(c.pets || []).flatMap(p => [p.icon, p.family_icon]),
+        ...(c.professions || []).map(p => p.icon)]
         .forEach(u => u && urls.add(u));
     }
   }
@@ -311,6 +312,8 @@ function wowCardExtras(c, icons) {
   };
 }
 
+const WOW_TIER_COLORS = { Apprentice: '#bdbdbd', Journeyman: '#1eff00', Expert: '#3a9cff', Artisan: '#c77dff' };
+
 function buildWowPanel(c, icons, now) {
   if (!c.visible) {
     return `<div class="p ghost"><div class="por q">?</div><div>`
@@ -320,9 +323,13 @@ function buildWowPanel(c, icons, now) {
   const spec = c.spec ? String(c.spec).replace(/\s+combat$/i, '') + ' ' : '';
   const gear = (c.gear || []).map(g => `<img class="gi" style="border-color:`
     + `${WOW_QUALITY_COLORS[g.quality] || '#666'}" src="${icons[g.icon] || ''}">`).join('');
+  const prof2 = Object.fromEntries((c.professions || []).map(p => [p.name, p]));
   const profs = (c.profs || []).map(p => {
     const pct = p.max > 0 ? Math.min(100, (100 * p.cur) / p.max) : 0;
-    return `<div class="pr"><span>${escapeHtml(p.name)}</span><div class="bar"><i style="width:`
+    const x = prof2[p.name] || {};
+    const icon = icons[x.icon] ? `<img class="pi" src="${icons[x.icon]}">` : '';
+    const tier = x.tier ? `<em class="tr" style="color:${WOW_TIER_COLORS[x.tier] || '#bbb'}">${escapeHtml(x.tier)}</em>` : '';
+    return `<div class="pr">${icon}<span>${escapeHtml(p.name)}${tier}</span><div class="bar"><i style="width:`
       + `${pct}%;background:${col}"></i></div><b>${p.cur}</b></div>`;
   }).join('');
   const sets = (c.sets || []).map(st => `<div class="set"><b>${escapeHtml(st.name)} `
@@ -419,12 +426,14 @@ function buildWowRosterHtml(d, icons, now = Date.now()) {
   .gear{display:flex;gap:4px;margin-top:10px;flex-wrap:wrap} .gi{width:34px;height:34px;border-radius:5px;border:2px solid}
   .sets{margin-top:8px;font-size:13px;color:#b9b9b9;line-height:1.35} .set b{color:#1eff00;font-weight:600}
   .profs{margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}
-  .pr{display:flex;align-items:center;gap:6px;font-size:11.5px;color:#bbb} .pr span{width:62px} .pr b{width:20px;text-align:right;color:#eee}
+  .profs{gap:6px 14px}
+  .pr{display:flex;align-items:center;gap:6px;font-size:11.5px;color:#bbb} .pr span{width:86px;line-height:1.1} .pr b{width:24px;text-align:right;color:#eee}
+  .pi{width:22px;height:22px;border-radius:4px;flex:none} .tr{display:block;font-style:normal;font-size:10px;font-weight:700}
   .bar{flex:1;height:5px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden} .bar i{display:block;height:100%}
   /* owner (100000000000000001), 2026-11-09 13:33 EST: "make the last updated text on wow to white and larger font" */
   .ft{color:#ffffff;font-size:15px;margin-top:6px;text-align:right}
-  </style></head><body><div class="card"><h1>${escapeHtml(d.title || 'WoW Forever Roster')}</h1>
-  <div class="hsub">${escapeHtml(d.subtitle || 'grouped by owner')}</div>${body}
+  </style></head><body><div class="card">${d.title ? `<h1>${escapeHtml(d.title)}</h1>` : ''}
+  ${d.subtitle ? `<div class="hsub">${escapeHtml(d.subtitle)}</div>` : ''}${body}
   <div class="ft">${escapeHtml(d.footer || '')}</div></div>
   <script>
   // Crop each character render to its visible pixels and fit it into its box (the API image is
