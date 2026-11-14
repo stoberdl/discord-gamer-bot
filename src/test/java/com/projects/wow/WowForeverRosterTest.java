@@ -111,6 +111,7 @@ class WowForeverRosterTest {
     p.add("gender", json("{\"name\":\"Female\"}"));
     p.add("faction", json("{\"name\":\"Alliance\"}"));
     final var eq = json("{\"equipped_items\":[{\"item\":{\"id\":15479},"
+        + "\"slot\":{\"type\":\"HEAD\",\"name\":\"Head\"},\"name\":\"Rugged Cap\","
         + "\"quality\":{\"type\":\"UNCOMMON\"}}]}");
     final var st = json("{\"health\":226,\"power\":330,\"power_type\":{\"name\":\"Mana\"},"
         + "\"strength\":{\"effective\":21},\"agility\":{\"effective\":41},"
@@ -138,6 +139,9 @@ class WowForeverRosterTest {
     final var g = b.getAsJsonArray("gear").get(0).getAsJsonObject();
     assertEquals("https://icon/15479", g.get("icon").getAsString());
     assertEquals("UNCOMMON", g.get("quality").getAsString());
+    assertEquals(15479, g.get("id").getAsInt(), "character screen needs the item id");
+    assertEquals("Head", g.get("slot").getAsString());
+    assertEquals("Rugged Cap", g.get("name").getAsString());
     assertEquals(44, b.getAsJsonArray("profs").get(0).getAsJsonObject().get("cur").getAsInt());
     final var j = chars.get(1).getAsJsonObject();
     assertEquals("Jessica Breach", j.get("name").getAsString());

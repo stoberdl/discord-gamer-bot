@@ -145,3 +145,15 @@ test('wow_roster groups by owner, ghosts unseen chars, colours gear by quality',
   assert.ok(urls.includes('https://x/1.jpg'));
   assert.strictEqual(urls.length, 3, 'portrait + class icon + gear, nothing for the unseen char');
 });
+
+test('wow_roster packs owner groups into wide rows of up to 4 cards, in order', () => {
+  const { wowRows, buildWowRosterHtml } = require('./render-card.js');
+  const o = (owner, n) => ({ owner, chars: Array.from({ length: n }, (_, i) => ({ name: owner + i, visible: false })) });
+  const rows = wowRows([o('owner', 2), o('member2', 3), o('member5', 1), o('member4', 1), o('evan', 1)]);
+  assert.deepStrictEqual(rows.map(r => r.owners.map(x => x.owner)),
+    [['owner', 'member5', 'member4'], ['member2', 'evan']]);
+  assert.deepStrictEqual(wowRows([o('big', 6)]).map(r => r.n), [6], 'a big owner keeps one group');
+  const html = buildWowRosterHtml({ owners: [o('a', 1), o('b', 1)] }, {}, 0);
+  assert.strictEqual((html.match(/class="wrow"/g) || []).length, 1);
+  assert.strictEqual((html.match(/class="grp"/g) || []).length, 2);
+});

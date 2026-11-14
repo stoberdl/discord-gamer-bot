@@ -317,21 +317,43 @@ function buildWowPanel(c, icons, now) {
     <div class="gear">${gear}</div>${sets ? `<div class="sets">${sets}</div>` : ''}<div class="profs">${profs}</div></div>`;
 }
 
+const WOW_ROW_CARDS = 4;
+
+/** Owners packed into rows: each row holds whole owner groups, at most WOW_ROW_CARDS cards. */
+function wowRows(owners) {
+  const rows = [];
+  for (const o of owners || []) {
+    const n = Math.max(1, (o.chars || []).length);
+    let row = rows.find(r => r.n + n <= WOW_ROW_CARDS);
+    if (!row) { row = { n: 0, owners: [] }; rows.push(row); }
+    row.owners.push(o);
+    row.n += n;
+  }
+  return rows;
+}
+
 function buildWowRosterHtml(d, icons, now = Date.now()) {
-  const body = (d.owners || []).map(o => {
+  const group = o => {
     const n = (o.chars || []).length;
-    return `<div class="ow"><div class="oh">${escapeHtml(o.owner)}<span>${n} character`
-      + `${n === 1 ? '' : 's'}</span></div><div class="row">`
+    return `<div class="grp"><div class="gh">${escapeHtml(o.owner)}<span>${n} character`
+      + `${n === 1 ? '' : 's'}</span></div><div class="gc">`
       + `${(o.chars || []).map(c => buildWowPanel(c, icons, now)).join('')}</div></div>`;
-  }).join('');
+  };
+  const body = wowRows(d.owners).map(r => `<div class="wrow">${r.owners.map(group).join('')}</div>`)
+    .join('');
   return `<!DOCTYPE html><html><head><style>
   *{margin:0;padding:0;box-sizing:border-box} body{background:transparent;font-family:Inter,sans-serif;color:#eee}
-  .card{width:1000px;padding:28px;border-radius:18px;background:radial-gradient(ellipse at top,#2b2318 0%,#120f0c 60%,#0a0908 100%);box-shadow:0 0 0 1px #4a3a22}
+  .card{width:2010px;padding:28px;border-radius:18px;background:radial-gradient(ellipse at top,#2b2318 0%,#120f0c 60%,#0a0908 100%);box-shadow:0 0 0 1px #4a3a22}
   h1{font-size:30px;color:#f8d78a;letter-spacing:1px;font-weight:800;text-shadow:0 2px 8px #000}
   .hsub{color:#a89878;font-size:14px;margin:4px 0 18px}
-  .ow{margin-bottom:18px} .oh{font-size:19px;font-weight:700;color:#f3e6c8;border-bottom:1px solid #4a3a22;padding-bottom:6px;margin-bottom:10px}
-  .oh span{font-size:12px;color:#8f7f60;margin-left:10px;font-weight:500}
-  .row{display:flex;gap:12px;flex-wrap:wrap}
+  .wrow{display:flex;align-items:stretch;padding:14px 0;border-top:2px solid #4a3a22}
+  .wrow:first-of-type{border-top:0;padding-top:4px}
+  .grp{display:flex;flex-direction:column;padding:0 16px;border-left:2px solid #4a3a22}
+  .grp:first-child{border-left:0;padding-left:0}
+  .gh{font-size:21px;font-weight:800;color:#f3e6c8;margin-bottom:10px}
+  .gh span{font-size:13px;color:#8f7f60;margin-left:10px;font-weight:500}
+  .gc{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;max-width:1900px}
+  .gc .p{flex:none;width:466px}
   .p{position:relative;overflow:hidden;flex:1 1 440px;max-width:466px;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,transparent),rgba(255,255,255,.035));border:1px solid color-mix(in srgb,var(--c) 45%,transparent);border-left:4px solid var(--c);border-radius:12px;padding:14px}
   .p>*:not(.rend){position:relative;z-index:1}
   .rend{position:absolute;top:4px;right:52px;width:130px;height:186px;z-index:0;overflow:hidden}
@@ -1029,8 +1051,10 @@ async function renderOnce(html, launchOpts) {
     const page = await browser.newPage();
     // Viewport must be at least as wide as the card or the screenshot clips it.
     const cardWidth = template === 'letterboxd' ? 640 : template === 'certificate' ? 760
-      : template === 'wow_roster' ? 1060 : 600;
-    await page.setViewport({ width: cardWidth, height: 800, deviceScaleFactor: 2 });
+      : template === 'wow_roster' ? 2070 : 600;
+    // The wide wow_roster (2010 css px) at 1.5x is ~3000 px, plenty for Discord's viewer.
+    await page.setViewport({ width: cardWidth, height: 800,
+      deviceScaleFactor: template === 'wow_roster' ? 1.5 : 2 });
     // Every image is already an inline data: URI and fonts are system-installed, so
     // there is no network to go idle on - 'load' is the right signal. networkidle2
     // could sit its full 30s and then re-run setContent with no timeout at all.
@@ -1107,6 +1131,6 @@ if (require.main === module) {
 
 module.exports = {
   buildLaunchOpts, resolveExecPath, renderOnce, closeBrowser, attemptWithDeadline,
-  buildWowRosterHtml, wowIconUrls, wowPortraitUrl,
+  buildWowRosterHtml, wowIconUrls, wowPortraitUrl, cachedBase64, wowRows,
   HARD_TIMEOUT_MS, CLOSE_TIMEOUT_MS, ATTEMPT_TIMEOUT_MS, MAX_ATTEMPTS, IMAGE_FETCH_TIMEOUT_MS,
 };

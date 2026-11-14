@@ -64,6 +64,7 @@ public final class Bot {
               .addEventListeners(new ModalListener())
               .addEventListeners(new ButtonListener())
               .addEventListeners(new SelectionMenuListener())
+              .addEventListeners(new com.projects.wow.WowGearPicker())
               .addEventListeners(new MessageDeleteListener())
               .addEventListeners(new ReactionListener())
               .addEventListeners(new com.projects.listeners.HalloweenTheme())

@@ -6,6 +6,30 @@ One live rendered image in #wow-forever listing the crew's WoW Forever character
 spec badge, level/spec/class, faction, last seen, HP/power/ilvl/armor/AP, STR/AGI/STA/INT, gear
 render fails, the old emoji/ansi embed is posted instead.
 
+## Layout (2026-11-14)
+preview box kept shrinking the tall image as players joined). `wowRows` in render-card.js packs
+owner groups into rows of up to 4 cards (first fit, roster order), each group under its owner
+header, with divider lines between groups and rows. Card css width 2010px, rendered at 1.5x.
+
+## Character screens and the gear picker (2026-11-14)
+A dropdown under the roster lists every visible character. Picking one edits the same message in
+place to that character's screen: paper-doll order like the in-game character screen (left
+Head..Wrist, right Hands..Trinkets, weapons under the model), each item with its full Wowhead
+**WoW Forever** tooltip (`nether.wowhead.com/forever/tooltip/item/<id>`, cached a week in
+`~/.cache/gamer-bot-wowhead`), a big cropped character render, HP/power/iLvl/armor/AP, the four
+stats, profession bars and the last logout. Durability, sell price and drop source are cut; an item
+set block shows once (first piece), with the real worn count, worn pieces gold and active bonuses
+green. A small "Roster" button (only on a character screen) puts the roster back, and every 30
+minute refresh returns the message to the roster too.
+- `WowGearPicker.java`: dropdown/button listener (registered in Bot.java), `setPicks` from the
+  roster card, `refresh(card)` draws screens after each roster post for characters whose card JSON
+  hash changed (or whose png is missing) by running `scripts/render-wow.js` (one Chromium, 240s cap).
+  Files live outside the repo in `~/.gamer-bot/wow-gear/`: `<slug>.png`, `roster.png` (copy for the
+  back button), `hashes.json`. A pick before a screen exists gets an ephemeral "still being drawn".
+- `scripts/render-wow.js`: `gearHtml` (character screen), `setBlock`, `cleanTooltip`; can also draw
+  one card per character (`cards` not false), unused by the bot now.
+- Gear entries in the card JSON now carry `id`, `slot` and `name` for the screens.
+
 ## Files
 - `src/main/java/com/projects/wow/WowForeverRoster.java`: scheduler, parsing, card JSON, embed fallback, posting.
 - `src/main/java/com/projects/wow/WowForeverApi.java`: OAuth client-credentials token + Blizzard profile calls.

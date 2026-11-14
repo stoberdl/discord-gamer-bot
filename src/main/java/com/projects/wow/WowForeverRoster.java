@@ -78,7 +78,8 @@ public final class WowForeverRoster {
       int agi, int sta, int intel, int armor, int ap, List<Gear> gear, List<Prof> profs,
       List<GearSet> sets) {}
 
-  record Gear(int itemId, String quality) {}
+  /** One equipped item; slot ("Head") and name feed the character screen (WowGearPicker). */
+  record Gear(int itemId, String quality, String slot, String name) {}
 
   /** An item set the character wears pieces of: worn/total and the bonus lines already active. */
   record GearSet(String name, int have, int total, List<String> active) {}
@@ -225,7 +226,10 @@ public final class WowForeverRoster {
       }
       chars.put(o.owner(), list);
     }
-    final Path image = render(owners, chars, Instant.now());
+    final JsonObject card = buildCard(owners, chars, WowForeverRoster::itemIcon,
+        WowForeverRoster::specIcon, WowForeverRoster::renderUrl, Instant.now());
+    WowGearPicker.setPicks(card);
+    final Path image = render(card);
     if (image == null) {
       scheduleRetry();
       // A failed render on the automatic move-down keeps the pinned image; only /wow forces a post.
@@ -240,8 +244,16 @@ public final class WowForeverRoster {
     final MessageEmbed embed = image == null
         ? buildEmbed(owners, chars, emojis(jda, chars), Instant.now()) : null;
     try {
-      return post(jda, channel, fresh, image, embed);
+      final String result = post(jda, channel, fresh, image, embed);
+      if (image != null) {
+        WowGearPicker.keepRoster(image);
+        postPreview(jda, image);
+      }
+      return result;
     } finally {
+      // The character screens are drawn after the roster is up, so a slow first draw (~25s for
+      // everyone) never delays the roster itself. Unchanged characters are skipped.
+      WowGearPicker.refresh(card);
       if (image != null) {
         try {
           Files.deleteIfExists(image);
@@ -255,7 +267,8 @@ public final class WowForeverRoster {
   private static MessageEditData editData(final Path image, final MessageEmbed embed) {
     final MessageEditBuilder b = new MessageEditBuilder();
     if (image != null) {
-      b.setEmbeds(List.of()).setAttachments(FileUpload.fromData(image.toFile(), IMAGE_NAME));
+      b.setEmbeds(List.of()).setAttachments(FileUpload.fromData(image.toFile(), IMAGE_NAME))
+          .setContent("").setComponents(PICKER_LIVE ? WowGearPicker.rosterRows() : List.of());
     } else {
       b.setEmbeds(embed).setAttachments(List.of());
     }
@@ -277,7 +290,8 @@ public final class WowForeverRoster {
     final String oldMessage = messageId;
     final String oldChannel = channelId;
     final var msg = image != null
-        ? channel.sendFiles(FileUpload.fromData(image.toFile(), IMAGE_NAME)).complete()
+        ? channel.sendFiles(FileUpload.fromData(image.toFile(), IMAGE_NAME))
+            .setComponents(PICKER_LIVE ? WowGearPicker.rosterRows() : List.of()).complete()
         : channel.sendMessageEmbeds(embed).complete();
     messageId = msg.getId();
     channelId = channel.getId();
@@ -292,11 +306,36 @@ public final class WowForeverRoster {
     return "Roster reposted in <#" + channelId + "> and pinned.";
   }
 
+  static final String PREVIEW_CHANNEL_ID = "1110356420198400045";
+  static final boolean PICKER_LIVE = false;
+  private static String previewMessageId;
+
+  
+  private static void postPreview(final JDA jda, final Path image) {
+    if (PICKER_LIVE) return;
+    final GuildMessageChannel ch = jda.getChannelById(GuildMessageChannel.class, PREVIEW_CHANNEL_ID);
+    if (ch == null) return;
+    try {
+      if (previewMessageId != null) {
+        try {
+          ch.editMessageById(previewMessageId, new MessageEditBuilder().setContent("")
+              .setEmbeds(List.of()).setAttachments(FileUpload.fromData(image.toFile(), IMAGE_NAME))
+              .setComponents(WowGearPicker.rosterRows()).build()).complete();
+          return;
+        } catch (final RuntimeException e) {
+          logger.info("WoW Forever preview edit failed ({}), posting fresh", e.toString());
+        }
+      }
+      previewMessageId = ch.sendFiles(FileUpload.fromData(image.toFile(), IMAGE_NAME))
+          .setComponents(WowGearPicker.rosterRows()).complete().getId();
+      saveState();
+    } catch (final RuntimeException e) {
+      logger.warn("WoW Forever preview post failed: {}", e.toString());
+    }
+  }
+
   /** Renders the roster image; null when the renderer fails (caller falls back to the embed). */
-  private static Path render(final List<Owner> owners, final Map<String, List<Char>> chars,
-      final Instant now) {
-    final JsonObject card = buildCard(owners, chars, WowForeverRoster::itemIcon,
-        WowForeverRoster::specIcon, WowForeverRoster::renderUrl, now);
+  private static Path render(final JsonObject card) {
     final String path = DiscordCommandExecutor.renderCard(card);
     return path == null ? null : Path.of(path);
   }
@@ -381,6 +420,9 @@ public final class WowForeverRoster {
       final JsonObject gj = new JsonObject();
       gj.addProperty("icon", itemIcon.apply(g.itemId()));
       gj.addProperty("quality", g.quality());
+      gj.addProperty("id", g.itemId());
+      gj.addProperty("slot", g.slot());
+      gj.addProperty("name", g.name());
       gear.add(gj);
     }
     j.add("gear", gear);
@@ -499,7 +541,8 @@ public final class WowForeverRoster {
         final JsonObject i = e.getAsJsonObject();
         if (!i.has("item")) continue;
         gear.add(new Gear(num(i.getAsJsonObject("item"), "id"),
-            i.has("quality") ? str(i.getAsJsonObject("quality"), "type") : null));
+            i.has("quality") ? str(i.getAsJsonObject("quality"), "type") : null,
+            nested(i, "slot"), str(i, "name")));
         if (i.has("set") && i.get("set").isJsonObject()) {
           final GearSet g = gearSet(i.getAsJsonObject("set"));
           if (g != null) sets.putIfAbsent(g.name(), g);
@@ -716,6 +759,7 @@ public final class WowForeverRoster {
       messageId = str(j, "messageId");
       channelId = str(j, "channelId");
       postedImage = j.has("image") && j.get("image").getAsBoolean();
+      previewMessageId = str(j, "previewMessageId");
     } catch (final IOException | RuntimeException e) {
       logger.warn("WoW Forever state unreadable: {}", e.toString());
     }
@@ -727,6 +771,7 @@ public final class WowForeverRoster {
       j.addProperty("messageId", messageId);
       j.addProperty("channelId", channelId);
       j.addProperty("image", postedImage);
+      j.addProperty("previewMessageId", previewMessageId);
       Files.createDirectories(STATE_FILE.getParent());
       Files.writeString(STATE_FILE, GSON.toJson(j));
     } catch (final IOException e) {
