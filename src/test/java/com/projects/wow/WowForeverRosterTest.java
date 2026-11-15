@@ -183,6 +183,13 @@ class WowForeverRosterTest {
   }
 
   @Test
+  void moveDownPauseHoldsUntilItsEndTime() {
+    assertTrue(WowForeverRoster.paused(1_000, 2_000), "before the end: paused");
+    assertFalse(WowForeverRoster.paused(2_000, 2_000), "at the end: moves again");
+    assertFalse(WowForeverRoster.paused(1_000, 0), "no pause file: not paused");
+  }
+
+  @Test
   void buriedIsAboutAScreenNotAMessageCount() {
     final List<int[]> none = List.of();
     final int screen = WowForeverRoster.SCREEN_PX;

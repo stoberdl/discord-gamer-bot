@@ -170,8 +170,12 @@ public final class WowForeverRoster {
         () -> {
           retries = 0;          final long now = System.currentTimeMillis();
           final int px = pxAfterPost();
-          logger.info("WoW Forever roster check: {}", moveDecision(now, lastRepostMs, px));
-          logger.info("WoW Forever roster: {}", safeRun(dueForRepost(now, lastRepostMs, px), false));
+          final long until = pausedUntil();
+          logger.info("WoW Forever roster check: {}", paused(now, until)
+              ? "move-down paused until " + java.time.Instant.ofEpochMilli(until) + ", editing in place"
+              : moveDecision(now, lastRepostMs, px));
+          logger.info("WoW Forever roster: {}",
+              safeRun(!paused(now, until) && dueForRepost(now, lastRepostMs, px), false));
         }, 60, REFRESH_SECONDS,
         TimeUnit.SECONDS);
     logger.info("WoW Forever roster started");
@@ -200,6 +204,23 @@ public final class WowForeverRoster {
     return (dueForRepost(nowMs, lastRepostMs, pxAfter) ? "moving down" : "staying put")
         + ": chat under it ~" + pxAfter + "/" + SCREEN_PX + "px, " + mins + "/"
         + REPOST_SECONDS / 60 + " min since last move";
+  }
+
+  static final Path PAUSE_FILE =
+      Path.of(System.getProperty("user.home"), ".gamer-bot", "wow-movedown-paused-until");
+
+  /** Epoch ms the move-down pause ends, 0 when there is no pause file. */
+  static long pausedUntil() {
+    try {
+      return Files.exists(PAUSE_FILE) ? Long.parseLong(Files.readString(PAUSE_FILE).trim()) : 0;
+    } catch (final IOException | RuntimeException e) {
+      logger.warn("WoW Forever pause file unreadable: {}", e.toString());
+      return 0;
+    }
+  }
+
+  static boolean paused(final long nowMs, final long untilMs) {
+    return nowMs < untilMs;
   }
 
   
