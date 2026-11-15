@@ -84,5 +84,7 @@ test('exploration page: every zone placed, fill data and level brackets passed t
   assert.ok(html.includes('✔ The Deadmines') && html.includes('○ Wailing Caverns'));
   assert.ok(html.includes('"name":"Westfall"') && html.includes('"n":1,"t":2'), 'zone fill passed to the map');
   assert.ok(html.includes('"min":10,"max":20'), 'level bracket on the map');
-  assert.ok(html.includes('not the game'), 'says the map is drawn, not game art');
+  assert.ok(html.includes('classic continent map art'), 'says the map is the game art with our overlay');
+  assert.ok(html.includes('src="data:image/jpeg;base64,'), 'continent map art embedded');
+  assert.ok(html.includes('"seeds":[[') && html.includes('"crop":[365,'), 'zone seeds and crop passed to the map');
 });

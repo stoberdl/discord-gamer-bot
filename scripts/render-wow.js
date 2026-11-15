@@ -47,10 +47,10 @@ async function tooltip(id) {
     if (Date.now() - fs.statSync(file).mtimeMs < TOOLTIP_MAX_AGE_MS) {
       return JSON.parse(fs.readFileSync(file, 'utf8'));
     }
-  } catch (e) {  }
+  } catch (e) { /* not cached yet */ }
   try {
     const j = await getJson(`https://nether.wowhead.com/forever/tooltip/item/${id}`);
-    try { fs.mkdirSync(TOOLTIP_DIR, { recursive: true }); fs.writeFileSync(file, JSON.stringify(j)); } catch (e) {  }
+    try { fs.mkdirSync(TOOLTIP_DIR, { recursive: true }); fs.writeFileSync(file, JSON.stringify(j)); } catch (e) { /* best effort */ }
     return j;
   } catch (e) {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e2) { return null; }
@@ -488,60 +488,51 @@ ${secs}<div class="ft">recipes, reagents and skill from the Blizzard API (WoW Fo
 
 const MAP_ZONES = {
   Kalimdor: {
-    Teldrassil: [22, 9, 1, 10, 'forest'], Moonglade: [47, 7, 1, 60, 'forest'], Winterspring: [68, 13, 55, 60, 'snow'],
-    Darkshore: [29, 22, 10, 20, 'dark'], Felwood: [46, 21, 48, 55, 'fel'], 'Mount Hyjal': [62, 27, 0, 0, 'forest', 1],
-    Azshara: [83, 27, 45, 55, 'autumn'], Ashenvale: [43, 33, 18, 30, 'forest'], 'Stonetalon Mountains': [25, 39, 15, 27, 'rock'],
-    Durotar: [73, 42, 1, 10, 'red'], 'The Barrens': [54, 49, 10, 25, 'savanna'], Desolace: [27, 52, 30, 40, 'waste'],
-    "Shen'dralas": [12, 62, 0, 0, 'waste', 1], Mulgore: [41, 61, 1, 10, 'plains'], Feralas: [28, 73, 40, 50, 'jungle'],
-    'Dustwallow Marsh': [72, 62, 35, 45, 'marsh'], 'Thousand Needles': [52, 72, 25, 35, 'canyon'],
-    "Un'Goro Crater": [40, 84, 48, 55, 'jungle'], Silithus: [22, 89, 55, 60, 'sand'], Tanaris: [64, 86, 40, 50, 'sand'],
+    Teldrassil: [[[435, 75]], 1, 10], Moonglade: [[[550, 147]], 1, 60], Winterspring: [[[595, 150], [620, 200]], 55, 60],
+    Darkshore: [[[485, 185], [465, 240]], 10, 20], Felwood: [[[545, 220]], 48, 55], 'Mount Hyjal': [[[595, 270]], 0, 0, 1],
+    Azshara: [[[650, 235]], 45, 55], Ashenvale: [[[520, 290], [470, 275]], 18, 30], 'Stonetalon Mountains': [[[420, 300]], 15, 27],
+    Durotar: [[[600, 330]], 1, 10], 'The Barrens': [[[530, 400]], 10, 25], Mulgore: [[[485, 415]], 1, 10],
+    Desolace: [[[420, 380]], 30, 40], 'Dustwallow Marsh': [[[560, 455]], 35, 45], Feralas: [[[435, 470]], 40, 50],
+    "Shen'dralas": [[[384, 470]], 0, 0, 1], 'Thousand Needles': [[[550, 500]], 25, 35], "Un'Goro Crater": [[[510, 560]], 48, 55],
+    Silithus: [[[430, 555]], 55, 60], Tanaris: [[[580, 560]], 40, 50],
   },
   'Eastern Kingdoms': {
-    'Tirisfal Glades': [24, 8, 1, 10, 'gloom'], 'Western Plaguelands': [52, 14, 51, 58, 'plague'],
-    'Eastern Plaguelands': [80, 8, 53, 60, 'plague'], Riverglades: [12, 30, 0, 0, 'plains', 1],
-    'Silverpine Forest': [22, 21, 10, 20, 'dark'], 'Alterac Mountains': [46, 26, 30, 40, 'snow'],
-    'The Hinterlands': [76, 24, 40, 50, 'forest'], 'Hillsbrad Foothills': [32, 36, 20, 30, 'plains'],
-    'Arathi Highlands': [62, 37, 30, 40, 'savanna'], Wetlands: [52, 46, 20, 30, 'marsh'], 'Dun Morogh': [36, 55, 1, 10, 'snow'],
-    'Loch Modan': [60, 55, 10, 20, 'plains'], 'Searing Gorge': [37, 63, 43, 50, 'lava'], Badlands: [63, 63, 35, 45, 'canyon'],
-    'Burning Steppes': [50, 70, 50, 58, 'lava'], 'Elwynn Forest': [32, 76, 1, 10, 'forest'],
-    'Redridge Mountains': [64, 76, 15, 25, 'red'], Westfall: [15, 83, 10, 20, 'farm'], Duskwood: [34, 86, 18, 30, 'dark'],
-    'Deadwind Pass': [52, 87, 55, 60, 'waste'], 'Swamp of Sorrows': [74, 85, 35, 45, 'marsh'],
-    'Stranglethorn Vale': [26, 95, 30, 45, 'jungle'], 'Blasted Lands': [68, 95, 45, 55, 'red'],
+    'Tirisfal Glades': [[[445, 145]], 1, 10], 'Western Plaguelands': [[[515, 135]], 51, 58], 'Eastern Plaguelands': [[[630, 70]], 53, 60],
+    Riverglades: [[[408, 268]], 0, 0, 1], 'Silverpine Forest': [[[420, 220]], 10, 20], 'Alterac Mountains': [[[545, 207]], 30, 40],
+    'The Hinterlands': [[[590, 145]], 40, 50], 'Hillsbrad Foothills': [[[495, 215], [470, 235]], 20, 30],
+    'Arathi Highlands': [[[550, 245]], 30, 40], Wetlands: [[[545, 310]], 20, 30], 'Dun Morogh': [[[470, 370]], 1, 10],
+    'Loch Modan': [[[595, 360]], 10, 20], 'Searing Gorge': [[[495, 435]], 43, 50], Badlands: [[[585, 420]], 35, 45],
+    'Burning Steppes': [[[535, 460]], 50, 58], 'Elwynn Forest': [[[470, 465]], 1, 10], 'Redridge Mountains': [[[585, 470]], 15, 25],
+    Westfall: [[[420, 515]], 10, 20], Duskwood: [[[485, 515]], 18, 30], 'Deadwind Pass': [[[520, 520]], 55, 60],
+    'Swamp of Sorrows': [[[570, 500]], 35, 45], 'Stranglethorn Vale': [[[495, 565], [470, 610]], 30, 45],
+    'Blasted Lands': [[[555, 540]], 45, 55],
   },
 };
-const TERRAIN = {
-  forest: [84, 126, 62], dark: [58, 82, 60], jungle: [62, 132, 66], snow: [214, 222, 230], marsh: [96, 112, 76],
-  plains: [128, 156, 78], farm: [188, 168, 96], savanna: [184, 156, 96], red: [176, 102, 64], waste: [140, 128, 110],
-  rock: [138, 126, 104], canyon: [186, 128, 84], sand: [222, 194, 128], lava: [118, 58, 42], plague: [118, 108, 78],
-  autumn: [182, 116, 64], gloom: [92, 100, 80], fel: [92, 116, 58],
-};
-const MAP_SEA = {
-  Kalimdor: [[14, 15], [33, 9], [17, 26], [8, 40], [6, 50], [10, 78], [8, 95], [36, 98], [52, 96], [80, 96], [88, 75],
-    [90, 50], [88, 40], [95, 15], [60, 3], [36, 3], [84, 52], [56, 60]],
-  'Eastern Kingdoms': [[8, 8], [6, 18], [18, 42], [28, 44], [80, 42], [88, 55], [88, 30], [92, 10], [5, 60], [12, 68],
-    [6, 95], [46, 99], [88, 96], [88, 78], [20, 3], [60, 1], [40, 99]],
-};
+// Continent art file and the part of it the page shows [x, y, w, h], drawn at 2x.
+const MAP_ART = { Kalimdor: ['kalimdor.jpg', [365, 25, 345, 630]], 'Eastern Kingdoms': ['eastern-kingdoms.jpg', [365, 10, 345, 630]] };
+const MAP_DIR = path.join(__dirname, 'assets', 'wow-maps');
+const mapArt = {};
+function mapArtUrl(file) {
+  if (!(file in mapArt)) {
+    try { mapArt[file] = 'data:image/jpeg;base64,' + fs.readFileSync(path.join(MAP_DIR, file)).toString('base64'); }
+    catch { mapArt[file] = ''; }
+  }
+  return mapArt[file];
+}
 
 function explorationHtml(c, owner, icons) {
   const col = CLASS_COLORS[String(c.cls || '').toLowerCase()] || '#ffd27a';
   const portrait = icons[rc.wowPortraitUrl(c)] || '';
   const all = c.explore || [];
-  const W = 2000, H = 1260;
-  const boxes = { Kalimdor: [30, 20, 930, 1220], 'Eastern Kingdoms': [1050, 20, 1970, 1220] };
-  const zones = [], sea = [];
-  for (const [cont, zs] of Object.entries(MAP_ZONES)) {
-    const [x0, y0, x1, y1] = boxes[cont];
-    for (const [name, p] of Object.entries(zs)) {
+  const conts = Object.entries(MAP_ZONES).map(([cont, zs], i) => ({ name: cont, src: mapArtUrl(MAP_ART[cont][0]),
+    crop: MAP_ART[cont][1], ox: i * 700, zones: Object.entries(zs).map(([name, p]) => {
       const e = all.find(z => z.zone === name) || { subs: [], done: false };
-      zones.push({ name, x: x0 + (p[0] / 100) * (x1 - x0), y: y0 + (p[1] / 100) * (y1 - y0), min: p[2], max: p[3],
-        rgb: TERRAIN[p[4]] || TERRAIN.plains, fo: !!p[5], n: e.subs.filter(s => s.done).length, t: e.subs.length, done: !!e.done });
-    }
-    for (const s of MAP_SEA[cont]) sea.push({ x: x0 + (s[0] / 100) * (x1 - x0), y: y0 + (s[1] / 100) * (y1 - y0) });
-  }
+      return { name, seeds: p[0], min: p[1], max: p[2], fo: !!p[3], n: e.subs.filter(s => s.done).length, t: e.subs.length, done: !!e.done };
+    }) }));
   const done = all.filter(z => z.done).length, visited = all.filter(z => z.subs.some(s => s.done)).length;
   const areas = all.reduce((a, z) => a + z.subs.length, 0), seen = all.reduce((a, z) => a + z.subs.filter(s => s.done).length, 0);
   const share = z => z.subs.filter(s => s.done).length / z.subs.length;
-  const near = all.filter(z => !z.done && z.subs.some(s => s.done)).sort((a, b) => share(b) - share(a)).slice(0, 5)
+  const near = all.filter(z => !z.done && z.subs.some(s => s.done)).sort((a, b) => share(b) - share(a)).slice(0, 6)
     .map(z => `<div class="nz"><b>${esc(z.zone)}</b> <span>${z.subs.filter(s => s.done).length}/${z.subs.length}</span>`
       + `<div class="miss">${z.subs.filter(s => !s.done).map(s => esc(s.name)).join(' · ')}</div></div>`).join('')
     || '<div class="miss">Nothing started yet.</div>';
@@ -555,30 +546,83 @@ body{margin:0;background:transparent;font-family:Inter,'Segoe UI',system-ui,sans
 .hd{display:flex;align-items:center;gap:16px;margin:0 6px 12px}.por{width:60px;height:60px;border-radius:10px;border:2px solid ${col}}
 .nm{font-size:30px;font-weight:800;color:${col};font-family:Georgia,'DejaVu Serif',serif}.cl{color:#aaa;font-size:16px}
 .sum{margin-left:auto;text-align:right;font-size:15px;color:#aaa}.sum b{color:#ffd27a;font-size:24px}
-canvas{display:block;border-radius:10px;box-shadow:0 0 0 1px rgba(255,210,122,.25)}
-.low{display:flex;gap:16px;margin-top:14px}.near{flex:1.4}.spel{flex:1;display:flex;flex-direction:column;gap:8px}
-.lh{color:#ffd27a;font-weight:800;letter-spacing:.12em;font-size:12px;margin-bottom:7px}
-.nz{font-size:15px;color:#eee;margin-bottom:8px}.nz span{color:#5fe07a;font-weight:700}.miss{color:#8f8f8f;font-size:12.5px}
+.body{display:flex;gap:20px}canvas{display:block;border-radius:10px;box-shadow:0 0 0 1px rgba(255,210,122,.25)}
+.side{flex:1;display:flex;flex-direction:column;gap:8px;min-width:0}
+.lh{color:#ffd27a;font-weight:800;letter-spacing:.12em;font-size:12px;margin:6px 0 4px}
+.nz{font-size:15px;color:#eee;margin-bottom:6px}.nz span{color:#5fe07a;font-weight:700}.miss{color:#8f8f8f;font-size:12.5px}
 .sp{background:rgba(255,255,255,.04);border-radius:8px;padding:8px 10px;font-size:14.5px;color:#eee}.sp span{color:#aaa}
 .dgs{display:flex;flex-wrap:wrap;gap:3px 12px;margin-top:4px}.dgs i{font-style:normal;font-size:12.5px;color:#888}.dgs i.ok{color:#9be59b}
-.leg{display:flex;gap:16px;align-items:center;margin:10px 6px 0;color:#999;font-size:13px}
+.leg{color:#999;font-size:13px;line-height:1.6;background:rgba(255,255,255,.03);border-radius:8px;padding:8px 10px}
 .ft{color:#777;font-size:12px;text-align:right;margin-top:8px}
 </style></head><body><div class="card">
 <div class="hd">${portrait ? `<img class="por" src="${portrait}">` : ''}<div><div class="nm">${esc(c.name)} · Exploration</div>
 <div class="cl">Level ${c.level} ${esc(c.cls)} · ${esc(owner)}</div></div>
 <div class="sum"><b>${done}</b> zones explored · <b>${visited}</b> visited · <b>${seen}</b>/${areas} areas</div></div>
-<canvas id="m" width="${W}" height="${H}"></canvas>
-<div class="leg"><span>bright = explored (fills from the bottom) · fog = not yet · ★ gold edge = fully explored</span>
-<span>level: <b style="color:#9d9d9d">grey</b> too low · <b style="color:#40c040">green</b> right · <b style="color:#ffd100">yellow</b> a bit high · <b style="color:#ff3b3b">red</b> too high</span>
-<span style="margin-left:auto">dashed = Forever-only zone (place and levels approximate)</span></div>
-<div class="low"><div class="near"><div class="lh">CLOSEST TO DONE · AREAS STILL MISSING</div>${near}</div>
-<div class="spel"><div class="lh">DUNGEON ACHIEVEMENTS</div>${spel}</div></div>
-<div class="ft">areas from the Blizzard API (WoW Forever) · original map drawn from zone positions, not the game's map art</div>
-</div><script>${MAP_JS}
-draw(${JSON.stringify(zones)}, ${JSON.stringify(sea)}, ${Number(c.level) || 1});</script></body></html>`;
+<div class="body"><canvas id="m" width="1400" height="1260"></canvas><div class="side">
+<div class="leg">bright = explored (fills from the bottom) · fog = not yet · ★ gold edge = fully explored<br>
+level: <b style="color:#9d9d9d">grey</b> too low · <b style="color:#40c040">green</b> right · <b style="color:#ffd100">yellow</b> a bit high · <b style="color:#ff3b3b">red</b> too high<br>
+dashed ring = Forever-only zone (not on the classic map; place and levels approximate)</div>
+<div class="lh">CLOSEST TO DONE · AREAS STILL MISSING</div>${near}
+<div class="lh">DUNGEON ACHIEVEMENTS</div>${spel}</div></div>
+<div class="ft">areas from the Blizzard API (WoW Forever) · classic continent map art with our overlay</div>
+${conts.map((m, i) => m.src ? `<img id="art${i}" src="${m.src}" style="display:none">` : '').join('')}</div><script>${MAP_JS}
+draw(${JSON.stringify(conts.map(({ src, ...m }) => m))}, ${Number(c.level) || 1});</script></body></html>`;
 }
 
-const MAP_JS = `[text kept private]`;
+// Runs in the page: finds each zone's shape on the art, then paints fog, fill, edges and labels.
+const MAP_JS = `function draw(C,L){window.addEventListener('load',()=>paint(C,C.map((c,i)=>{const im=document.getElementById('art'+i);return im&&im.naturalWidth?im:null;}),L));}
+function paint(C,I,L){
+const cv=document.getElementById('m'),g=cv.getContext('2d'),S=2,band=z=>!z.min?'#7cc8ff':z.max<=L-6?'#9d9d9d':L>=z.min?'#40c040':L>=z.min-3?'#ffd100':'#ff3b3b';
+g.fillStyle='#1b1a16';g.fillRect(0,0,cv.width,cv.height);
+C.forEach((c,ci)=>{const img=I[ci];if(!img)return;
+const W=img.naturalWidth,H=img.naturalHeight,[cx,cy,cw,ch]=c.crop,o=document.createElement('canvas');o.width=W;o.height=H;
+const og=o.getContext('2d');og.drawImage(img,0,0);const d=og.getImageData(0,0,W,H).data;
+const land=new Uint8Array(W*H),line=new Uint8Array(W*H),Lu=new Float32Array(W*H);
+for(let k=0;k<W*H;k++){const r=d[k*4],gg=d[k*4+1],b=d[k*4+2],mx=Math.max(r,gg,b),mn=Math.min(r,gg,b);land[k]=mx>90&&(mx-mn)/mx>0.42?1:0;Lu[k]=r*.3+gg*.59+b*.11;}
+{const e=new Uint8Array(W*H);for(let k=W+1;k<W*H-W-1;k++)e[k]=land[k]&&land[k-1]&&land[k+1]&&land[k-W]&&land[k+W]&&land[k-W-1]&&land[k+W+1]?1:0;land.set(e);}
+for(let y=3;y<H-3;y++)for(let x=3;x<W-3;x++){let s=0;for(let j=-3;j<=3;j++)for(let i=-3;i<=3;i++)s+=Lu[(y+j)*W+x+i];line[y*W+x]=Lu[y*W+x]<s/49-11?1:0;}
+const own=new Int16Array(W*H).fill(-1),dist=new Uint16Array(W*H),q=[],inC=k=>{const x=k%W,y=(k/W)|0;return x>=cx&&x<cx+cw&&y>=cy&&y<cy+ch;};
+c.zones.forEach((z,i)=>{for(const s of z.seeds){const k=s[1]*W+s[0];own[k]=i;q.push(k);}});
+const mk=new Set(c.zones.map((z,i)=>z.fo&&z.name!=='Mount Hyjal'?i:-1));
+for(let h=0;h<q.length;h++){const k=q[h];if(mk.has(own[k]))continue;const x=k%W;for(const n of [k-1,k+1,k-W,k+W]){if(n<0||n>=W*H||Math.abs(n%W-x)>1)continue;
+ if(own[n]>=0||!land[n]||line[n]||!inC(n)||dist[k]>=150)continue;dist[n]=dist[k]+1;own[n]=own[k];q.push(n);}}
+// border pixels join the zone next to them so shapes meet on the drawn line
+for(let p=0;p<3;p++){const add=[];for(let k=W;k<W*H-W;k++){if(own[k]>=0||!(line[k]||land[k])||!inC(k))continue;for(const n of [k-1,k+1,k-W,k+W])if(own[n]>=0&&!mk.has(own[n])){add.push([k,own[n]]);break;}}for(const [k,v] of add)own[k]=v;}
+for(const i of mk)if(i>=0)for(const s of c.zones[i].seeds)own[s[1]*W+s[0]]=-1;
+const bb=c.zones.map(()=>[1e9,-1e9,0,0,0]);
+for(let k=0;k<W*H;k++){const i=own[k];if(i<0)continue;const y=(k/W)|0,b=bb[i];if(y<b[0])b[0]=y;if(y>b[1])b[1]=y;b[2]+=k%W;b[3]+=y;b[4]++;}
+const frac=c.zones.map(z=>z.done?1:(z.t?z.n/z.t:0));
+g.imageSmoothingQuality='high';g.drawImage(img,cx,cy,cw,ch,c.ox,0,cw*S,ch*S);
+const im=g.getImageData(c.ox,0,cw*S,ch*S),D=im.data,DW=cw*S;
+for(let y=0;y<ch*S;y++)for(let x=0;x<DW;x++){const sx=cx+(x/S|0),sy=cy+(y/S|0),k=sy*W+sx,i=own[k],p=(y*DW+x)*4;if(i<0)continue;
+ const z=c.zones[i],b=bb[i],lvl=b[1]+1-(b[1]+1-b[0])*frac[i],fy=cy+y/S;
+ const edge=own[k-1]!==i||own[k+1]!==i||own[k-W]!==i||own[k+W]!==i;
+ if(fy<lvl){const m=D[p]*.3+D[p+1]*.59+D[p+2]*.11;D[p]=m*.32+18;D[p+1]=m*.34+22;D[p+2]=m*.4+34;}
+ if(z.done&&edge){D[p]=255;D[p+1]=206;D[p+2]=80;}
+ else if(!z.done&&frac[i]>0&&Math.abs(fy-lvl)<.6){D[p]=255;D[p+1]=240;D[p+2]=170;}}
+g.putImageData(im,c.ox,0);
+// sea/parchment outside the land darkens a touch so the zones read first
+g.textAlign='center';g.font='italic 700 34px Georgia,"DejaVu Serif",serif';g.fillStyle='rgba(60,36,10,.55)';
+g.fillText(c.name.toUpperCase().split('').join(' '),c.ox+cw,1236);
+// label spots: zone centre, then nudged apart so names never sit on each other
+const P=c.zones.map((z,i)=>{const b=bb[i],m=mk.has(i);const x=!m&&b[4]?(b[2]/b[4]-cx)*S:(z.seeds[0][0]-cx)*S,y=!m&&b[4]?(b[3]/b[4]-cy)*S:(z.seeds[0][1]-cy)*S;
+ g.font='italic 700 17px Georgia,"DejaVu Serif",serif';const nw=g.measureText(z.name).width;g.font='700 13px Inter,"DejaVu Sans",sans-serif';const tw=g.measureText('levels ? · 00/00').width+14;return {x,y:m?y+46:y,ax:x,ay:y,w:Math.max(nw,tw)+14,h:z.fo?62:50,m};});
+for(let it=0;it<200;it++){for(const p of P){p.x=Math.min(Math.max(p.x,p.w/2+4),cw*S-p.w/2-4);p.y=Math.min(Math.max(p.y,40),ch*S-60);}for(let a=0;a<P.length;a++)for(let b2=a+1;b2<P.length;b2++){const p=P[a],q=P[b2],ox=(p.w+q.w)/2-Math.abs(p.x-q.x),oy=(p.h+q.h)/2-Math.abs(p.y-q.y);
+ if(ox<=0||oy<=0)continue;if(oy<ox){const s2=(p.y<q.y?-1:1)*oy/2;p.y+=s2;q.y-=s2;}else{const s2=(p.x<q.x?-1:1)*ox/2;p.x+=s2;q.x-=s2;}}}
+for(const p of P){p.x=Math.min(Math.max(p.x,p.w/2+4),cw*S-p.w/2-4);p.y=Math.min(Math.max(p.y,40),ch*S-60);}
+c.zones.forEach((z,i)=>{const m=mk.has(i),Q=P[i];let x=c.ox+Q.x,y=Q.y;
+ if(!m&&Math.hypot(Q.x-Q.ax,Q.y-Q.ay)>28){g.strokeStyle='rgba(255,230,170,.8)';g.lineWidth=1.5;g.beginPath();g.moveTo(c.ox+Q.ax,Q.ay);g.lineTo(x,y+(Q.ay>y?20:-22));g.stroke();g.fillStyle='#ffe6aa';g.beginPath();g.arc(c.ox+Q.ax,Q.ay,3.5,0,7);g.fill();}
+ if(m){const mx=c.ox+(z.seeds[0][0]-cx)*S,my=(z.seeds[0][1]-cy)*S;g.save();g.setLineDash([7,6]);g.lineWidth=3;g.strokeStyle='#7cc8ff';g.fillStyle=z.n?'rgba(124,200,255,.25)':'rgba(10,14,22,.55)';
+  g.beginPath();g.arc(mx,my,26,0,7);g.fill();g.stroke();g.restore();}
+ const lvl=z.min?(z.min===1&&z.max===60?'all levels':z.min+'–'+z.max):'levels ?';
+ g.font='italic 700 17px Georgia,"DejaVu Serif",serif';g.lineWidth=4;g.strokeStyle='rgba(20,12,4,.9)';g.lineJoin='round';
+ g.fillStyle=z.done?'#ffe08a':z.n?'#ffffff':'#d0d0d0';g.strokeText(z.name,x,y-4);g.fillText(z.name,x,y-4);
+ const col=band(z),tag=lvl+' · '+z.n+'/'+z.t;g.font='700 13px Inter,"DejaVu Sans",sans-serif';
+ const w=g.measureText(tag).width+14;g.fillStyle='rgba(12,10,8,.85)';g.beginPath();g.roundRect(x-w/2,y+2,w,19,9);g.fill();
+ g.strokeStyle=col;g.lineWidth=1.3;g.stroke();g.fillStyle=col;g.fillText(tag,x,y+16);
+ if(z.fo){g.font='600 12px Inter,sans-serif';g.lineWidth=3;g.strokeStyle='rgba(10,10,10,.8)';g.strokeText('Forever',x,y+34);g.fillStyle='#7cc8ff';g.fillText('Forever',x,y+34);}
+ if(z.done){g.font='22px serif';g.fillStyle='#ffd34a';g.strokeStyle='rgba(20,12,4,.9)';g.lineWidth=3;g.strokeText('★',x,y-26);g.fillText('★',x,y-26);}
+});});}`;
 
 // One character on its own, in the same panel the roster image uses.
 const TILE_CSS = '<style>.card{width:500px;padding:10px;border-radius:14px}h1,.hsub,.ft,.gh{display:none}'
