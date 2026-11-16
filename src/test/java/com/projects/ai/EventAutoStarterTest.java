@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Set;
 import net.dv8tion.jda.api.entities.ScheduledEvent.Status;
 import org.junit.jupiter.api.Test;
 
@@ -36,5 +37,23 @@ class EventAutoStarterTest {
         NOW.minusMinutes(1), NOW));
     assertFalse(EventAutoStarter.shouldStart(Status.SCHEDULED,
         NOW.minus(EventAutoStarter.STALE_AFTER).minusMinutes(1), null, NOW));
+  }
+
+  @Test
+  void eachEventIsAttemptedOnlyOnce() {
+    EventAutoStarter.retainOnly(Set.of());
+    assertTrue(EventAutoStarter.claim("e1"));
+    assertFalse(EventAutoStarter.claim("e1"));
+    assertTrue(EventAutoStarter.claim("e2"));
+  }
+
+  @Test
+  void idsNoLongerScheduledAreForgotten() {
+    EventAutoStarter.retainOnly(Set.of());
+    EventAutoStarter.claim("a");
+    EventAutoStarter.claim("b");
+    EventAutoStarter.retainOnly(Set.of("b"));
+    assertTrue(EventAutoStarter.claim("a"));
+    assertFalse(EventAutoStarter.claim("b"));
   }
 }

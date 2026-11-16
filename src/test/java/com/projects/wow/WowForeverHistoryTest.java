@@ -33,7 +33,8 @@ class WowForeverHistoryTest {
     final Instant t = Instant.ofEpochSecond(100);
     assertTrue(WowForeverHistory.record("booty-full", c, equip(1), t));
     assertFalse(WowForeverHistory.record("booty-full", c, equip(1), t));
-    WowForeverHistory.resetForTest();    assertFalse(WowForeverHistory.record("booty-full", c, equip(1), t));
+    WowForeverHistory.resetForTest(); // restart: dedupe comes from the file
+    assertFalse(WowForeverHistory.record("booty-full", c, equip(1), t));
     assertTrue(WowForeverHistory.record("booty-full", c, equip(2), t));
     final List<String> lines = Files.readAllLines(tmp.resolve("booty-full.jsonl"));
     assertEquals(2, lines.size());
@@ -51,5 +52,28 @@ class WowForeverHistoryTest {
     WowForeverHistory.resetForTest();
     assertFalse(WowForeverHistory.record("x", WowForeverRoster.Char.unseen("x"), equip(1),
         Instant.EPOCH));
+  }
+
+  @Test
+  void failedEquipmentOrProfessionsCallIsNotRecorded(@TempDir final Path tmp) {
+    WowForeverHistory.dir = tmp;
+    WowForeverHistory.resetForTest();
+    final JsonObject p = JsonParser.parseString(PROFILE).getAsJsonObject();
+    final var c = WowForeverRoster.parse("x", p, null, equip(1), null, null);
+    final JsonObject profs = new JsonObject();
+    assertFalse(WowForeverHistory.recordSafely("x", c, equip(1), null, Instant.EPOCH));
+    assertFalse(WowForeverHistory.recordSafely("x", c, null, profs, Instant.EPOCH));
+    assertTrue(WowForeverHistory.recordSafely("x", c, equip(1), profs, Instant.EPOCH));
+  }
+
+  @Test
+  void malformedEquipmentIsSwallowedNotThrown(@TempDir final Path tmp) {
+    WowForeverHistory.dir = tmp;
+    WowForeverHistory.resetForTest();
+    final JsonObject p = JsonParser.parseString(PROFILE).getAsJsonObject();
+    final var c = WowForeverRoster.parse("x", p, null, equip(1), null, null);
+    final JsonObject bad = JsonParser.parseString(
+        "{\"equipped_items\":[{\"item\":{}}]}").getAsJsonObject();
+    assertFalse(WowForeverHistory.recordSafely("x", c, bad, new JsonObject(), Instant.EPOCH));
   }
 }

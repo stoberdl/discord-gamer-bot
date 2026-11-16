@@ -2,6 +2,9 @@ package com.projects.ai;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -26,7 +29,25 @@ public final class EventAutoStarter {
         return t;
       });
 
+  /**
+   * Events already sent a start PATCH, in flight or failed. Each event gets one try: a refused
+   * start (channel override, stage perms) would otherwise retry every 30 s for 6 h and flood the
+   * logs channel with WARNs, and an in-flight PATCH would be sent again. Ids drop out once the
+   * event is no longer SCHEDULED, so the set stays small.
+   */
+  private static final Set<String> ATTEMPTED = ConcurrentHashMap.newKeySet();
+
   private EventAutoStarter() {}
+
+  /** True the first time an event id is claimed, false on every later call. */
+  static boolean claim(final String eventId) {
+    return ATTEMPTED.add(eventId);
+  }
+
+  /** Forget claimed ids that are no longer SCHEDULED events. */
+  static void retainOnly(final Set<String> stillScheduled) {
+    ATTEMPTED.retainAll(stillScheduled);
+  }
 
   public static void start(final JDA jda) {
     SCHED.scheduleAtFixedRate(() -> {
@@ -49,13 +70,21 @@ public final class EventAutoStarter {
 
   private static void tick(final JDA jda) {
     final OffsetDateTime now = OffsetDateTime.now();
+    final Set<String> scheduled = new HashSet<>();
+    for (final Guild guild : jda.getGuilds()) {
+      for (final ScheduledEvent ev : guild.getScheduledEvents()) {
+        if (ev.getStatus() == ScheduledEvent.Status.SCHEDULED) scheduled.add(ev.getId());
+      }
+    }
+    retainOnly(scheduled);
     for (final Guild guild : jda.getGuilds()) {
       if (!guild.getSelfMember().hasPermission(Permission.MANAGE_EVENTS)) continue;
       for (final ScheduledEvent ev : guild.getScheduledEvents()) {
         if (!shouldStart(ev.getStatus(), ev.getStartTime(), ev.getEndTime(), now)) continue;
+        if (!claim(ev.getId())) continue;
         ev.getManager().setStatus(ScheduledEvent.Status.ACTIVE).queue(
             ok -> logger.info("Auto-started event '{}' in {}", ev.getName(), guild.getName()),
-            err -> logger.warn("Failed to auto-start event '{}': {}", ev.getName(),
+            err -> logger.warn("Failed to auto-start event '{}' (no retry): {}", ev.getName(),
                 err.getMessage()));
       }
     }

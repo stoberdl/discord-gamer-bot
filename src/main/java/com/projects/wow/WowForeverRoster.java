@@ -577,7 +577,8 @@ public final class WowForeverRoster {
       final Char c = parse(name, profile.get(), specs, equipment, stats, profs)
           .withExtra(WowForeverExtras.build(slug, profile.get(), specs, stats, profs));
       LAST_GOOD.put(name, c);
-      if (equipment != null) WowForeverHistory.record(slug, c, equipment, Instant.now());
+      // A failed equipment or professions call would log a fake "change"; recordSafely skips it.
+      WowForeverHistory.recordSafely(slug, c, equipment, profs, Instant.now());
       return c;
     } catch (final IOException e) {
       // A timeout is not a 404: show what we knew last time rather than a gray tile.

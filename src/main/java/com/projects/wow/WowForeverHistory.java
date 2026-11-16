@@ -68,6 +68,23 @@ final class WowForeverHistory {
     return j;
   }
 
+  /**
+   * {@link #record} guarded for the roster refresh: skips when the equipment or professions call
+   * failed (either would log a fake "everything removed" change, then a fake "back" change on the
+   * next good refresh), and swallows a RuntimeException from odd API JSON so one character's
+   * history can never fail the whole roster update.
+   */
+  static boolean recordSafely(final String slug, final WowForeverRoster.Char c,
+      final JsonObject equipment, final JsonObject profs, final Instant now) {
+    if (equipment == null || profs == null) return false;
+    try {
+      return record(slug, c, equipment, now);
+    } catch (final RuntimeException e) {
+      logger.warn("WoW Forever history {} skipped: {}", slug, e.toString());
+      return false;
+    }
+  }
+
   /** Appends a line for {@code slug} if it differs from the last one recorded. True if written. */
   static boolean record(final String slug, final WowForeverRoster.Char c,
       final JsonObject equipment, final Instant now) {
