@@ -15,7 +15,13 @@ import net.dv8tion.jda.api.entities.ScheduledEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Starts every Discord scheduled event when its start time arrives, not just the ones the bot
+ * made. Discord never starts events by itself, so a poll every 30 s flips any SCHEDULED event
+ * whose start has passed to ACTIVE. Polling (instead of one timer per event) also survives
+ * restarts and catches events made by hand in the Discord UI. The same poll also ends any ACTIVE
+ * event whose end time has passed (COMPLETED); an event with no end time is left running.
+ */
 public final class EventAutoStarter {
   private static final Logger logger = LoggerFactory.getLogger(EventAutoStarter.class);
 
@@ -37,7 +43,26 @@ public final class EventAutoStarter {
    */
   private static final Set<String> ATTEMPTED = ConcurrentHashMap.newKeySet();
 
+  /** Events already sent an end PATCH; same one-try rule as {@link #ATTEMPTED}. */
+  private static final Set<String> ENDED = ConcurrentHashMap.newKeySet();
+
   private EventAutoStarter() {}
+
+  /** True the first time an event id is claimed for ending, false on every later call. */
+  static boolean claimEnd(final String eventId) {
+    return ENDED.add(eventId);
+  }
+
+  /** Forget end-claimed ids that are no longer ACTIVE events. */
+  static void retainActive(final Set<String> stillActive) {
+    ENDED.retainAll(stillActive);
+  }
+
+  /** Pure decision: should an ACTIVE event with this end time be completed now. */
+  static boolean shouldEnd(final ScheduledEvent.Status status, final OffsetDateTime end,
+      final OffsetDateTime now) {
+    return status == ScheduledEvent.Status.ACTIVE && end != null && !end.isAfter(now);
+  }
 
   /** True the first time an event id is claimed, false on every later call. */
   static boolean claim(final String eventId) {
@@ -71,15 +96,25 @@ public final class EventAutoStarter {
   private static void tick(final JDA jda) {
     final OffsetDateTime now = OffsetDateTime.now();
     final Set<String> scheduled = new HashSet<>();
+    final Set<String> active = new HashSet<>();
     for (final Guild guild : jda.getGuilds()) {
       for (final ScheduledEvent ev : guild.getScheduledEvents()) {
         if (ev.getStatus() == ScheduledEvent.Status.SCHEDULED) scheduled.add(ev.getId());
+        if (ev.getStatus() == ScheduledEvent.Status.ACTIVE) active.add(ev.getId());
       }
     }
     retainOnly(scheduled);
+    retainActive(active);
     for (final Guild guild : jda.getGuilds()) {
       if (!guild.getSelfMember().hasPermission(Permission.MANAGE_EVENTS)) continue;
       for (final ScheduledEvent ev : guild.getScheduledEvents()) {
+        if (shouldEnd(ev.getStatus(), ev.getEndTime(), now) && claimEnd(ev.getId())) {
+          ev.getManager().setStatus(ScheduledEvent.Status.COMPLETED).queue(
+              ok -> logger.info("Auto-ended event '{}' in {}", ev.getName(), guild.getName()),
+              err -> logger.warn("Failed to auto-end event '{}' (no retry): {}", ev.getName(),
+                  err.getMessage()));
+          continue;
+        }
         if (!shouldStart(ev.getStatus(), ev.getStartTime(), ev.getEndTime(), now)) continue;
         if (!claim(ev.getId())) continue;
         ev.getManager().setStatus(ScheduledEvent.Status.ACTIVE).queue(

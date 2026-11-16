@@ -56,4 +56,23 @@ class EventAutoStarterTest {
     assertTrue(EventAutoStarter.claim("a"));
     assertFalse(EventAutoStarter.claim("b"));
   }
+
+  @Test
+  void endsActiveEventOnceEndPasses() {
+    assertTrue(EventAutoStarter.shouldEnd(Status.ACTIVE, NOW, NOW));
+    assertTrue(EventAutoStarter.shouldEnd(Status.ACTIVE, NOW.minusMinutes(3), NOW));
+    assertFalse(EventAutoStarter.shouldEnd(Status.ACTIVE, NOW.plusMinutes(1), NOW));
+    assertFalse(EventAutoStarter.shouldEnd(Status.ACTIVE, null, NOW));
+    assertFalse(EventAutoStarter.shouldEnd(Status.SCHEDULED, NOW.minusMinutes(1), NOW));
+    assertFalse(EventAutoStarter.shouldEnd(Status.COMPLETED, NOW.minusMinutes(1), NOW));
+  }
+
+  @Test
+  void eachEventIsEndedOnlyOnceUntilNoLongerActive() {
+    EventAutoStarter.retainActive(Set.of());
+    assertTrue(EventAutoStarter.claimEnd("x"));
+    assertFalse(EventAutoStarter.claimEnd("x"));
+    EventAutoStarter.retainActive(Set.of());
+    assertTrue(EventAutoStarter.claimEnd("x"));
+  }
 }
