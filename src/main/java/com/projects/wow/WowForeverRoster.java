@@ -178,7 +178,29 @@ public final class WowForeverRoster {
               safeRun(!paused(now, until) && dueForRepost(now, lastRepostMs, px), false));
         }, 60, REFRESH_SECONDS,
         TimeUnit.SECONDS);
+    scheduleDaily();
     logger.info("WoW Forever roster started");
+  }
+
+  
+  private static void scheduleDaily() {
+    final ScheduledExecutorService s = scheduler;
+    if (s == null) return;
+    final long ms = WowForeverDaily.untilNext(java.time.ZonedDateTime.now()).toMillis();
+    s.schedule(() -> {
+      try {
+        final Instant now = Instant.now();
+        final String text = WowForeverDaily.digest(WowForeverHistory.dir,
+            now.minus(java.time.Duration.ofDays(1)), now);
+        final GuildMessageChannel ch = findChannel(jdaRef);
+        if (text != null && ch != null) ch.sendMessage(text).complete();
+        logger.info("WoW Forever daily digest: {}", text == null ? "nothing changed" : "posted");
+      } catch (final RuntimeException e) {
+        logger.warn("WoW Forever daily digest failed: {}", e.toString());
+      } finally {
+        scheduleDaily();
+      }
+    }, ms, TimeUnit.MILLISECONDS);
   }
 
   /** /wow: refresh, post a fresh copy at the bottom, pin it, delete the old one. */
