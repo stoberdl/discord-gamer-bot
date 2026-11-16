@@ -57,7 +57,8 @@ public final class Bot {
       jda =
           JDABuilder.createDefault(botToken)
               .enableIntents(EnumSet.allOf(GatewayIntent.class))
-              .enableCache(CacheFlag.MEMBER_OVERRIDES, CacheFlag.ACTIVITY, CacheFlag.ONLINE_STATUS, CacheFlag.EMOJI)
+              .enableCache(CacheFlag.MEMBER_OVERRIDES, CacheFlag.ACTIVITY, CacheFlag.ONLINE_STATUS, CacheFlag.EMOJI,
+                  CacheFlag.SCHEDULED_EVENTS)
               .setMemberCachePolicy(MemberCachePolicy.ALL)
               .addEventListeners(new CommandListener())
               .addEventListeners(new MessageListener())
@@ -96,6 +97,7 @@ public final class Bot {
       com.projects.ai.PersonaRotation.start();
       com.projects.ai.PersonaMood.start();
       ReminderScheduler.start(jda);
+      com.projects.ai.EventAutoStarter.start(jda);
       StartupMessageQueue.processOnStartup(jda);
       if (resume != null) {
         com.projects.listeners.MessageListener.resumeAfterRebuild(jda, resume);
