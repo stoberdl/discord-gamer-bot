@@ -91,6 +91,7 @@ grouping, unseen entries, no "@". Gap: network and Discord posting are untested.
 
 ## Move-down check logging (2026-11-14)
 Each 30 minute cycle logs `WoW Forever roster check: staying put|moving down: chat under it
+~Npx/780px, M/60 min since last move` (INFO, so it shows in #logs). The hour is counted from the
 live post's own creation time (its snowflake id), so bot restarts no longer reset it.
 
 ## Random enchantments, enchants, and druid forms (2026-11-14)

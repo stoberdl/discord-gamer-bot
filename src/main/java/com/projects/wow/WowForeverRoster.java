@@ -111,7 +111,7 @@ public final class WowForeverRoster {
   static final long REFRESH_SECONDS = 1800;
 
   static final long REPOST_SECONDS = 3600;
-  static final int SCREEN_PX = 650;
+  static final int SCREEN_PX = 780;
   private static final int HISTORY_LIMIT = 50;
   private static final int CHARS_PER_LINE = 100;
   private static final int LINE_PX = 22;
