@@ -183,6 +183,24 @@ class WowForeverRosterTest {
   }
 
   @Test
+  void scheduledMoveNeedsACharacterChangeButSlashAlwaysMoves() {
+    final var a = WowForeverRoster.Char.unseen("Purrscilla");
+    final var b = new WowForeverRoster.Char("Purrscilla", true, 33, "Druid", "Night Elf", null,
+        0, 30, 1_000L, null, null);
+    final String s1 = WowForeverRoster.charState(Map.of("owner", List.of(a)));
+    final String s2 = WowForeverRoster.charState(Map.of("owner", List.of(b)));
+    final String later = WowForeverRoster.charState(Map.of("owner", List.of(
+        new WowForeverRoster.Char("Purrscilla", true, 33, "Druid", "Night Elf", null,
+            0, 30, 2_000L, null, null))));
+    assertEquals(s2, WowForeverRoster.charState(Map.of("owner", List.of(b))), "stable");
+    assertFalse(WowForeverRoster.changedSinceMove(false, s2, s2), "nothing changed: stay");
+    assertTrue(WowForeverRoster.changedSinceMove(false, s2, s1), "level up: move");
+    assertTrue(WowForeverRoster.changedSinceMove(false, later, s2), "new logout: move");
+    assertTrue(WowForeverRoster.changedSinceMove(true, s2, s2), "/wow always moves");
+    assertTrue(WowForeverRoster.changedSinceMove(false, s2, null), "no record yet: move");
+  }
+
+  @Test
   void moveDownPauseHoldsUntilItsEndTime() {
     assertTrue(WowForeverRoster.paused(1_000, 2_000), "before the end: paused");
     assertFalse(WowForeverRoster.paused(2_000, 2_000), "at the end: moves again");

@@ -147,6 +147,26 @@ public final class WowForeverRoster {
   }
   private static volatile long lastRepostMs = System.currentTimeMillis();
 
+  private static String lastMoveState;
+
+  /** Fingerprint of everything the roster shows per character (level, xp, logout, gear, ...). */
+  static String charState(final Map<String, List<Char>> chars) {
+    final List<String> parts = new ArrayList<>();
+    for (final List<Char> list : chars.values()) {
+      for (final Char c : list) {
+        parts.add(c.name() + "|" + c.visible() + "|" + c.level() + "|" + c.spec() + "|"
+            + c.itemLevel() + "|" + c.lastLoginMs() + "|" + c.details() + "|" + c.extra());
+      }
+    }
+    java.util.Collections.sort(parts);
+    return String.join("\n", parts);
+  }
+
+  /** /wow always moves; a scheduled move needs a character change since the last move. */
+  static boolean changedSinceMove(final boolean manual, final String state, final String last) {
+    return manual || last == null || !last.equals(state);
+  }
+
   static final long RETRY_SECONDS = 120;
   static final int MAX_RETRIES = 3;
   private static int retries;
@@ -290,7 +310,7 @@ public final class WowForeverRoster {
     }
   }
 
-  private static String run(final boolean fresh, final boolean manual) {
+  private static String run(boolean fresh, final boolean manual) {
     final JDA jda = jdaRef;
     final GuildMessageChannel channel = findChannel(jda);
     if (channel == null) {
@@ -305,6 +325,11 @@ public final class WowForeverRoster {
         list.add(fetch(name));
       }
       chars.put(o.owner(), list);
+    }
+    final String state = charState(chars);
+    if (fresh && !changedSinceMove(manual, state, lastMoveState)) {
+      logger.info("WoW Forever roster: no character change since last move, editing in place");
+      fresh = false;
     }
     final JsonObject card = buildCard(owners, chars, WowForeverRoster::itemIcon,
         WowForeverRoster::specIcon, WowForeverRoster::renderUrl, Instant.now());
@@ -324,7 +349,12 @@ public final class WowForeverRoster {
     final MessageEmbed embed = image == null
         ? buildEmbed(owners, chars, emojis(jda, chars), Instant.now()) : null;
     try {
+      final String before = messageId;
       final String result = post(jda, channel, fresh, image, embed);
+      if (!java.util.Objects.equals(before, messageId)) {
+        lastMoveState = state;
+        saveState();
+      }
       if (image != null) {
         WowGearPicker.keepRoster(image);
         postPreview(jda, image);
@@ -892,6 +922,7 @@ public final class WowForeverRoster {
       channelId = str(j, "channelId");
       postedImage = j.has("image") && j.get("image").getAsBoolean();
       previewMessageId = str(j, "previewMessageId");
+      lastMoveState = str(j, "moveState");
       // The live post was created by the last move, so its id gives the time of that move; a
       // restart no longer restarts the hour.
       if (messageId != null) lastRepostMs = postedAtMs(messageId);
@@ -907,6 +938,7 @@ public final class WowForeverRoster {
       j.addProperty("channelId", channelId);
       j.addProperty("image", postedImage);
       j.addProperty("previewMessageId", previewMessageId);
+      j.addProperty("moveState", lastMoveState);
       Files.createDirectories(STATE_FILE.getParent());
       Files.writeString(STATE_FILE, GSON.toJson(j));
     } catch (final IOException e) {
