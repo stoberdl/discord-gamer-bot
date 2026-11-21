@@ -178,8 +178,22 @@ test('wow_roster cards show guild, XP, talent split and the hunter pet with its 
   assert.ok(x.petRow.includes('<b>Birdio</b> <span>Lv 23 Bird of Prey</span>'));
   assert.ok(x.petRow.includes('Shadowgale Shriekling'));
   assert.strictEqual(wowCardExtras({ name: 'x', level: 5 }, {}).petRow, '', 'no pet, no row');
+  assert.ok(!x.xp.includes('rested'), 'no logout time, no rested estimate');
   const urls = wowIconUrls({ owners: [{ chars: [{ ...c, race: 'Night Elf', gender: 'Female', cls: 'Hunter' }] }] });
   assert.ok(urls.includes('pet.jpg') && urls.includes('fam.jpg') && urls.includes('bm.jpg'));
+});
+
+test('wow_roster XP bar fills in an estimated rested share from logout time', () => {
+  const { wowCardExtras, wowRestedEst } = require('./render-card.js');
+  const H = 3600000;
+  const c = { name: 'a', level: 23, xp: { cur: 4701, next: 29400 }, last_login: 1000 };
+  assert.strictEqual(wowRestedEst(c, 1000 + 8 * H), 1470, '5% of bar per 8h');
+  assert.strictEqual(wowRestedEst(c, 1000 + 1000 * H), 44100, 'capped at 1.5 bars');
+  assert.strictEqual(wowRestedEst({ ...c, xp: { cur: 0, next: 0 } }, 1000 + 8 * H), 0, 'max level: none');
+  const x = wowCardExtras(c, {}, 1000 + 8 * H);
+  assert.ok(x.xp.includes('~1,470 rested'));
+  assert.ok(x.xp.includes('<u style="left:'), 'rested segment drawn after the XP fill');
+  assert.ok(/width:84\.\d+%"><\/u>/.test(wowCardExtras(c, {}, 1000 + 1000 * H).xp), 'segment stops at the bar end');
 });
 
 test('wow_roster profession rows show tier and icon; no title in the picture', () => {

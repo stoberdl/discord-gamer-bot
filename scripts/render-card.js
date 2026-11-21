@@ -294,15 +294,25 @@ function wowPet(c) {
   return (c.pets || []).find(p => p.active) || (c.pets || [])[0] || null;
 }
 
-function wowCardExtras(c, icons) {
+function wowRestedEst(c, now) {
+  if (!c.xp || !c.xp.next || !c.last_login) return 0;
+  const hours = Math.max(0, ((now || Date.now()) - c.last_login) / 3600000);
+  return Math.round(Math.min(1.5 * c.xp.next, (c.xp.next * 0.05 * hours) / 8));
+}
+
+function wowCardExtras(c, icons, now) {
   const t = wowTalentSplit(c);
   const xp = c.xp && c.xp.next ? Math.min(100, (100 * c.xp.cur) / c.xp.next) : 0;
   const fmt = n => Number(n || 0).toLocaleString('en-US');
+  const rested = wowRestedEst(c, now);
+  const rw = c.xp && c.xp.next ? Math.min(100 - xp, (100 * rested) / c.xp.next) : 0;
+  const restBar = rested > 0 ? `<u style="left:${xp}%;width:${rw}%"></u>` : '';
+  const restTxt = rested > 0 ? ` · ~${fmt(rested)} rested` : '';
   const trees = (c.talent_trees || []).map(x => `<img class="${x.spent ? 'on' : ''}" src="${icons[x.icon] || ''}">`).join('');
   const pet = wowPet(c);
   return {
     guild: c.guild ? `<div class="gld">&lt;${escapeHtml(c.guild)}&gt;</div>` : '',
-    xp: c.xp && c.xp.next ? `<div class="xp"><i style="width:${xp}%"></i><span>XP ${fmt(c.xp.cur)} / ${fmt(c.xp.next)} · ${Math.floor(xp)}%</span></div>` : '',
+    xp: c.xp && c.xp.next ? `<div class="xp"><i style="width:${xp}%"></i>${restBar}<span>XP ${fmt(c.xp.cur)} / ${fmt(c.xp.next)} · ${Math.floor(xp)}%${restTxt}</span></div>` : '',
     talents: trees ? `<div class="meta"><span class="tri">${trees}<b>${t.text}</b>${t.free ? `<em class="free">+${t.free} unspent</em>` : ''}</span></div>` : '',
     petModel: pet && icons[pet.icon] ? `<div class="petm"><img src="${icons[pet.icon]}"></div>` : '',
     petRow: pet ? `<div class="petl">${icons[pet.family_icon] ? `<img src="${icons[pet.family_icon]}">` : ''}`
@@ -339,7 +349,7 @@ function buildWowPanel(c, icons, now) {
   const portrait = icons[wowPortraitUrl(c)] || '';
   // The API only updates on logout, so last_login is really the logout time.
   const seen = c.last_login ? ` · logged out ${wowAgo(c.last_login, now)}` : '';
-  const x = wowCardExtras(c, icons);
+  const x = wowCardExtras(c, icons, now);
   const rend = icons[c.render] ? `<div class="rend${x.petModel ? ' withpet' : ''}"><img src="${icons[c.render]}"></div>` : '';
   return `<div class="p" style="--c:${col}">${rend}${x.petModel}
     <div class="top"><div class="porw">${portrait ? `<img class="por" src="${portrait}">`
@@ -403,6 +413,7 @@ function buildWowRosterHtml(d, icons, now = Date.now()) {
   .gld{font-size:12.5px;color:#ffd27a;margin-top:1px}
   .xp{position:relative;height:13px;margin:9px 0 0;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.12);border-radius:7px;overflow:hidden}
   .xp i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#7a3fd0,#b67cff)}
+  .xp u{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,rgba(80,150,255,.55) 0 6px,rgba(80,150,255,.35) 6px 12px);border-right:2px solid #6fb4ff;box-shadow:inset 0 0 6px rgba(111,180,255,.6)}
   .xp span{position:relative;display:block;text-align:center;font-size:10px;line-height:12px;color:#fff;font-weight:700;text-shadow:0 1px 2px #000}
   .meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
   .meta>span{display:flex;align-items:center;gap:6px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:3px 8px 3px 4px;font-size:13px;color:#ddd}
@@ -1214,6 +1225,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  wowRestedEst,
   buildLaunchOpts, resolveExecPath, renderOnce, closeBrowser, attemptWithDeadline,
   buildWowRosterHtml, wowIconUrls, wowPortraitUrl, cachedBase64, wowRows, wowTalentSplit, wowCardExtras,
   HARD_TIMEOUT_MS, CLOSE_TIMEOUT_MS, ATTEMPT_TIMEOUT_MS, MAX_ATTEMPTS, IMAGE_FETCH_TIMEOUT_MS,
