@@ -297,7 +297,8 @@ function wowPet(c) {
 function wowRestedEst(c, now) {
   if (!c.xp || !c.xp.next || !c.last_login) return 0;
   const hours = Math.max(0, ((now || Date.now()) - c.last_login) / 3600000);
-  return Math.round(Math.min(1.5 * c.xp.next, (c.xp.next * 0.05 * hours) / 8));
+  const m = 1 + 0.04 * Math.max(0, Math.min(5, Number(c.well_rested) || 0));
+  return Math.round(Math.min(1.5 * m * c.xp.next, (c.xp.next * 0.05 * m * hours) / 8));
 }
 
 function wowCardExtras(c, icons, now) {
@@ -388,7 +389,7 @@ function buildWowRosterHtml(d, icons, now = Date.now()) {
     const cols = Math.min(WOW_ROW_CARDS, Math.max(1, n));
     return `<div class="grp" style="width:${cols * 466 + (cols - 1) * 12}px"><div class="gh">${escapeHtml(o.owner)}<span>${n} character`
       + `${n === 1 ? '' : 's'}</span></div><div class="gc">`
-      + `${(o.chars || []).map(c => buildWowPanel(c, icons, now)).join('')}</div></div>`;
+      + `${(o.chars || []).map(c => buildWowPanel(o.well_rested ? { ...c, well_rested: o.well_rested } : c, icons, now)).join('')}</div></div>`;
   };
   const body = wowRows(d.owners).map(r => `<div class="wrow">${r.owners.map(group).join('')}</div>`)
     .join('');

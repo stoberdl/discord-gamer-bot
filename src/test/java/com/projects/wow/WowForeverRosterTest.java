@@ -295,4 +295,13 @@ class WowForeverRosterTest {
     assertTrue(card.getAsJsonArray("owners").get(0).getAsJsonObject().getAsJsonArray("chars").get(0)
         .getAsJsonObject().has("career"), "the original card keeps everything for the pages");
   }
+
+  @Test
+  void parseRosterReadsWellRestedRank() {
+    final var owners = WowForeverRoster.parseRoster(
+        "{\"owners\":[{\"owner\":\"owner\",\"well_rested\":5,\"characters\":[\"A\"]},"
+            + "{\"owner\":\"member5\",\"characters\":[\"B\"]}]}");
+    assertEquals(5, owners.get(0).wellRested());
+    assertEquals(0, owners.get(1).wellRested());
+  }
 }

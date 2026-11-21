@@ -65,7 +65,11 @@ public final class WowForeverRoster {
   private static String channelId;
 
   /** One owner and the character names they listed, in order. */
-  record Owner(String owner, List<String> characters) {}
+  record Owner(String owner, List<String> characters, int wellRested) {
+    Owner(final String owner, final List<String> characters) {
+      this(owner, characters, 0);
+    }
+  }
 
   /** What the API said about one character. {@code visible=false} means a 404 so far. */
   record Char(String name, boolean visible, int level, String cls, String race, String spec,
@@ -528,6 +532,7 @@ public final class WowForeverRoster {
     for (final Owner o : owners) {
       final JsonObject oj = new JsonObject();
       oj.addProperty("owner", o.owner());
+      if (o.wellRested() > 0) oj.addProperty("well_rested", o.wellRested());
       final JsonArray cs = new JsonArray();
       for (final Char c : sorted(chars.getOrDefault(o.owner(), List.of()))) {
         cs.add(charJson(c, itemIcon, specIcon, render));
@@ -891,7 +896,8 @@ public final class WowForeverRoster {
       final JsonObject o = e.getAsJsonObject();
       final List<String> names = new ArrayList<>();
       o.getAsJsonArray("characters").forEach(n -> names.add(n.getAsString()));
-      out.add(new Owner(o.get("owner").getAsString(), names));
+      final int wr = o.has("well_rested") ? o.get("well_rested").getAsInt() : 0;
+      out.add(new Owner(o.get("owner").getAsString(), names, wr));
     }
     return out;
   }

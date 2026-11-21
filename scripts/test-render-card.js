@@ -190,6 +190,11 @@ test('wow_roster XP bar fills in an estimated rested share from logout time', ()
   assert.strictEqual(wowRestedEst(c, 1000 + 8 * H), 1470, '5% of bar per 8h');
   assert.strictEqual(wowRestedEst(c, 1000 + 1000 * H), 44100, 'capped at 1.5 bars');
   assert.strictEqual(wowRestedEst({ ...c, xp: { cur: 0, next: 0 } }, 1000 + 8 * H), 0, 'max level: none');
+  assert.strictEqual(wowRestedEst({ ...c, well_rested: 5 }, 1000 + 8 * H), 1764, 'Well Rested 5/5: +20% rate');
+  assert.strictEqual(wowRestedEst({ ...c, well_rested: 5 }, 1000 + 1000 * H), 52920, 'Well Rested 5/5: +20% cap');
+  const html = require('./render-card.js').buildWowRosterHtml(
+    { owners: [{ owner: 'owner', well_rested: 5, chars: [{ ...c, visible: true, cls: 'Druid' }] }] }, {}, 1000 + 8 * H);
+  assert.ok(html.includes('~1,764 rested'), 'owner rank reaches the card');
   const x = wowCardExtras(c, {}, 1000 + 8 * H);
   assert.ok(x.xp.includes('~1,470 rested'));
   assert.ok(x.xp.includes('<u style="left:'), 'rested segment drawn after the XP fill');
