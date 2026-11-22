@@ -653,7 +653,8 @@ public final class WowForeverRoster {
           ? profile.get("last_login_timestamp").getAsLong() : 0;
       final int level = profile.has("level") ? profile.get("level").getAsInt() : 0;
       final int cur = profile.has("experience") ? profile.get("experience").getAsInt() : 0;
-      final long base = WowRestedTracker.poolAtLogout(slug, logout, level, cur, wellRested);
+      final long base = WowRestedTracker.poolAtLogout(slug, logout, level, cur, wellRested,
+          WowRestedTracker.API);
       if (base > 0) x.addProperty("rested_base", base);
     } catch (final RuntimeException e) {
       logger.warn("WoW rested tracking {} failed: {}", slug, e.toString());
