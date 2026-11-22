@@ -298,7 +298,8 @@ function wowRestedEst(c, now) {
   if (!c.xp || !c.xp.next || !c.last_login) return 0;
   const hours = Math.max(0, ((now || Date.now()) - c.last_login) / 3600000);
   const m = 1 + 0.04 * Math.max(0, Math.min(5, Number(c.well_rested) || 0));
-  return Math.round(Math.min(1.5 * m * c.xp.next, (c.xp.next * 0.05 * m * hours) / 8));
+  const base = Math.max(0, Number(c.rested_base) || 0);
+  return Math.round(Math.min(1.5 * m * c.xp.next, base + (c.xp.next * 0.05 * m * hours) / 8));
 }
 
 function wowCardExtras(c, icons, now) {

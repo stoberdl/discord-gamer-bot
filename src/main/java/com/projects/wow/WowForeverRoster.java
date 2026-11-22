@@ -326,7 +326,7 @@ public final class WowForeverRoster {
     for (final Owner o : owners) {
       final List<Char> list = new ArrayList<>();
       for (final String name : o.characters()) {
-        list.add(fetch(name));
+        list.add(fetch(name, o.wellRested()));
       }
       chars.put(o.owner(), list);
     }
@@ -622,7 +622,7 @@ public final class WowForeverRoster {
     return list;
   }
 
-  private static Char fetch(final String name) {
+  private static Char fetch(final String name, final int wellRested) {
     final String slug = WowForeverApi.slug(name);
     try {
       final Optional<JsonObject> profile = WowForeverApi.profile(slug);
@@ -632,7 +632,8 @@ public final class WowForeverRoster {
       final JsonObject stats = optional(() -> WowForeverApi.statistics(slug));
       final JsonObject profs = optional(() -> WowForeverApi.professions(slug));
       final Char c = parse(name, profile.get(), specs, equipment, stats, profs)
-          .withExtra(WowForeverExtras.build(slug, profile.get(), specs, stats, profs));
+          .withExtra(withRestedBase(slug, WowForeverExtras.build(slug, profile.get(), specs, stats,
+              profs), profile.get(), wellRested));
       LAST_GOOD.put(name, c);
       // A failed equipment or professions call would log a fake "change"; recordSafely skips it.
       WowForeverHistory.recordSafely(slug, c, equipment, profs, Instant.now());
@@ -642,6 +643,22 @@ public final class WowForeverRoster {
       logger.warn("WoW Forever lookup {} failed: {} - using last good data", slug, e.getMessage());
       return orLastGood(name, LAST_GOOD);
     }
+  }
+
+  /** Adds "rested_base" (tracked pool at the last logout, see WowRestedTracker) to the extras. */
+  private static JsonObject withRestedBase(final String slug, final JsonObject x,
+      final JsonObject profile, final int wellRested) {
+    try {
+      final long logout = profile.has("last_login_timestamp")
+          ? profile.get("last_login_timestamp").getAsLong() : 0;
+      final int level = profile.has("level") ? profile.get("level").getAsInt() : 0;
+      final int cur = profile.has("experience") ? profile.get("experience").getAsInt() : 0;
+      final long base = WowRestedTracker.poolAtLogout(slug, logout, level, cur, wellRested);
+      if (base > 0) x.addProperty("rested_base", base);
+    } catch (final RuntimeException e) {
+      logger.warn("WoW rested tracking {} failed: {}", slug, e.toString());
+    }
+    return x;
   }
 
   /** The cached panel for {@code name}, or the gray "not visible yet" tile if there is none. */

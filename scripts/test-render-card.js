@@ -43,7 +43,8 @@ test('attemptWithDeadline rejects a hung attempt instead of waiting on it', asyn
   const { attemptWithDeadline } = require('./render-card.js');
   const puppeteer = require('puppeteer');
   const realLaunch = puppeteer.launch;
-  puppeteer.launch = () => new Promise(() => {});  try {
+  puppeteer.launch = () => new Promise(() => {}); // a launch that never returns
+  try {
     const t0 = Date.now();
     await assert.rejects(attemptWithDeadline('<div class="card"></div>', {}, 200), /exceeded 200ms/);
     assert.ok(Date.now() - t0 < 2000);
@@ -97,7 +98,8 @@ test('closeBrowser SIGKILLs Chromium when the graceful close hangs', async () =>
   // the await sits forever and no timeout in the process can end it.
   let signal = null;
   const browser = {
-    close: () => new Promise(() => {}),    process: () => ({ kill: sig => { signal = sig; } }),
+    close: () => new Promise(() => {}), // never resolves
+    process: () => ({ kill: sig => { signal = sig; } }),
   };
   await closeBrowser(browser);
   assert.strictEqual(signal, 'SIGKILL', 'a stalled close must escalate to SIGKILL');
@@ -105,7 +107,8 @@ test('closeBrowser SIGKILLs Chromium when the graceful close hangs', async () =>
 
 test('closeBrowser survives a browser with no process handle', async () => {
   const browser = { close: () => new Promise(() => {}), process: () => null };
-  await closeBrowser(browser);});
+  await closeBrowser(browser); // must not throw
+});
 
 test('wow_roster groups by owner, ghosts unseen chars, colours gear by quality', () => {
   const { buildWowRosterHtml, wowIconUrls, wowPortraitUrl } = require('./render-card.js');
@@ -192,6 +195,8 @@ test('wow_roster XP bar fills in an estimated rested share from logout time', ()
   assert.strictEqual(wowRestedEst({ ...c, xp: { cur: 0, next: 0 } }, 1000 + 8 * H), 0, 'max level: none');
   assert.strictEqual(wowRestedEst({ ...c, well_rested: 5 }, 1000 + 8 * H), 1764, 'Well Rested 5/5: +20% rate');
   assert.strictEqual(wowRestedEst({ ...c, well_rested: 5 }, 1000 + 1000 * H), 52920, 'Well Rested 5/5: +20% cap');
+  assert.strictEqual(wowRestedEst({ ...c, rested_base: 10000 }, 1000 + 8 * H), 11470, 'carried pool + accrual');
+  assert.strictEqual(wowRestedEst({ ...c, rested_base: 44000 }, 1000 + 8 * H), 44100, 'carried pool still capped');
   const html = require('./render-card.js').buildWowRosterHtml(
     { owners: [{ owner: 'owner', well_rested: 5, chars: [{ ...c, visible: true, cls: 'Druid' }] }] }, {}, 1000 + 8 * H);
   assert.ok(html.includes('~1,764 rested'), 'owner rank reaches the card');
