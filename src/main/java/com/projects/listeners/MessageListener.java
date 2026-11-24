@@ -702,7 +702,24 @@ public final class MessageListener extends ListenerAdapter {
   /** An "r"-family chat trigger: the model it forces (null = normal picking) and the text after it. */
   record RTrigger(String model, String text) {}
 
-  
+  /**
+   * Parses the "r"-family chat triggers, which are the lightweight alternative to @-mentioning R.
+   *
+   *
+   * <ul>
+   *   <li>{@code r <text>} - normal model picking (the o/f/u/t sub-prefixes still apply)
+   *   <li>{@code rh <text>} - forced haiku
+   *   <li>{@code ro <text>} - forced opus (high effort, same as the "o" sub-prefix)
+   *   <li>{@code rs <text>} - forced sonnet
+   * </ul>
+   *
+   * <p>({@code re} is not a chat trigger at all - it stops running claudes, and is handled as its
+   * own command in {@link #onMessageReceived}.)
+   *
+   * <p>Returns null when the message is not one of these, so the caller falls through to the rest
+   * of the triggers. The caller still has to exclude the ready-check forms ("r", "r in 10",
+   * "r at 9"), which are a bare-{@code r} spelling this parser cannot distinguish on its own.
+   */
   /** "R, hi" / "R: hi" / "R? hi" -> "R hi", so a peer bot's opener parses as the R trigger. */
   static String normalisePeerTrigger(final String content) {
     return content == null ? null : content.replaceFirst("^\\s*([Rr])[,:?!.]\\s+", "$1 ");
@@ -723,7 +740,7 @@ public final class MessageListener extends ListenerAdapter {
     return switch (content.substring(0, space).toLowerCase()) {
       case "r" -> new RTrigger(null, text);
       case "rh" -> new RTrigger("haiku", text);
-      case "ro" -> new RTrigger("opus-medium", text);
+      case "ro" -> new RTrigger("opus-high", text);
       case "rs" -> new RTrigger("sonnet", text);
       default -> null;
     };
@@ -816,7 +833,7 @@ public final class MessageListener extends ListenerAdapter {
     final String workingText = mentionText;
 
     final boolean opusGuild = event.isFromGuild() && AiConfig.isOpusGuild(event.getGuild().getId());
-    final String defaultModel = opusGuild ? "opus-medium" : "sonnet";
+    final String defaultModel = opusGuild ? "opus-high" : "sonnet";
 
     final ModelChoice choice = chooseModel(workingText, defaultModel, modelOverride);
     String model = choice.model();
@@ -1539,7 +1556,7 @@ public final class MessageListener extends ListenerAdapter {
 
         // Opus guild = default opus. Otherwise sonnet.
         final boolean opusGuild = AiConfig.isOpusGuild(channel.getGuild().getId());
-        final String model = opusGuild ? "opus" : "sonnet";
+        final String model = opusGuild ? "opus-high" : "sonnet";
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
             "queued-mention", channel.getId(), userId);
         final String preEditFingerprint = com.projects.ai.ChatRebuildTrigger.snapshot(userId);
@@ -2249,7 +2266,8 @@ public final class MessageListener extends ListenerAdapter {
         reviewPrompt.append("Flag any unsupported claims, unconfirmed facts, incomplete answers, or missing context. ");
         reviewPrompt.append("Be specific: cite which parts are unverified. Keep it brief.");
 
-        Thread.sleep(100);        handleAiChat(event, reviewPrompt.toString(), reviewPrompt.toString(), null, jarvisAnswer, "haiku");
+        Thread.sleep(100);        handleAiChat(event, reviewPrompt.toString(), reviewPrompt.toString(), null, jarvisAnswer,
+            BotChainStore.CHAIN_MODEL);
       } catch (final InterruptedException e) {
         Thread.currentThread().interrupt();
       } catch (final Exception e) {

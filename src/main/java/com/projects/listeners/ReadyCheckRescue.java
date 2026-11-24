@@ -158,7 +158,8 @@ public final class ReadyCheckRescue {
         ReadyCheckManager.ensureUserInReadyCheck(checkId, userId);
         ReadyCheckManager.markUserMaybe(checkId, userId);
       }
-      case READY_AT ->          ReadyCheckManager.ensureUserInReadyCheck(checkId, userId);
+      case READY_AT -> // they pick the time with the live check's Ready At button
+          ReadyCheckManager.ensureUserInReadyCheck(checkId, userId);
       case READY -> {
         ReadyCheckManager.ensureUserInReadyCheck(checkId, userId);
         ReadyCheckManager.markUserReady(checkId, userId);
@@ -215,12 +216,14 @@ public final class ReadyCheckRescue {
     synchronized (ReadyCheckRescue.class) {
       final Map<String, Action> running = PENDING.get(key);
       if (running != null) {
-        running.put(user.getId(), action);        return Outcome.QUEUED;
+        running.put(user.getId(), action); // applied when the running rescue finishes
+        return Outcome.QUEUED;
       }
       final long now = System.currentTimeMillis();
       LAST.values().removeIf(t -> now - t > COOLDOWN_MS);
       if (LAST.containsKey(key)) {
-        return Outcome.COOLDOWN;      }
+        return Outcome.COOLDOWN; // a rescue just failed for this message; don't hammer the model
+      }
       final Map<String, Action> waiting = new LinkedHashMap<>();
       waiting.put(user.getId(), action);
       PENDING.put(key, java.util.Collections.synchronizedMap(waiting));
@@ -255,7 +258,8 @@ public final class ReadyCheckRescue {
         liveId = rebuild(rcMessage, tc, user);
       }
       if (liveId != null && !ReadyCheckManager.awaitPosted(liveId, 15_000)) {
-        liveId = null;      }
+        liveId = null; // its message never posted (and it was dropped): don't take clicks or delete
+      }
       ClaudeCliRunner.ChatTurn turn = null;
       DiscordCommandExecutor.Result result = null;
       if (liveId == null) {
@@ -393,7 +397,8 @@ public final class ReadyCheckRescue {
     for (int i = 0; i < blocks.length - 1; i++) {
       final String b = blocks[i].strip();
       if (b.isEmpty() || b.startsWith("⏰") || b.replaceAll("<@!?\\d+>", "").isBlank()) {
-        continue;      }
+        continue; // reminder header or the mention line
+      }
       kept.add(b);
     }
     final Matcher im = INITIATOR.matcher(desc);
@@ -407,7 +412,8 @@ public final class ReadyCheckRescue {
     if (sp < 0) {
       return null;
     }
-    s = s.substring(sp + 1).strip();    for (int i = 0; i < 2 && !s.isEmpty(); i++) {
+    s = s.substring(sp + 1).strip(); // drop the status emoji
+    for (int i = 0; i < 2 && !s.isEmpty(); i++) {
       final List<Member> found = guild.getMembersByEffectiveName(s, true);
       if (found.size() == 1) {
         return found.get(0);
@@ -416,7 +422,8 @@ public final class ReadyCheckRescue {
       if (last < 0) {
         break;
       }
-      s = s.substring(0, last).strip();    }
+      s = s.substring(0, last).strip(); // drop a trailing theme emoji
+    }
     return null;
   }
 
@@ -460,7 +467,8 @@ public final class ReadyCheckRescue {
       }
     });
     if (!roster.status().containsKey(initiatorId)) {
-      check.getReadyUsers().add(initiatorId);    }
+      check.getReadyUsers().add(initiatorId); // as a new check would
+    }
     final String description = roster.description().isBlank()
         ? "**" + initiator.getEffectiveName() + "** started a ready check for "
             + (targets.size() + 1) + " users"
@@ -478,7 +486,8 @@ public final class ReadyCheckRescue {
     try {
       return guild.retrieveMemberById(user.getId()).complete();
     } catch (final Exception ignored) {
-      return null;    }
+      return null; // not a member any more
+    }
   }
 
   /** Last resort: R gets the problem and the names the dead check showed. */
@@ -487,7 +496,7 @@ public final class ReadyCheckRescue {
       final String problem, final Guild guild) throws Exception {
     final String guildId = guild == null ? null : guild.getId();
     final String prompt = prompt(user, action, rcMessage, problem);
-    final String model = guildId != null && AiConfig.isOpusGuild(guildId) ? "opus-medium" : "sonnet";
+    final String model = guildId != null && AiConfig.isOpusGuild(guildId) ? "opus-high" : "sonnet";
     com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.PROGRAMMATIC,
         "ready-check-rescue", channel.getId(), user.getId());
     com.projects.ai.DiscordBridge.setTrigger(rcMessage != null ? rcMessage.getId() : null);

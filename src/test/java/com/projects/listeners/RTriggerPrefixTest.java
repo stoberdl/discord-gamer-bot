@@ -27,7 +27,7 @@ class RTriggerPrefixTest {
   @DisplayName("rh / ro / rs force haiku / opus / sonnet")
   void prefixesForceTheirModel() {
     assertEquals("haiku", MessageListener.parseRTrigger("rh quick question").model());
-    assertEquals("opus-medium", MessageListener.parseRTrigger("ro think hard").model());
+    assertEquals("opus-high", MessageListener.parseRTrigger("ro think hard").model());
     assertEquals("sonnet", MessageListener.parseRTrigger("rs normal one").model());
 
     // Only the prefix is consumed - the rest is the prompt.
@@ -39,7 +39,7 @@ class RTriggerPrefixTest {
   @DisplayName("The prefixes are case-insensitive, like the existing 'R ' trigger")
   void prefixesAreCaseInsensitive() {
     assertEquals("haiku", MessageListener.parseRTrigger("RH yo").model());
-    assertEquals("opus-medium", MessageListener.parseRTrigger("Ro yo").model());
+    assertEquals("opus-high", MessageListener.parseRTrigger("Ro yo").model());
     assertNull(MessageListener.parseRTrigger("R hello").model());
   }
 

@@ -65,7 +65,8 @@ public final class ReactionListener extends ListenerAdapter {
         return;
       }
       if (!ownMessage) {
-        return;      }
+        return; // re-roll / kill vote / build stay limited to R's own messages
+      }
       if (isBuild) {
         final String userName = event.getUser() != null ? event.getUser().getName() : "?";
         LeagueMatchTracker.handleBuildReaction(message.getId(), event.getChannel(), userName);
@@ -83,7 +84,8 @@ public final class ReactionListener extends ListenerAdapter {
   public void onMessageReactionRemove(final MessageReactionRemoveEvent event) {
     if (!event.isFromGuild()
         || event.getUserIdLong() == event.getJDA().getSelfUser().getIdLong()) {
-      return;    }
+      return; // bot clearing its own marker after answering is not a cancel
+    }
     if (Starboard.isStar(event.getEmoji().getName())) {
       event.retrieveMessage().queue(Starboard::onStar,
           err -> logger.debug("[STARBOARD] could not retrieve message: {}", err.getMessage()));
@@ -169,7 +171,7 @@ public final class ReactionListener extends ListenerAdapter {
             + " and they can't be voted out.").queue();
       }
       case COUNTED -> refreshFooter(message, persona);
-      default -> {  }
+      default -> { /* duplicate vote or already dead: the footer already says the truth */ }
     }
   }
 
@@ -220,7 +222,8 @@ public final class ReactionListener extends ListenerAdapter {
   private void handleReroll(final MessageReactionAddEvent event, final Message message) {
     final String sessionId = ChatSessionStore.get(message.getId());
     if (sessionId == null) {
-      return;    }
+      return; // not a chat-session message (or mapping lost) — ignore silently
+    }
     final String userId = event.getUserId();
     final String userName = event.getUser() != null ? event.getUser().getName() : userId;
     logger.info("[REACT] {} re-rolled R message {} in #{} (session {})",
@@ -238,7 +241,7 @@ public final class ReactionListener extends ListenerAdapter {
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
             "reroll-reaction", event.getChannel().getId(), userId);
         final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
-            REROLL_NUDGE, "opus-medium", AiConfig.getChatToolsFlag(userId), null, userId,
+            REROLL_NUDGE, "opus-high", AiConfig.getChatToolsFlag(userId), null, userId,
             sessionId, null, event.getChannel().getId(),
             event.isFromGuild() ? event.getGuild().getId() : null);
         ChatSessionStore.putChannelSession(event.getChannel().getId(), turn.sessionId());
@@ -253,7 +256,7 @@ public final class ReactionListener extends ListenerAdapter {
           }
         }
         if (result.hasText() && !result.text().isBlank()) {
-          ConversationLogger.logResponse("[reroll] " + result.text(), "opus-medium");
+          ConversationLogger.logResponse("[reroll] " + result.text(), "opus-high");
           String text = PersonaStore.appendPersonaFooter(result.text(), turn.sessionId());
           if (text.length() > MAX_DISCORD_LENGTH) {
             text = text.substring(0, MAX_DISCORD_LENGTH);

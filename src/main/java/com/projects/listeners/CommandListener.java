@@ -560,8 +560,7 @@ public class CommandListener extends ListenerAdapter {
 
     // Match the mention path's default model: opus for opus guilds, sonnet elsewhere / in DMs.
     final boolean opusGuild = fromGuild && com.projects.botconfig.AiConfig.isOpusGuild(guildId);
-    final String model = opusGuild ? "opus-medium" : "sonnet";
-
+    final String model = opusGuild ? "opus-high" : "sonnet";
     Thread.startVirtualThread(() -> {
       try {
         final String allowedTools = com.projects.botconfig.AiConfig.getChatToolsFlag(userId);

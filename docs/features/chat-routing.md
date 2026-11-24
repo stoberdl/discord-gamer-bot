@@ -82,13 +82,6 @@ usage/limits), [discord-tools.md](discord-tools.md) (`DiscordCommandExecutor.par
      `lastReplyAt = now + delay`.
 8. Denied -> `[BOT-CHAIN] ignoring ...` INFO, return (`:194-198`). Allowed -> INFO with turn count.
 9. Guild only: the turn is logged to the conversation log as `"<name> [bot]"` (`:205-208`).
-    From there it follows §4.6 with `botInvoked = true`:
-    - Avatar commands are skipped (`:893`).
-    - `ADJOURN_NOTE` is prepended to the prompt (`:1217-1219`).
-    - Tools come from `BotChainStore.chainTools(channelId)` (`:1262-1264`). That is read-only tools, plus `Bash` only when
-      the last human to speak in the channel within 15 min passes `AiConfig.canUseShell`
-      (`BotChainStore.java:248-258`).
-    - Every `%%CMD{...}%%` is stripped before `parseAndExecute` (`:1377-1378`).
 
 The peer path never runs OpSecFilter, the conversation-log write for humans, or `humanActivity`.
 
@@ -131,6 +124,7 @@ First match wins (`:294-453`):
 | 9 | `ChatSessionStore.hasPendingAsk(channel, user)` | `handleBotMention(event)`. The user's next message counts as the answer. |
 | 10 | @-mentions R | `handleBotMention(event)`. |
 | 11 | `ReadyCheckIntentDetector.relativeReadyMinutes(content)` non-null ("R in 25 for either", "r up in 10") | `handleRMessage(event, "in", minutes)`. See [ready-check.md](ready-check.md). |
+| 12 | `parseRTrigger` non-null **and** content does not match `R_PATTERN` | `handleBotMention(event, text, model)`: `r` = normal model, `rh` = haiku, `ro` = opus-high, `rs` = sonnet. |
 | 13 | content length > 100 | return. |
 | 14 | `R_PATTERN` (`^[rR](?:\s+(in\|at)\s+([\w:.,\s]{1,50}))?$`) with a timezone token in the time (`hasTimezoneToken`) | `handleBotMention(event, ReadyCheckIntentDetector.detectionDirective(content, userZone))`, which is an agent-resolved ready check. |
 | 15 | `R_PATTERN` otherwise | `handleRMessage(event, type, value)`. Owned by [ready-check.md](ready-check.md). |
@@ -451,6 +445,7 @@ pre-restart R message falls through the ladder: the session lookup at row 7 fail
 
 - `RTriggerPrefixTest`: `r/rh/ro/rs` parsing, case-insensitivity, `re`/`ree`/bare forms not triggers, `r in 10`
   parsed (the caller excludes it), `startsNewReadyCheck` allowlist, peer punctuation normalisation.
+- `ChatModelChoiceTest`: chain override = opus-high beats prefixes; `o/u/t/f` prefixes and stripping.
 - `ForwardedMessageTest`: text, attachment-only (image surfaced), embed, multi-snapshot ordering, FORWARD ref
   without snapshots, normal message.
 - `BotChainStoreTest`: allowlist, turn cap + hard stop, human reset, duplicate stop, CMD stripping + CHAIN_TOOLS,

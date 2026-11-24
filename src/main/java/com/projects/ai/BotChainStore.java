@@ -23,7 +23,7 @@ public final class BotChainStore {
   private static final Logger logger = LoggerFactory.getLogger(BotChainStore.class);
 
   
-  public static final String CHAIN_MODEL = "haiku";
+  public static final String CHAIN_MODEL = "opus-high";
 
   /** A chain with no reply for this long is considered over; the next peer message starts a new one. */
   static final long CHAIN_IDLE_RESET_MS = 30 * 60 * 1000L;
