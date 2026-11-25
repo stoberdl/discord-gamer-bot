@@ -155,13 +155,24 @@ final class WowForeverApi {
           HttpResponse.BodyHandlers.ofString());
       if (r.statusCode() == 404) return Optional.empty();
       if (r.statusCode() == 401) {
-        tokenExpires = Instant.EPOCH;      }
+        tokenExpires = Instant.EPOCH; // force a fresh token next call
+      }
       if (r.statusCode() != 200) throw new IOException("HTTP " + r.statusCode() + " for " + path);
       return Optional.of(JsonParser.parseString(r.body()).getAsJsonObject());
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IOException("interrupted", e);
     }
+  }
+
+  /** Bearer token for other WoW Forever calls (WowPrices: auction snapshot). */
+  static String bearerToken() throws IOException, InterruptedException {
+    return token();
+  }
+
+  /** A caller got 401: fetch a fresh token next time. */
+  static synchronized void tokenRejected() {
+    tokenExpires = Instant.EPOCH;
   }
 
   private static synchronized String token() throws IOException, InterruptedException {

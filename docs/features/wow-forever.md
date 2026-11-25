@@ -147,4 +147,7 @@ live post's own creation time (its snowflake id), so bot restarts no longer rese
 - Professions page (`professionsHtml`): per profession tier badge, skill bar, cap advice ("At the
   Expert cap: train Artisan (level 35)"), next profession achievement progress, and a recipe grid.
 
-## Item prices (TSM public data, 2026-11-25)
+## Item prices (2026-11-25)
+- Chat: `rules/wow-forever-prices.md` sets the reply format (tier code block or one line per item, one optional
+  takeaway line, `-# ... updated` last line).
+- Fresher than hourly is impossible from outside the game: Blizzard only publishes hourly snapshots.
