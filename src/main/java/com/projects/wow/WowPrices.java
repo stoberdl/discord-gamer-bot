@@ -68,7 +68,8 @@ public final class WowPrices {
 
   private static volatile Map<Integer, Tsm> tsm = Map.of();
   private static volatile Map<Integer, List<Tier>> live = Map.of();
-  private static volatile Map<Integer, long[]> liveCounts = Map.of();  private static volatile Instant snapshot = null;
+  private static volatile Map<Integer, long[]> liveCounts = Map.of();   // id -> {qty, auctions}
+  private static volatile Instant snapshot = null;
   private static volatile Instant tsmFetched = Instant.EPOCH;
   private static ScheduledExecutorService scheduler;
   private static final HttpClient HTTP = HttpClient.newBuilder()
@@ -147,12 +148,14 @@ public final class WowPrices {
     final HttpResponse<String> r = blizzard(AH_URL + NS);
     final Instant lm = r.headers().firstValue("Last-Modified")
         .map(s -> ZonedDateTime.parse(s, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()).orElse(Instant.now());
-    if (lm.equals(snapshot)) return;    final List<JsonObject> auctions = new ArrayList<>();
+    if (lm.equals(snapshot)) return;                                   // same snapshot as last time
+    final List<JsonObject> auctions = new ArrayList<>();
     addAuctions(r.body(), auctions);
     try {
       final HttpResponse<String> c = blizzard(AH_URL + "/commodities" + NS);
       addAuctions(c.body(), auctions);
-    } catch (IOException ignored) { }    if (auctions.isEmpty()) throw new IOException("snapshot has no listings");
+    } catch (IOException ignored) { }                                  // Forever has no separate commodities AH
+    if (auctions.isEmpty()) throw new IOException("snapshot has no listings");
     build(auctions);
     snapshot = lm;
     write();
@@ -312,7 +315,7 @@ public final class WowPrices {
 
   // ---------- CSV for R ----------
 
-  private static String csv(final String s) {
+  static String csv(final String s) {
     return s.contains(",") || s.contains("\"") || s.contains("|") ? "\"" + s.replace("\"", "\"\"") + "\"" : s;
   }
 
@@ -329,12 +332,13 @@ public final class WowPrices {
       final String tiers = p.tiers().isEmpty() ? "none listed"
           : String.join(" | ", tierLines(p.tiers(), MAX_TIERS).split("\n")).replaceAll(" {2,}", " ").trim();
       sb.append(id).append(',').append(csv(p.name())).append(',').append(p.lowest()).append(',')
-          .append(gold(p.lowest())).append(',').append(p.listed()).append(',').append(p.auctions()).append(',')
+          // gold() writes "1,980g 00s" past 999g; quote it or the row shifts a column (Plans: Lionheart Helm, 11-25)
+          .append(csv(gold(p.lowest()))).append(',').append(p.listed()).append(',').append(p.auctions()).append(',')
           .append(csv(tiers)).append(',').append(t == null ? -1 : t.regionAvgSale()).append(',')
-          .append(t == null ? "-" : gold(t.regionAvgSale())).append(',')
+          .append(t == null ? "-" : csv(gold(t.regionAvgSale()))).append(',')
           .append(t == null ? "-" : perDay(t.soldPerDay())).append(',')
           .append(t == null || t.saleRate() < 0 ? "-" : Math.round(t.saleRate() * 100) + "%").append(',')
-          .append(t == null ? "-" : gold(t.market())).append(',').append(upd).append('\n');
+          .append(t == null ? "-" : csv(gold(t.market()))).append(',').append(upd).append('\n');
     }
     Files.createDirectories(OUT.getParent());
     final Path tmp = OUT.resolveSibling(OUT.getFileName() + ".tmp");

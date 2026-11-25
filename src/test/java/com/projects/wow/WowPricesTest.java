@@ -69,4 +69,10 @@ class WowPricesTest {
     assertEquals("~71/day", WowPrices.perDay(m.get(12363).soldPerDay()));
     assertEquals("~0.6/day", WowPrices.perDay(0.646));
   }
+
+  @Test
+  void bigGoldIsQuotedInCsv() {
+    assertEquals("\"1,980g 00s\"", WowPrices.csv(WowPrices.gold(19_800_000)));
+    assertEquals(List.of("12717", "1,980g 00s", "2"), WowPrices.fields("12717," + WowPrices.csv(WowPrices.gold(19_800_000)) + ",2"));
+  }
 }
