@@ -150,4 +150,5 @@ live post's own creation time (its snowflake id), so bot restarts no longer rese
 ## Item prices (2026-11-25)
 - Chat: `rules/wow-forever-prices.md` sets the reply format (tier code block or one line per item, one optional
   takeaway line, `-# ... updated` last line).
+- Tests: `src/test/java/com/projects/wow/WowPricesTest.java`, `WowPriceAlertsTest.java`.
 - Fresher than hourly is impossible from outside the game: Blizzard only publishes hourly snapshots.

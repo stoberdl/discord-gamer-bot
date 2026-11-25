@@ -113,6 +113,7 @@ public final class Bot {
       com.projects.listeners.Starboard.start(jda);
       com.projects.gameserver.EnshroudedStatusMonitor.start(jda);
       com.projects.wow.WowForeverRoster.start(jda);
+      com.projects.wow.WowPriceAlerts.start(jda);
       com.projects.wow.WowPrices.start();
     } catch (final InterruptedException e) {
       logger.error("Bot startup was interrupted: ", e);

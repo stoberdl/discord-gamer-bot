@@ -157,6 +157,10 @@ public final class WowPrices {
     snapshot = lm;
     write();
     logger.info("WoW prices: AH snapshot {} - {} listings, {} items", lm, auctions.size(), live.size());
+    try {
+      WowPriceAlerts.check();    } catch (Exception e) {
+      logger.warn("WoW price alerts: check failed: {}", e.toString());
+    }
   }
 
   private static HttpResponse<String> blizzard(final String url) throws IOException, InterruptedException {

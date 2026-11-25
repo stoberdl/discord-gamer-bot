@@ -264,6 +264,18 @@ public final class DiscordCommandExecutor {
           case "flair_remove_word" -> resultText = executeFlairRemoveWord(cmd);
           case "flair_list_words" -> resultText = executeFlairListWords();
 
+          case "price_alert" -> resultText = com.projects.wow.WowPriceAlerts.add(
+              cmd.has("item") ? cmd.get("item").getAsString() : null,
+              cmd.has("below") ? cmd.get("below").getAsString() : null,
+              cmd.has("user_id") ? cmd.get("user_id").getAsString()
+                  : requestingUser != null ? requestingUser.getId() : null,
+              cmd.has("channel_id") ? cmd.get("channel_id").getAsString() : channelId);
+          case "price_alert_list" -> resultText = com.projects.wow.WowPriceAlerts.list(
+              requestingUser != null ? requestingUser.getId() : null);
+          case "price_alert_remove" -> resultText = com.projects.wow.WowPriceAlerts.remove(
+              cmd.has("item") ? cmd.get("item").getAsString() : null,
+              requestingUser != null ? requestingUser.getId() : null);
+
           // === TOKEN STATS FOOTER ===
           case "token_footer" -> resultText = executeTokenFooter(cmd);
 
