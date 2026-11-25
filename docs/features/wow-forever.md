@@ -146,3 +146,5 @@ live post's own creation time (its snowflake id), so bot restarts no longer rese
   `<slug>-exploration.png`.
 - Professions page (`professionsHtml`): per profession tier badge, skill bar, cap advice ("At the
   Expert cap: train Artisan (level 35)"), next profession achievement progress, and a recipe grid.
+
+## Item prices (TSM public data, 2026-11-25)

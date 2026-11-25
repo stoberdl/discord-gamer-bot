@@ -58,6 +58,7 @@ public class CommandListener extends ListenerAdapter {
       case "enshrouded" -> handleEnshrouded(event);
       case "listemoji" -> handleListEmoji(event);
       case "wow" -> handleWow(event);
+      case "price" -> handlePrice(event);
       case "member9" -> handleAsk(event);
       default -> {}
     }
@@ -198,6 +199,38 @@ public class CommandListener extends ListenerAdapter {
     event.deferReply(true).queue();
     com.projects.wow.WowForeverRoster.repost()
         .thenAccept(msg -> event.getHook().editOriginal(msg).queue());
+  }
+
+  private void handlePrice(final SlashCommandInteractionEvent event) {
+    final String typed = event.getOption("item", "", OptionMapping::getAsString);
+    if (!com.projects.wow.WowPrices.loaded()) {
+      event.reply("Prices are still loading from TSM, try again in a minute.").setEphemeral(true).queue();
+      return;
+    }
+    com.projects.wow.WowPrices.Price p = null;
+    if (typed.startsWith("id:")) {
+      try { p = com.projects.wow.WowPrices.byId(Integer.parseInt(typed.substring(3))); } catch (NumberFormatException ignored) { }
+    }
+    if (p == null) {
+      final var hits = com.projects.wow.WowPrices.search(typed, 1);
+      if (!hits.isEmpty()) p = hits.get(0);
+    }
+    if (p == null) {
+      event.reply("No TSM price for \"" + typed + "\" on WoW Forever.").setEphemeral(true).queue();
+      return;
+    }
+    event.replyEmbeds(com.projects.wow.WowPrices.embed(p)).queue();
+  }
+
+  @Override
+  public void onCommandAutoCompleteInteraction(
+      @NotNull final net.dv8tion.jda.api.events.interaction.command.CommandAutoCompleteInteractionEvent event) {
+    if (!"price".equals(event.getName())) return;
+    final var choices = com.projects.wow.WowPrices.search(event.getFocusedOption().getValue(), 25).stream()
+        .map(p -> new net.dv8tion.jda.api.interactions.commands.Command.Choice(
+            p.name().length() > 100 ? p.name().substring(0, 100) : p.name(), "id:" + p.id()))
+        .toList();
+    event.replyChoices(choices).queue(null, e -> { });
   }
 
   private void handleRandomGame(final SlashCommandInteractionEvent event) {

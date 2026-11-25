@@ -64,3 +64,7 @@ data/rivals_meta_cache.json.tmp
 # rolling bot log (src/main/resources/logback.xml)
 logs/bot.log
 logs/bot.*.log.gz
+
+# TSM WoW Forever prices, refreshed hourly by WowPrices (~500KB, rewritten every hour)
+data/wow_forever_prices.csv
+data/wow_forever_prices.csv.tmp
