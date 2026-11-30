@@ -100,8 +100,10 @@ class WowRestedTrackerTest {
     final Fake api = new Fake();
     api.done = Set.of(1);
     WowRestedTracker.poolAtLogout("y", 1000, 23, 4701, 0, api);
-    api.done = null;    assertEquals(0, WowRestedTracker.poolAtLogout("y", 1000 + 8 * H, 23, 9701, 0, api));
-    api.done = Set.of(1, 2);    assertEquals(1470, WowRestedTracker.poolAtLogout("y", 1000 + 16 * H, 23, 9701, 0, api));
+    api.done = null; // API down: quest xp unknown, the gain all counts as kills this time
+    assertEquals(0, WowRestedTracker.poolAtLogout("y", 1000 + 8 * H, 23, 9701, 0, api));
+    api.done = Set.of(1, 2); // back up: quest 2 still diffs against the list from before
+    assertEquals(1470, WowRestedTracker.poolAtLogout("y", 1000 + 16 * H, 23, 9701, 0, api));
   }
 
   @Test
@@ -139,5 +141,21 @@ class WowRestedTrackerTest {
     WowRestedTracker.migrate(s);
     assertEquals(3021, s.getAsJsonObject("chars").getAsJsonObject("tug").get("cur").getAsInt());
     assertEquals(1, s.keySet().size());
+  }
+
+  @Test
+  void everyLogoutIsLoggedForReplay() {
+    final var o = new com.google.gson.JsonObject();
+    com.google.gson.JsonArray log = null;
+    for (int i = 0; i < WowRestedTracker.LOG_KEEP + 5; i++) {
+      log = WowRestedTracker.appendLog(o, new WowRestedTracker.Snap(i, 10L * i, 23, i), 7);
+      o.add("log", log);
+    }
+    assertEquals(WowRestedTracker.LOG_KEEP, log.size());
+    assertEquals(5, log.get(0).getAsJsonObject().get("logout").getAsLong());
+    final var last = log.get(log.size() - 1).getAsJsonObject();
+    assertEquals(10L * (WowRestedTracker.LOG_KEEP + 4), last.get("pool").getAsLong());
+    assertEquals(7, last.get("quest_xp").getAsLong());
+    assertEquals(1, WowRestedTracker.appendLog(null, new WowRestedTracker.Snap(1, 0, 23, 0), 0).size());
   }
 }

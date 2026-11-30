@@ -111,7 +111,8 @@ final class WowRestedTracker {
     // Quests are fetched only when there is a new logout to account for.
     final Set<Integer> quests = src.completedQuests(slug);
     final Set<Integer> before = o == null ? null : ids(o.get("quests"));
-    final Snap s = advance(prev, logoutMs, level, cur, questXp(before, quests, src), wellRested);
+    final long qxp = questXp(before, quests, src);
+    final Snap s = advance(prev, logoutMs, level, cur, qxp, wellRested);
     final JsonObject j = new JsonObject();
     j.addProperty("logout", s.logoutMs());
     j.addProperty("pool", s.pool());
@@ -124,9 +125,28 @@ final class WowRestedTracker {
       new TreeSet<>(keep).forEach(a::add);
       j.add("quests", a);
     }
+    j.add("log", appendLog(o, s, qxp));
     chars().add(slug, j);
     save();
     return s.pool();
+  }
+
+  static final int LOG_KEEP = 60;
+
+  /** The character's per-logout log with this logout appended, oldest dropped past LOG_KEEP. */
+  static JsonArray appendLog(final JsonObject o, final Snap s, final long questXp) {
+    final JsonArray old = o != null && o.has("log") && o.get("log").isJsonArray()
+        ? o.getAsJsonArray("log") : new JsonArray();
+    final JsonArray out = new JsonArray();
+    for (int i = Math.max(0, old.size() + 1 - LOG_KEEP); i < old.size(); i++) out.add(old.get(i));
+    final JsonObject e = new JsonObject();
+    e.addProperty("logout", s.logoutMs());
+    e.addProperty("level", s.level());
+    e.addProperty("cur", s.cur());
+    e.addProperty("quest_xp", questXp);
+    e.addProperty("pool", s.pool());
+    out.add(e);
+    return out;
   }
 
   private static Set<Integer> ids(final JsonElement e) {
@@ -221,7 +241,8 @@ final class WowRestedTracker {
     public int questXp(final int questId) {
       try {
         final var r = WowForeverApi.staticData("/data/wow/quest/" + questId);
-        if (r.isEmpty()) return -1;        final JsonObject q = r.get();
+        if (r.isEmpty()) return -1; // unknown quest: not cached, counts as 0 this time
+        final JsonObject q = r.get();
         return q.has("rewards") && q.getAsJsonObject("rewards").has("experience")
             ? q.getAsJsonObject("rewards").get("experience").getAsInt() : 0;
       } catch (final IOException | RuntimeException e) {
