@@ -15,7 +15,13 @@ import java.util.TreeSet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Carries each character's estimated rested pool from one logout to the next, so the roster's
+ * rested estimate is not reset to zero every login.
+ *
+ *
+ *
+ */
 final class WowRestedTracker {
   private static final Logger logger = LoggerFactory.getLogger(WowRestedTracker.class);
   private static final Gson GSON = new GsonBuilder().create();
@@ -75,7 +81,7 @@ final class WowRestedTracker {
     final long accrued = Math.round(next(prev.level()) * 0.05 * mult(wellRested) * hours / 8);
     final long before = Math.min(cap(prev.level(), wellRested), prev.pool() + accrued);
     final long killXp = Math.max(0, gained(prev.level(), prev.cur(), level, cur) - questXp);
-    final long pool = Math.max(0, Math.min(cap(level, wellRested), before - killXp / 2));
+    final long pool = Math.max(0, Math.min(cap(level, wellRested), before - killXp));
     return new Snap(logoutMs, pool, level, cur);
   }
 

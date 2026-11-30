@@ -85,7 +85,8 @@ async function prefetchIcons(sections) {
     if (s.champions && Array.isArray(s.champions)) {
       for (const c of s.champions) {
         if (c.icon_url && !iconMap[c.icon_url]) {
-          iconMap[c.icon_url] = null;          promises.push(
+          iconMap[c.icon_url] = null; // mark as pending
+          promises.push(
             toBase64(c.icon_url).then(b64 => { iconMap[c.icon_url] = b64; })
           );
         }
@@ -236,13 +237,13 @@ async function cachedBase64(url, maxAgeMs = Infinity) {
   try {
     if (Date.now() - fs.statSync(file).mtimeMs > maxAgeMs) throw new Error('stale');
     return fs.readFileSync(file, 'utf8');
-  } catch (e) {  }
+  } catch (e) { /* not cached yet */ }
   const b64 = await toBase64(url);
   if (b64) {
     try {
       fs.mkdirSync(ICON_CACHE_DIR, { recursive: true });
       fs.writeFileSync(file, b64);
-    } catch (e) {  }
+    } catch (e) { /* cache is best effort */ }
   }
   return b64;
 }
@@ -1131,7 +1132,7 @@ async function closeBrowser(browser) {
   const killed = new Promise(resolve => {
     timer = setTimeout(() => {
       console.error('browser.close() stalled - SIGKILLing Chromium');
-      try { if (proc) proc.kill('SIGKILL'); } catch (e) {  }
+      try { if (proc) proc.kill('SIGKILL'); } catch (e) { /* already gone */ }
       resolve();
     }, CLOSE_TIMEOUT_MS);
   });
@@ -1174,13 +1175,14 @@ async function attemptWithDeadline(html, launchOpts, ms) {
   const deadline = new Promise((_, reject) => {
     timer = setTimeout(() => {
       if (activeBrowser) {
-        try { activeBrowser.process().kill('SIGKILL'); } catch (e) {  }
+        try { activeBrowser.process().kill('SIGKILL'); } catch (e) { /* already gone */ }
       }
       reject(new Error(`attempt exceeded ${ms}ms`));
     }, ms);
   });
   const attempt = renderOnce(html, launchOpts);
-  attempt.catch(() => {});  try {
+  attempt.catch(() => {}); // a late rejection after the deadline must not crash node
+  try {
     return await Promise.race([attempt, deadline]);
   } finally {
     clearTimeout(timer);
@@ -1210,7 +1212,7 @@ if (require.main === module) {
   const watchdog = setTimeout(() => {
     console.error(`Card render exceeded ${HARD_TIMEOUT_MS}ms - aborting`);
     if (activeBrowser) {
-      try { activeBrowser.process().kill('SIGKILL'); } catch (e) {  }
+      try { activeBrowser.process().kill('SIGKILL'); } catch (e) { /* already gone */ }
     }
     process.exit(1);
   }, HARD_TIMEOUT_MS);

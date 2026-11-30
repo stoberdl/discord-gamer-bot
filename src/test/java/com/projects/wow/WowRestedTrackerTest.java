@@ -46,15 +46,17 @@ class WowRestedTrackerTest {
   }
 
   @Test
-  void killXpSpendsHalfOfIt() {
+  void killXpSpendsAllOfIt() {
     final var prev = new WowRestedTracker.Snap(0, 10000, 23, 4701);
-    assertEquals(9470, WowRestedTracker.advance(prev, 8 * H, 23, 8701, 0, 0).pool());
+    // +4000 kill xp burns 4000 rested.
+    assertEquals(7470, WowRestedTracker.advance(prev, 8 * H, 23, 8701, 0, 0).pool());
   }
 
   @Test
   void questXpDoesNotEatRested() {
     final var prev = new WowRestedTracker.Snap(0, 10000, 23, 4701);
-    assertEquals(10970, WowRestedTracker.advance(prev, 8 * H, 23, 8701, 3000, 0).pool());
+    // +4000 gained, 3000 of it quests: 1000 kill xp burns 1000.
+    assertEquals(10470, WowRestedTracker.advance(prev, 8 * H, 23, 8701, 3000, 0).pool());
     // Quest xp above the gain never adds rested back.
     assertEquals(11470, WowRestedTracker.advance(prev, 8 * H, 23, 8701, 9000, 0).pool());
   }
@@ -83,11 +85,13 @@ class WowRestedTrackerTest {
     final Fake api = new Fake();
     api.done = Set.of(1);
     assertEquals(0, WowRestedTracker.poolAtLogout("x", 1000, 23, 4701, 0, api));
+    // Next session: quest 2 (3000 xp) done, 4000 gained -> 1000 kill xp burns 1000 of the
+    // 1470 accrued over 8h.
     api.done = Set.of(1, 2);
-    assertEquals(470, WowRestedTracker.poolAtLogout("x", 1000 + 8 * H, 23, 9701, 0, api));
+    assertEquals(470, WowRestedTracker.poolAtLogout("x", 1000 + 8 * H, 23, 8701, 0, api));
     // Same logout again: no new quest lookups, same pool.
     final int before = api.lookups;
-    assertEquals(470, WowRestedTracker.poolAtLogout("x", 1000 + 8 * H, 23, 9701, 0, api));
+    assertEquals(470, WowRestedTracker.poolAtLogout("x", 1000 + 8 * H, 23, 8701, 0, api));
     assertEquals(before, api.lookups);
   }
 
