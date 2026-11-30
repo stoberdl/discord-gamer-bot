@@ -9,7 +9,7 @@
 #   discord search "<text>" [limit]     search recent conversation history for text
 #   discord fetch <message_id>          fetch one message by id (from logs, else live)
 #   discord history [limit]             last N messages of the current channel (default 20)
-#   discord get-image <message_id|url>  download an image to a local file (then Read it)
+#   discord get-image <message_id|url|message link>  download an image (a discord.com/channels/... link opens that channel if you can see it)
 #   discord run '<command-json>'        run any Discord action (react, pin, roles, moderation...)
 #   discord lol <op> ['<json-args>']    live League lookups (Riot API / ddragon / lolalytics)
 #                                       ops: account rank matches match timeline build item champion active mastery

@@ -290,14 +290,49 @@ public final class DiscordBridge {
    * (fetches the message live and takes its first image attachment / embed image) or a direct
    * {@code url}. Returns the local temp-file path.
    */
+  private static final java.util.regex.Pattern MESSAGE_LINK = java.util.regex.Pattern.compile(
+      "https?://(?:ptb\\.|canary\\.)?discord(?:app)?\\.com/channels/(\\d+)/(\\d+)/(\\d+)");
+
+  /** {guildId, channelId, messageId} of a Discord message link, or null if it is not one. */
+  static String[] parseMessageLink(final String url) {
+    if (url == null) {
+      return null;
+    }
+    final java.util.regex.Matcher m = MESSAGE_LINK.matcher(url.trim());
+    return m.find() ? new String[] {m.group(1), m.group(2), m.group(3)} : null;
+  }
+
   private static JsonObject getImage(final JsonObject req, final Scope scope) {
     String url = req.has("url") ? req.get("url").getAsString().trim() : null;
+    String channelId = scope.channelId();
+    final String[] link = parseMessageLink(url != null && !url.isEmpty() ? url
+        : (req.has("message_id") ? req.get("message_id").getAsString() : null));
+    if (link != null) {
+      if (scope.guildId() != null && !scope.guildId().equals(link[0])) {
+        return err("that message link is from another server");
+      }
+      final net.dv8tion.jda.api.entities.channel.middleman.GuildChannel gc = jda.getGuildChannelById(link[1]);
+      if (gc == null) {
+        return err("channel " + link[1] + " not visible to the bot");
+      }
+      try {
+        final net.dv8tion.jda.api.entities.Member asker = gc.getGuild().retrieveMemberById(scope.userId()).complete();
+        if (asker == null || !asker.hasAccess(gc)) {
+          return err("you cannot see channel " + link[1] + ", so neither can this tool");
+        }
+      } catch (final Exception e) {
+        return err("could not check your access to channel " + link[1] + ": " + e.getMessage());
+      }
+      channelId = link[1];
+      req.addProperty("message_id", link[2]);
+      url = null;
+    }
     if (url == null || url.isEmpty()) {
       final String messageId = req.has("message_id") ? req.get("message_id").getAsString().trim() : "";
       if (messageId.isEmpty()) {
         return err("get_image needs a 'message_id' or a direct 'url'");
       }
-      final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel = com.projects.util.MsgChannels.messageChannel(jda, scope.channelId());
+      final net.dv8tion.jda.api.entities.channel.middleman.MessageChannel channel = com.projects.util.MsgChannels.messageChannel(jda, channelId);
       if (channel == null) {
         return err("channel unavailable");
       }
