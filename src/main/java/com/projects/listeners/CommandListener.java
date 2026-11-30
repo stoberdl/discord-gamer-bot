@@ -585,11 +585,13 @@ public class CommandListener extends ListenerAdapter {
     final java.util.concurrent.CompletableFuture<?> ack = event.deferReply().submit();
 
     final String userId = event.getUser().getId();
+    final Member member = event.getMember();
     final String requesterName = event.getUser().getName();
+    final String askerName = member != null ? member.getEffectiveName()
+        : event.getUser().getEffectiveName();
     final boolean fromGuild = event.isFromGuild();
     final String guildId = fromGuild ? event.getGuild().getId() : null;
     final String channelId = event.getChannel().getId();
-    final Member member = event.getMember();
 
     // Match the mention path's default model: opus for opus guilds, sonnet elsewhere / in DMs.
     final boolean opusGuild = fromGuild && com.projects.botconfig.AiConfig.isOpusGuild(guildId);
@@ -646,6 +648,7 @@ public class CommandListener extends ListenerAdapter {
           String textToSend = ASK_PATTERN.matcher(result.text()).replaceAll("").trim();
           if (!textToSend.isEmpty()) {
             textToSend = com.projects.ai.PersonaStore.appendPersonaFooter(textToSend, newSessionId);
+            textToSend = askedHeader(askerName, message) + textToSend;
             com.projects.ai.ConversationLogger.logResponse("[slash] " + textToSend, model);
             sendChunkedFollowup(event, textToSend, newSessionId);
             sentSomething = true;
@@ -682,6 +685,18 @@ public class CommandListener extends ListenerAdapter {
         event.getHook().sendMessage("rahtid - something broke: " + e.getMessage()).queue();
       }
     });
+  }
+
+  /** Longest question echoed back in the "asked:" header before it gets cut with an ellipsis. */
+  static final int ASKED_HEADER_MAX = 300;
+
+  
+  static String askedHeader(final String name, final String question) {
+    String q = question == null ? "" : question.strip().replaceAll("\\s*\\n\\s*", " ");
+    if (q.length() > ASKED_HEADER_MAX) {
+      q = q.substring(0, ASKED_HEADER_MAX).strip() + "…";
+    }
+    return "**" + name + "** asked: " + q + "\n\n";
   }
 
   /** Milliseconds between a Discord snowflake's creation and {@code nowMs}. */

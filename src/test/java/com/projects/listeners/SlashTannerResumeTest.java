@@ -45,4 +45,18 @@ class SlashTannerResumeTest {
     assertFalse(CommandListener.ackFailed(
         java.util.concurrent.CompletableFuture.completedFuture("ok")));
   }
+
+  @Test
+  void answerStartsWithWhoAskedWhatThenABlankLine() {
+    assertEquals("**owner** asked: best burger?\n\n",
+        CommandListener.askedHeader("owner", "  best burger?  "));
+  }
+
+  @Test
+  void askedHeaderFlattensNewlinesAndCapsLength() {
+    assertEquals("**t** asked: a b\n\n", CommandListener.askedHeader("t", "a\n  b"));
+    final String header = CommandListener.askedHeader("t", "x".repeat(500));
+    assertTrue(header.endsWith("…\n\n"));
+    assertEquals("**t** asked: ".length() + CommandListener.ASKED_HEADER_MAX + 3, header.length());
+  }
 }
