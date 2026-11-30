@@ -114,8 +114,8 @@ public final class WowForeverRoster {
 
   static final long REFRESH_SECONDS = 1800;
 
-  static final long REPOST_SECONDS = 3600;
-  static final int SCREEN_PX = 780;
+  static final long REPOST_SECONDS = 7200;
+  static final int SCREEN_PX = 1170;
   private static final int HISTORY_LIMIT = 50;
   private static final int CHARS_PER_LINE = 100;
   private static final int LINE_PX = 22;
@@ -269,7 +269,7 @@ public final class WowForeverRoster {
     return nowMs < untilMs;
   }
 
-  
+  /** Two hours since the last repost and enough chat under the post to bury it. */
   static boolean dueForRepost(final long nowMs, final long lastRepostMs, final int pxAfter) {
     return nowMs - lastRepostMs >= REPOST_SECONDS * 1000 - 60_000
         && pxAfter >= SCREEN_PX;

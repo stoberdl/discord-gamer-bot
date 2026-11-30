@@ -174,12 +174,12 @@ class WowForeverRosterTest {
   }
 
   @Test
-  void movesDownOnlyAfterAnHourAndEnoughChat() {
+  void movesDownOnlyAfterTwoHoursAndEnoughChat() {
     final long hour = WowForeverRoster.REPOST_SECONDS * 1000;
     final int min = WowForeverRoster.SCREEN_PX;
-    assertFalse(WowForeverRoster.dueForRepost(hour / 2, 0, min), "half hour: edit only");
+    assertFalse(WowForeverRoster.dueForRepost(hour / 2, 0, min), "one hour: edit only");
     assertFalse(WowForeverRoster.dueForRepost(hour, 0, min - 1), "quiet chat: edit only");
-    assertTrue(WowForeverRoster.dueForRepost(hour, 0, min), "hour + buried: repost");
+    assertTrue(WowForeverRoster.dueForRepost(hour, 0, min), "two hours + buried: repost");
   }
 
   @Test
@@ -218,15 +218,20 @@ class WowForeverRosterTest {
         new WowForeverRoster.Shape("a", "ok", none, 0),
         new WowForeverRoster.Shape("b", "gn", none, 0));
     assertTrue(WowForeverRoster.estimateHeightPx(shortChat) < screen);
+    // Four messages with a very long AI answer: buried (one 2500-char answer no longer is).
     final var longChat = List.of(
         new WowForeverRoster.Shape("a", "r what spec", none, 0),
-        new WowForeverRoster.Shape("bot", "x".repeat(2500), none, 0),
+        new WowForeverRoster.Shape("bot", "x".repeat(4500), none, 0),
         new WowForeverRoster.Shape("a", "ty", none, 0),
         new WowForeverRoster.Shape("b", "nice", none, 0));
     assertTrue(WowForeverRoster.estimateHeightPx(longChat) >= screen);
+    assertTrue(WowForeverRoster.estimateHeightPx(List.of(
+        new WowForeverRoster.Shape("a", "", List.of(new int[] {2000, 2400}), 0),
+        new WowForeverRoster.Shape("b", "", List.of(new int[] {1080, 1920}), 0))) < screen);
     final var images = List.of(
         new WowForeverRoster.Shape("a", "", List.of(new int[] {2000, 2400}), 0),
-        new WowForeverRoster.Shape("b", "", List.of(new int[] {1080, 1920}), 0));
+        new WowForeverRoster.Shape("b", "", List.of(new int[] {1080, 1920}), 0),
+        new WowForeverRoster.Shape("a", "", List.of(new int[] {1080, 1920}), 0));
     assertTrue(WowForeverRoster.estimateHeightPx(images) >= screen);
     // Same author in a row only pays the name header once.
     assertTrue(WowForeverRoster.estimateHeightPx(List.of(
@@ -240,12 +245,12 @@ class WowForeverRosterTest {
   @Test
   void moveDecisionSaysWhatItMeasuredAndRepostClockComesFromThePostId() {
     final long h = 3_600_000L;
-    assertEquals("staying put: chat under it ~800/780px, 31/60 min since last move",
-        WowForeverRoster.moveDecision(10 * h + 31 * 60_000, 10 * h, 800));
-    assertEquals("moving down: chat under it ~800/780px, 61/60 min since last move",
-        WowForeverRoster.moveDecision(10 * h + 61 * 60_000, 10 * h, 800));
-    assertEquals("staying put: chat under it ~300/780px, 120/60 min since last move",
-        WowForeverRoster.moveDecision(12 * h, 10 * h, 300));
+    assertEquals("staying put: chat under it ~1200/1170px, 61/120 min since last move",
+        WowForeverRoster.moveDecision(10 * h + 61 * 60_000, 10 * h, 1200));
+    assertEquals("moving down: chat under it ~1200/1170px, 121/120 min since last move",
+        WowForeverRoster.moveDecision(10 * h + 121 * 60_000, 10 * h, 1200));
+    assertEquals("staying put: chat under it ~800/1170px, 180/120 min since last move",
+        WowForeverRoster.moveDecision(13 * h, 10 * h, 800));
     assertEquals(java.time.LocalDate.of(2026, 11, 13), java.time.Instant.ofEpochMilli(
         WowForeverRoster.postedAtMs("1570589009510400064")).atZone(java.time.ZoneOffset.UTC).toLocalDate());
   }
