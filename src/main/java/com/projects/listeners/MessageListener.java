@@ -306,7 +306,9 @@ public final class MessageListener extends ListenerAdapter {
 
     if (replyRef != null && "1000000000000000005".equals(replyRef.getAuthor().getId())
         && !event.getAuthor().isBot()) {
-      if (isVerificationRequest(messageContent)) {
+      final boolean mentionsR = event.getMessage().getMentions().getUsers().stream()
+          .anyMatch(u -> u.getIdLong() == event.getJDA().getSelfUser().getIdLong());
+      if (wantsPeerbotReview(messageContent, mentionsR)) {
         handlePeerbotAnswerReview(event, replyRef, messageContent);
         return;
       }
@@ -2212,6 +2214,14 @@ public final class MessageListener extends ListenerAdapter {
    */
   static boolean isVerificationRequest(final String messageContent) {
     return messageContent != null && VERIFY_PATTERN.matcher(messageContent).find();
+  }
+
+  
+  static boolean wantsPeerbotReview(final String messageContent, final boolean mentionsR) {
+    if (!isVerificationRequest(messageContent)) {
+      return false;
+    }
+    return mentionsR || parseRTrigger(messageContent.trim()) != null;
   }
 
   

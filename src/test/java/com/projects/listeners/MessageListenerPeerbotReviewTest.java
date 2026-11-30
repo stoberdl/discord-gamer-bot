@@ -27,4 +27,17 @@ class MessageListenerPeerbotReviewTest {
   void nullIsNotARequest() {
     assertFalse(MessageListener.isVerificationRequest(null));
   }
+
+  @org.junit.jupiter.api.Test
+  void plainConfirmToPeerbotDoesNotPullInR() {
+    assertFalse(MessageListener.wantsPeerbotReview(
+        "Allow public users to use u for browse channel. Confirm that would solve", false));
+  }
+
+  @org.junit.jupiter.api.Test
+  void addressedToRStillReviews() {
+    assertTrue(MessageListener.wantsPeerbotReview("r verify this", false));
+    assertTrue(MessageListener.wantsPeerbotReview("is this right?", true));
+    assertFalse(MessageListener.wantsPeerbotReview("r thanks", false));
+  }
 }
