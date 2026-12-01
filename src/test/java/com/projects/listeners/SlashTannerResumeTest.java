@@ -53,6 +53,12 @@ class SlashTannerResumeTest {
   }
 
   @Test
+  void slashTurnsCarryABrevityHint() {
+    assertTrue(CommandListener.SLASH_BREVITY_HINT.contains("/member9"));
+    assertTrue(CommandListener.SLASH_BREVITY_HINT.contains("ONLY the direct answer"));
+  }
+
+  @Test
   void askedHeaderFlattensNewlinesAndCapsLength() {
     assertEquals("**t** asked: a b\n\n", CommandListener.askedHeader("t", "a\n  b"));
     final String header = CommandListener.askedHeader("t", "x".repeat(500));

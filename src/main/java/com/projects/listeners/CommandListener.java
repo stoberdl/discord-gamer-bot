@@ -610,6 +610,8 @@ public class CommandListener extends ListenerAdapter {
               ? serverContext : conversationContext + "\n\n" + serverContext;
         }
         conversationContext = com.projects.ai.RuleStore.inject(conversationContext, message);
+        conversationContext = (conversationContext == null || conversationContext.isEmpty())
+            ? SLASH_BREVITY_HINT : conversationContext + "\n\n" + SLASH_BREVITY_HINT;
 
         com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.USER,
             "slash-member9", channelId, userId);
@@ -686,6 +688,13 @@ public class CommandListener extends ListenerAdapter {
       }
     });
   }
+
+  
+  static final String SLASH_BREVITY_HINT =
+      "THIS TURN IS A /member9 SLASH ANSWER posted publicly in a channel (often another server). "
+          + "A header with the question is added for you. Give ONLY the direct answer or the list "
+          + "asked for. No preamble, no recap of the question or the image, no side commentary, "
+          + "no extra offers, no filler lines. Shortest correct reply wins.";
 
   /** Longest question echoed back in the "asked:" header before it gets cut with an ellipsis. */
   static final int ASKED_HEADER_MAX = 300;
