@@ -330,6 +330,7 @@ public final class WowForeverRoster {
       }
       chars.put(o.owner(), list);
     }
+    pingRestedOwners(channel, owners, chars);
     final String state = charState(chars);
     if (fresh && !changedSinceMove(manual, state, lastMoveState)) {
       logger.info("WoW Forever roster: no character change since last move, editing in place");
@@ -376,6 +377,28 @@ public final class WowForeverRoster {
         }
       }
     }
+  }
+
+  /** Daily ping to owners whose characters sit at the rested cap (see WowRestedAlerts). */
+  private static void pingRestedOwners(final GuildMessageChannel channel, final List<Owner> owners,
+      final Map<String, List<Char>> chars) {
+    try {
+      for (final String msg : WowRestedAlerts.due(owners, chars, Instant.now(),
+          name -> mention(channel, name))) {
+        channel.sendMessage(msg).queue(ok -> {},
+            e -> logger.warn("WoW rested ping failed: {}", e.toString()));
+      }
+    } catch (final RuntimeException e) {
+      logger.warn("WoW rested alerts failed: {}", e.toString());
+    }
+  }
+
+  
+  private static String mention(final GuildMessageChannel channel, final String name) {
+    final var guild = channel.getGuild();
+    var found = guild.getMembersByName(name, true);
+    if (found.isEmpty()) found = guild.getMembersByEffectiveName(name, true);
+    return found.isEmpty() ? null : found.get(0).getAsMention();
   }
 
   private static MessageEditData editData(final Path image, final MessageEmbed embed) {
