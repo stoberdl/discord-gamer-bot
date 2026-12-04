@@ -18,7 +18,8 @@ public final class LeagueRank {
       "IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND",
       "MASTER", "GRANDMASTER", "CHALLENGER");
   /** Index at/above which tiers have no divisions. */
-  private static final int APEX_INDEX = 7;
+  private static final int APEX_INDEX = 7; // MASTER
+
   private LeagueRank() {}
 
   /** A parsed solo-queue rank. lp is included for completeness; rung drives averaging. */
@@ -26,6 +27,11 @@ public final class LeagueRank {
     /** Pretty display, e.g. "Emerald III" or "Master". */
     public String pretty() {
       return rungToString(rung);
+    }
+
+    /** Display with LP, e.g. "Emerald I 34 LP". */
+    public String withLp() {
+      return pretty() + " " + leaguePoints + " LP";
     }
   }
 
@@ -67,7 +73,8 @@ public final class LeagueRank {
       return null;
     }
     if (t >= APEX_INDEX) {
-      return t * 4;    }
+      return t * 4; // apex tiers ignore division
+    }
     return t * 4 + divisionOffset(division);
   }
 
@@ -77,7 +84,8 @@ public final class LeagueRank {
       case "I" -> 3;
       case "II" -> 2;
       case "III" -> 1;
-      default -> 0;    };
+      default -> 0; // IV or unknown
+    };
   }
 
   /** Maps a rung back to a readable rank string, e.g. "Emerald III" / "Master". */

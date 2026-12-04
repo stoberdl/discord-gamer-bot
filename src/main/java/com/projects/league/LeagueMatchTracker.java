@@ -452,7 +452,7 @@ public final class LeagueMatchTracker {
         rank.ifPresent(r -> allRungs.add(r.rung()));
         if (tracked) {
           byPuuid.put(puuid, new MatchCard.Tracked(
-              rank.map(LeagueRank.Rank::pretty).orElse("Unranked"),
+              rank.map(LeagueRank.Rank::withLp).orElse("Unranked"),
               rankedSolo ? lpDelta(puuid, rank.orElse(null)) : ""));
         }
       }
