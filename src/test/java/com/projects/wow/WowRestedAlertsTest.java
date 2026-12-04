@@ -63,29 +63,22 @@ class WowRestedAlertsTest {
         "member6", List.of(ch("Selene", 11_400, NOON.toEpochMilli() - 14 * 24 * H)),
         "member3", List.of(ch("Aeralune", 23_200, NOON.toEpochMilli() - 13 * H)));
     // Before noon: nothing.
-    assertTrue(WowRestedAlerts.due(owners, chars, NOON.minusSeconds(3600), n -> "<@1>").isEmpty());
-    final List<String> first = WowRestedAlerts.due(owners, chars, NOON, n -> "<@1>");
+    assertTrue(WowRestedAlerts.due(owners, chars, NOON.minusSeconds(3600)).isEmpty());
+    final List<String> first = WowRestedAlerts.due(owners, chars, NOON);
     assertEquals(1, first.size());
-    assertTrue(first.get(0).startsWith("<@1> rested xp maxed: Selene (lv 13, 17,100)"));
+    assertTrue(first.get(0).startsWith("**member6** rested xp maxed: Selene (lv 13, 17,100)"));
     // Next refresh in the same hour: no second ping.
-    assertTrue(WowRestedAlerts.due(owners, chars, NOON.plusSeconds(1800), n -> "<@1>").isEmpty());
+    assertTrue(WowRestedAlerts.due(owners, chars, NOON.plusSeconds(1800)).isEmpty());
     // Next day, still capped: pinged again.
-    assertEquals(1, WowRestedAlerts.due(owners, chars, NOON.plusSeconds(24 * 3600), n -> "<@1>")
+    assertEquals(1, WowRestedAlerts.due(owners, chars, NOON.plusSeconds(24 * 3600))
         .size());
   }
 
   @Test
-  void unknownMemberFallsBackToBoldName() {
-    final List<String> out = WowRestedAlerts.due(owners("member6", "Selene"),
-        Map.of("member6", List.of(ch("Selene", 11_400, 1))), NOON, n -> null);
-    assertTrue(out.get(0).startsWith("**member6** rested xp maxed"));
-  }
-
-  @Test
-  void optedOutOwnerGetsNameNotPing() {
-    final List<String> out = WowRestedAlerts.due(owners("member4", "Eisen"),
-        Map.of("member4", List.of(ch("Eisen", 11_400, 1))), NOON,
-        n -> "<@100000000000000021>");
-    assertTrue(out.get(0).startsWith("**member4** rested xp maxed"));
+  void neverMentionsAnyone() {
+    final List<String> out = WowRestedAlerts.due(owners("member1", "Player6"),
+        Map.of("member1", List.of(ch("Player6", 11_400, 1))), NOON);
+    assertTrue(out.get(0).startsWith("**member1** rested xp maxed"));
+    assertFalse(out.get(0).contains("<@"));
   }
 }

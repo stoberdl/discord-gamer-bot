@@ -10,16 +10,16 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.function.Function;
 
-
+/**
+ * Tells a character's owner in #wow-forever (bold name, no @) when the roster's rested estimate sits at the cap.
+ *
+ *
+ */
 final class WowRestedAlerts {
   private static final ZoneId EST = ZoneId.of("America/New_York");
   
   static final int PING_HOUR = 12;
-
-  static final Set<String> NO_PING = Set.of("member4");
 
   private static final Map<String, String> PINGED = new HashMap<>();
 
@@ -42,10 +42,13 @@ final class WowRestedAlerts {
     return estimate(next, lastLoginMs, base, wellRested, nowMs) >= cap;
   }
 
-  
+  /**
+   * One message per owner with capped characters not yet pinged today, or none outside the ping
+   * hour. The owner is a bold name, never an @.
+   *
+   */
   static synchronized List<String> due(final List<WowForeverRoster.Owner> owners,
-      final Map<String, List<WowForeverRoster.Char>> chars, final Instant now,
-      final Function<String, String> mention) {
+      final Map<String, List<WowForeverRoster.Char>> chars, final Instant now) {
     final ZonedDateTime est = now.atZone(EST);
     if (est.getHour() != PING_HOUR) return List.of();
     final String today = LocalDate.from(est).toString();
@@ -67,8 +70,7 @@ final class WowRestedAlerts {
     }
     final List<String> out = new ArrayList<>();
     for (final var e : byOwner.entrySet()) {
-      final String ping = NO_PING.contains(e.getKey()) ? null : mention.apply(e.getKey());
-      out.add((ping != null ? ping : "**" + e.getKey() + "**") + " rested xp maxed: "
+      out.add("**" + e.getKey() + "**" + " rested xp maxed: "
           + String.join(", ", e.getValue()) + ". go burn it");
     }
     return out;
