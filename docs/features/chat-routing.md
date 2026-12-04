@@ -486,11 +486,6 @@ returns. Only silence between tool calls counts as hung; a stuck tool is still b
 
 - **Phase 3 off**: `AI_CHAT_STREAM=0` in `.env` (the live pool wedged turns all afternoon; chat
   is back on one-shot `--print`). Live posting, `%%DONE%%`, rules all still apply.
-- **`ai/RebuildResume`**: when an owner chat turn (live mention or queued) triggers a rebuild,
-  `save(channel, message, user, session, model, request, chain)` writes
-  `data/rebuild_resume.json`. At startup `Bot` calls `take()` BEFORE
-  `RebuildSummaryReporter.report` (which deletes `logs/rebuild_status.txt`), then
-  `MessageListener.resumeAfterRebuild` runs one more turn on the SAME session with the build
 - **`ai/TaskStatus`**: custom status shows `🛠 name: request` while a guild chat turn runs (never
   DM text), the usage line otherwise. `ClaudeUsageMonitor` goes through `TaskStatus.setUsage`.
   Changes are coalesced to at most one every 15 s (Discord throttles presence; bots can't do full

@@ -101,9 +101,12 @@ public final class RebuildResume {
     return "[text kept private]"
         + p.outcome() + ". You are now running on that build. Continue the task the user asked "
         + "for (\"" + p.request() + "\"): actually verify the change works on the live bot "
-        + "[text kept private]"
-        + "[text kept private]"
-        + "[text kept private]";
+        + "(journalctl -u gamer-bot -n 300 --no-pager, run or exercise what you changed) and "
+        + "finish anything left. Your reply before the restart already told the user: if it passed "
+        + "and checks out, post NOTHING - end with exactly " + ClaudeCliRunner.DONE_MARKER
+        + " and no other text. Only reply (one short message) if it failed, verification found a "
+        + "problem, or you need the user's input. If it failed, fix it. Don't rebuild again unless "
+        + "you changed code to fix a real problem you found.]";
   }
 
   private static String str(final JsonObject o, final String k) {

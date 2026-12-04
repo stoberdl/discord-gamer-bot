@@ -79,5 +79,7 @@ class TaskStatusTest {
     final String prompt = RebuildResume.prompt(p);
     assertTrue(prompt.contains("TESTS FAILED") && prompt.contains("fix the queue"));
     assertTrue(prompt.contains("verify"));
+    // A clean resume stays silent: the pre-restart reply already told the user.
+    assertTrue(prompt.contains(ClaudeCliRunner.DONE_MARKER) && prompt.contains("post NOTHING"));
   }
 }

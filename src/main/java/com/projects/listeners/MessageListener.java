@@ -1843,7 +1843,8 @@ public final class MessageListener extends ListenerAdapter {
         com.projects.ai.DiscordBridge.setTrigger(p.messageId());
         final ClaudeCliRunner.ChatTurn turn = ClaudeCliRunner.runChatTurn(
             com.projects.ai.RebuildResume.prompt(p), p.model(),
-            AiConfig.getChatToolsFlag(p.userId()), null, p.userId(), p.sessionId(), null,
+            AiConfig.getChatToolsFlag(p.userId()),
+            com.projects.ai.RuleStore.inject(null, p.request()), p.userId(), p.sessionId(), null,
             p.channelId(), guild != null ? guild.getId() : null);
         if (com.projects.ai.FallbackGif.isFallback(turn.text())) {
           // CLI failed (usage maxed, session gone): retry later instead of dropping the resume.
