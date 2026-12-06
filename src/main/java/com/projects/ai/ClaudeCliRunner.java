@@ -164,8 +164,9 @@ public final class ClaudeCliRunner {
   private static final String CONTRIBUTOR_NOTE =
       "CONTRIBUTOR EDIT LIMITS (this user only): you may make SMALL, SAFE code changes (bug fixes, "
       + "small features) in src/main/java, src/test/java and docs/*.md, with matching tests. Up to "
-      + "[text kept private]"
-      + "[text kept private]"
+      + "6 files and about 250 changed lines per turn. data/wow_forever_roster.json is also "
+      + "editable (WoW roster characters). Do NOT touch pom.xml, scripts/, rules/, personas/, "
+      + "the rest of data/, logs/, .env, mcp.json, CLAUDE.md or the security classes (AiConfig, "
       + "ClaudeCliRunner, ChatStreamPool, DiscordBridge, PostGuard, DiscordCommandExecutor, "
       + "ChatRebuildTrigger, BackgroundCodeReview, Bot). Do not add dependencies or download "
       + "anything. No code that runs processes, opens network connections, uses reflection or "
@@ -600,6 +601,10 @@ public final class ClaudeCliRunner {
   }
 
   
+  /** The only data/ files a contributor may edit (declared first: contributorSettings reads it). */
+  static final java.util.Set<String> CONTRIBUTOR_DATA_OPEN =
+      java.util.Set.of("wow_forever_roster.json");
+
   static final String CONTRIBUTOR_SETTINGS = contributorSettings();
 
   static String contributorSettings() {
@@ -615,7 +620,7 @@ public final class ClaudeCliRunner {
         });
     final java.util.List<String> fenced = new ArrayList<>();
     for (final String f : new String[] {"scripts/**", "rules/**", "personas/**", "logs/**",
-        "data/**", "target/**", ".git/**", ".env*", "pom.xml", "mcp.json", "CLAUDE.md",
+        "target/**", ".git/**", ".env*", "pom.xml", "mcp.json", "CLAUDE.md",
         "avatar_state.txt", "README.md", "ARCHITECTURE.md", "DEVELOPMENT.md", "HOST_SETUP.md",
         "todo.md", "deploy.bat", ".claude/**", ".mcp.json", "CLAUDE.local.md",
         "src/main/resources/**"}) {
@@ -624,7 +629,7 @@ public final class ClaudeCliRunner {
     // Every other top-level repo entry (existing now) too: only src and docs stay writable, so a
     // hook/agent/skill/config file dropped anywhere at the root can't reach the owner's session.
     try (var top = java.nio.file.Files.list(java.nio.file.Paths.get(PROJECT_DIR))) {
-      top.filter(c -> !java.util.Set.of("src", "docs").contains(c.getFileName().toString()))
+      top.filter(c -> !java.util.Set.of("src", "docs", "data").contains(c.getFileName().toString()))
           .forEach(c -> {
             fenced.add("/" + c);
             if (java.nio.file.Files.isDirectory(c)) {
@@ -633,6 +638,18 @@ public final class ClaudeCliRunner {
           });
     } catch (final java.io.IOException | RuntimeException e) {
       logger.warn("Could not list {} for the contributor fence: {}", PROJECT_DIR, e.toString());
+    }
+    try (var data = java.nio.file.Files.list(java.nio.file.Paths.get(PROJECT_DIR, "data"))) {
+      data.filter(c -> !CONTRIBUTOR_DATA_OPEN.contains(c.getFileName().toString()))
+          .forEach(c -> {
+            fenced.add("/" + c);
+            if (java.nio.file.Files.isDirectory(c)) {
+              fenced.add("/" + c + "/**");
+            }
+          });
+    } catch (final java.io.IOException | RuntimeException e) {
+      fenced.add("/" + PROJECT_DIR + "/data/**");
+      logger.warn("Could not list data/ for the contributor fence: {}", e.toString());
     }
     for (final String f : ContributorEditGuard.fencedPaths(java.nio.file.Paths.get(PROJECT_DIR))) {
       fenced.add("/" + PROJECT_DIR + "/" + f);

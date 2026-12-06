@@ -290,11 +290,6 @@ compacting and sets the Discord status to "🗜️ compacting memory"; `status:n
 
 ## Contributor tier: minor, scanned edits (2026-11-12)
 
-- Tools: `AiConfig.CONTRIBUTOR_TOOLS` (web, Read/Glob/Grep, Edit, Write, sandboxed Bash) plus the
-  `failIfUnavailable`, secret read denies, env scrub) with Edit/Write denied on everything but
-  the code/test/docs paths (scripts, rules, personas, logs, data, pom, .git, .env, mcp.json,
-  CLAUDE.md, `.claude/`, `.mcp.json`, src/main/resources, every other top-level repo entry, the
-  fenced security classes, other home dirs that existed at startup). Only `src` and `docs` stay open.
 - `ClaudeCliRunner.runChatTurnOnce` takes `TREE_LOCK` (contributor turn = write lock, owner turns =
   read lock, because the global CLI lock has several permits), then `ContributorEditGuard.baseline()`
   (no baseline = turn refused, fail closed), and calls `vetAndRevert` in the `finally` (a crashing

@@ -60,6 +60,9 @@ class LockdownTest {
     assertTrue(deny.contains("/.claude/**)") && deny.contains("/.mcp.json)"), "repo claude config");
     assertTrue(deny.contains("/src/main/resources/**)"));
     assertFalse(deny.contains("/src/**)") || deny.contains("/docs/**)"), "src and docs stay open");
+    assertFalse(deny.contains("/data/wow_forever_roster.json)") || deny.contains("/data/**)"),
+        "wow roster stays editable");
+    assertTrue(deny.contains("/data/persona_active.json)"), "rest of data fenced");
   }
 
   @Test
