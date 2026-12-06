@@ -153,6 +153,30 @@ class WowForeverRosterTest {
     assertFalse(card.toString().contains("@"));
   }
 
+  
+  @Test
+  void cardHidesCharsNotSeenForTwoWeeks() {
+    final Instant now = Instant.parse("2026-12-06T12:00:00Z");
+    final long day = 86_400_000L;
+    final var fresh = new WowForeverRoster.Char("Fresh", true, 20, "Rogue", "Human", null, 0, 0,
+        now.toEpochMilli() - 13 * day, null, null);
+    final var old = new WowForeverRoster.Char("Old", true, 20, "Rogue", "Human", null, 0, 0,
+        now.toEpochMilli() - 15 * day, null, null);
+    final var gone = new WowForeverRoster.Char("Gone", true, 13, "Mage", "Human", null, 0, 0,
+        now.toEpochMilli() - 17 * day, null, null);
+    final var owners = WowForeverRoster.parseRoster("{\"owners\":[{\"owner\":\"a\","
+        + "\"characters\":[\"Fresh\",\"Old\",\"Unseen\"]},{\"owner\":\"b\","
+        + "\"characters\":[\"Gone\"]}]}");
+    final var card = WowForeverRoster.buildCard(owners,
+        Map.of("a", List.of(fresh, old, WowForeverRoster.Char.unseen("Unseen")), "b", List.of(gone)),
+        id -> "i", id -> "s", n -> "r", now);
+    final var os = card.getAsJsonArray("owners");
+    assertEquals(1, os.size(), "owner with only stale chars drops off");
+    final String json = os.toString();
+    assertTrue(json.contains("Fresh") && json.contains("Unseen"));
+    assertFalse(json.contains("\"Old\""));
+  }
+
   @Test
   void refreshesEveryThirtyMinutes() {
     assertEquals(1800, WowForeverRoster.REFRESH_SECONDS);

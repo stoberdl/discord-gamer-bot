@@ -192,7 +192,8 @@ public final class WowForeverRoster {
     });
     scheduler.scheduleWithFixedDelay(
         () -> {
-          retries = 0;          final long now = System.currentTimeMillis();
+          retries = 0; // each regular cycle gets its own retries
+          final long now = System.currentTimeMillis();
           final int px = pxAfterPost();
           final long until = pausedUntil();
           logger.info("WoW Forever roster check: {}", paused(now, until)
@@ -286,7 +287,8 @@ public final class WowForeverRoster {
       final List<Shape> shapes = new ArrayList<>();
       final var history = new ArrayList<>(ch.getHistoryAfter(id, HISTORY_LIMIT).complete()
           .getRetrievedHistory());
-      java.util.Collections.reverse(history);      for (final var msg : history) {
+      java.util.Collections.reverse(history); // retrieved newest first
+      for (final var msg : history) {
         final List<int[]> images = new ArrayList<>();
         for (final var a : msg.getAttachments()) {
           if (a.isImage() || a.isVideo()) images.add(new int[] {a.getWidth(), a.getHeight()});
@@ -549,13 +551,22 @@ public final class WowForeverRoster {
       if (o.wellRested() > 0) oj.addProperty("well_rested", o.wellRested());
       final JsonArray cs = new JsonArray();
       for (final Char c : sorted(chars.getOrDefault(o.owner(), List.of()))) {
-        cs.add(charJson(c, itemIcon, specIcon, render));
+        if (!stale(c, now)) cs.add(charJson(c, itemIcon, specIcon, render));
       }
+      if (cs.isEmpty() && !chars.getOrDefault(o.owner(), List.of()).isEmpty()) continue;
       oj.add("chars", cs);
       os.add(oj);
     }
     card.add("owners", os);
     return card;
+  }
+
+  static final java.time.Duration HIDE_AFTER = java.time.Duration.ofDays(14);
+
+  /** Visible, with a known last login more than {@link #HIDE_AFTER} before {@code now}. */
+  static boolean stale(final Char c, final Instant now) {
+    return c.visible() && c.lastLoginMs() > 0
+        && now.toEpochMilli() - c.lastLoginMs() > HIDE_AFTER.toMillis();
   }
 
   private static JsonObject charJson(final Char c, final IntFunction<String> itemIcon,
@@ -868,7 +879,9 @@ public final class WowForeverRoster {
         .setDescription("Grouped by owner. Updates hourly, `/wow` moves it down · last <t:"
             + now.getEpochSecond() + ":R>");
     for (final Owner o : owners) {
-      final List<Char> list = sorted(chars.getOrDefault(o.owner(), List.of()));
+      final List<Char> list = sorted(chars.getOrDefault(o.owner(), List.of())).stream()
+          .filter(c -> !stale(c, now)).toList();
+      if (list.isEmpty() && !chars.getOrDefault(o.owner(), List.of()).isEmpty()) continue;
       final StringBuilder sb = new StringBuilder();
       for (final Char c : list) {
         if (!c.visible()) {
