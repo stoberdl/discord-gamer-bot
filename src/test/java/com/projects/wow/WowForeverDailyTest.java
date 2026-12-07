@@ -40,6 +40,14 @@ class WowForeverDailyTest {
   }
 
   @Test
+  void newCharacterDiffsFromFirstSightingInWindow() {
+    final String r = WowForeverDaily.row(java.util.List.of(
+        line(19, 1, "", "2026-12-06T15:39:35Z").trim(), line(24, 1, "", "2026-12-06T22:52:25Z").trim()),
+        Instant.parse("2026-12-06T14:00:00Z"), Instant.parse("2026-12-07T14:00:00Z"));
+    assertEquals("**Jessica Fletch**: lv 19 → 24", r);
+  }
+
+  @Test
   void nextNineAmEastern() {
     final ZonedDateTime late = ZonedDateTime.parse("2026-11-15T23:35:00-05:00[America/New_York]");
     assertEquals(Duration.ofMinutes(9 * 60 + 25), WowForeverDaily.untilNext(late));

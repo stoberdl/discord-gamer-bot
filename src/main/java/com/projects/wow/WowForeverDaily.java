@@ -54,20 +54,28 @@ final class WowForeverDaily {
 
   /** One character's line, or null when level and professions did not go up. */
   static String row(final Path file, final Instant from, final Instant to) {
-    JsonObject before = null;
-    JsonObject after = null;
     try {
-      for (final String l : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-        if (l.isBlank()) continue;
-        final JsonObject o = JsonParser.parseString(l).getAsJsonObject();
-        final Instant ts = Instant.parse(o.get("ts").getAsString());
-        if (!ts.isAfter(from)) before = o;
-        if (!ts.isAfter(to)) after = o;
-      }
+      return row(Files.readAllLines(file, StandardCharsets.UTF_8), from, to);
     } catch (final IOException | RuntimeException e) {
       logger.info("WoW Forever daily skip {}: {}", file, e.toString());
       return null;
     }
+  }
+
+  /** Same as above over the change log's raw jsonl lines. */
+  static String row(final List<String> lines, final Instant from, final Instant to) {
+    JsonObject before = null;
+    JsonObject first = null;
+    JsonObject after = null;
+    for (final String l : lines) {
+      if (l.isBlank()) continue;
+      final JsonObject o = JsonParser.parseString(l).getAsJsonObject();
+      final Instant ts = Instant.parse(o.get("ts").getAsString());
+      if (!ts.isAfter(from)) before = o;
+      else if (first == null && !ts.isAfter(to)) first = o;
+      if (!ts.isAfter(to)) after = o;
+    }
+    if (before == null) before = first;
     if (after == null || after == before) return null;
     final List<String> parts = new ArrayList<>();
     final int lv0 = before == null ? 0 : before.get("level").getAsInt();
