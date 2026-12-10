@@ -89,7 +89,16 @@ public final class LetterboxdTracker {
   /** Letterboxd's green, used for the stars on the card. */
   private static final String CARD_ACCENT = "#00e054";
 
-  static final String DEFAULT_CHANNEL_ID = "1495574721331200003";  private static final String DEFAULT_USERNAME = "member4";
+  static final String DEFAULT_CHANNEL_ID = "1495574721331200003"; // #fireplace
+  private static final String DEFAULT_USERNAME = "member4";
+
+  /** Rating value standing in for "logged, no stars". Letterboxd's lowest real rating is 0.5. */
+  static final double UNRATED = 0.0;
+  /**
+   * Marker in {@code seen}: once present, every film that was already logged unrated has been
+   * seeded, so an unrated film missing from {@code seen} is a fresh log worth posting.
+   */
+  static final String UNRATED_BASELINE_KEY = "__unrated_baseline__";
   /** The tracked person's Discord account, whose avatar goes on the card. */
   private static final String DEFAULT_DISCORD_USER_ID = "100000000000000021";
 
@@ -239,7 +248,8 @@ public final class LetterboxdTracker {
         announceFromFilmsPage(state);
         return;
       }
-      final List<RatingEvent> events = scraped.get();      if (events.isEmpty()) {
+      final List<RatingEvent> events = scraped.get(); // oldest first
+      if (events.isEmpty()) {
         announceFromFilmsPage(state);
         return;
       }
@@ -285,7 +295,9 @@ public final class LetterboxdTracker {
     // Oldest first, so the channel reads chronologically.
     final Map<String, Double> seen = new LinkedHashMap<>(known);
     for (final RatingEvent e : toAnnounce) {
-      post(e, seen.get(e.slug()));
+      final Double previous = seen.get(e.slug());
+      // A film first logged unrated and rated later is a first rating, not a rerate.
+      post(e, previous == null || previous == UNRATED ? null : previous);
       seen.put(e.slug(), e.rating());
       sleep(POST_SPACING_MS);
     }
@@ -298,13 +310,20 @@ public final class LetterboxdTracker {
 
   
   private static void announceFromFilmsPage(final State state) {
-    final Optional<String> raw = runScraper(
-        List.of("--user", getUsername(), "--mode", "films", "--pages", "1"));
+    final Optional<String> raw = runScraper(List.of(
+        "--user", getUsername(), "--mode", "films", "--pages", "1", "--include-unrated"));
     if (raw.isEmpty()) {
       refreshRatingsFile(false);
       return;
     }
-    final List<RatingEvent> gaps = selectFilmGaps(parseFilms(raw.get()), state.seen());
+    final Map<String, Double> seen = seedUnrated(state.seen(), readRatingsFile());
+    if (seen.containsKey(UNRATED_BASELINE_KEY)
+        && !state.seen().containsKey(UNRATED_BASELINE_KEY)) {
+      saveState(new State(state.lastActivityId(), seen));
+      logger.info("Letterboxd: seeded {} already-logged unrated film(s)",
+          seen.size() - state.seen().size() - 1);
+    }
+    final List<RatingEvent> gaps = selectFilmGaps(parseFilms(raw.get()), seen);
     if (gaps.isEmpty()) {
       logger.info("Letterboxd: no new ratings since last check");
       refreshRatingsFile(false);
@@ -316,10 +335,49 @@ public final class LetterboxdTracker {
     final Map<String, JsonObject> details = runScraper(List.of(
         "--user", getUsername(), "--mode", "details", "--slugs", String.join(",", slugs)))
         .map(LetterboxdTracker::parseDetails).orElse(Map.of());
-    announce(withDetails(gaps, details), state.lastActivityId(), state.seen());
+    announce(withDetails(gaps, details), state.lastActivityId(), seen);
   }
 
-  
+  /**
+   * Seeds every film the ratings file already lists as logged-but-unrated into {@code seen}
+   * (once, marked by {@link #UNRATED_BASELINE_KEY}), so turning on diary posts does not dump
+   * 200+ old unrated logs into the channel. Without a readable film list it seeds nothing and
+   * sets no marker, and {@link #selectFilmGaps} then keeps quiet about unrated films.
+   */
+  static Map<String, Double> seedUnrated(
+      final Map<String, Double> seen, final String ratingsJson) {
+    if (seen.containsKey(UNRATED_BASELINE_KEY) || ratingsJson == null) {
+      return seen;
+    }
+    try {
+      final JsonObject root = JsonParser.parseString(ratingsJson).getAsJsonObject();
+      if (!root.has("films") || root.getAsJsonArray("films").isEmpty()) {
+        return seen;
+      }
+      final Map<String, Double> out = new LinkedHashMap<>(seen);
+      for (final JsonElement el : root.getAsJsonArray("films")) {
+        final JsonObject o = el.getAsJsonObject();
+        final String slug = str(o, "slug");
+        if (slug != null && ratingOf(o) < 0) {
+          out.putIfAbsent(slug, UNRATED);
+        }
+      }
+      out.put(UNRATED_BASELINE_KEY, UNRATED);
+      return out;
+    } catch (final RuntimeException e) {
+      return seen;
+    }
+  }
+
+  private static String readRatingsFile() {
+    try {
+      return Files.exists(RATINGS_FILE) ? Files.readString(RATINGS_FILE) : null;
+    } catch (final IOException e) {
+      return null;
+    }
+  }
+
+  /** Films-mode payload to bare events, in page order. Unrated logs carry {@link #UNRATED}. */
   static List<RatingEvent> parseFilms(final String json) {
     final List<RatingEvent> out = new ArrayList<>();
     if (json == null || json.isBlank()) {
@@ -331,21 +389,32 @@ public final class LetterboxdTracker {
     }
     for (final JsonElement el : root.getAsJsonArray("films")) {
       final JsonObject o = el.getAsJsonObject();
-      if (!o.has("rating") || o.get("rating").isJsonNull() || str(o, "slug") == null) {
+      if (str(o, "slug") == null) {
         continue;
       }
       out.add(new RatingEvent(null, null, str(o, "slug"), str(o, "title"), str(o, "year"),
-          o.get("rating").getAsDouble(), str(o, "link"), null, null, List.of()));
+          ratingOf(o) < 0 ? UNRATED : ratingOf(o), str(o, "link"), null, null, List.of()));
     }
     return out;
   }
 
-  
+  /**
+   * Films whose rating was never announced or has changed, plus fresh unrated logs (only
+   * once the unrated baseline is seeded, and never for a film already posted). The page
+   * lists newest added first, so the result is reversed to post oldest first.
+   */
   static List<RatingEvent> selectFilmGaps(
       final List<RatingEvent> films, final Map<String, Double> seen) {
+    final boolean postUnrated = seen.containsKey(UNRATED_BASELINE_KEY);
     final List<RatingEvent> out = new ArrayList<>();
     for (final RatingEvent f : films) {
       final Double known = seen.get(f.slug());
+      if (isUnrated(f)) {
+        if (postUnrated && known == null) {
+          out.add(0, f);
+        }
+        continue;
+      }
       if (known == null || known != f.rating()) {
         out.add(0, f);
       }
@@ -516,7 +585,8 @@ public final class LetterboxdTracker {
     }
     if (!force && lastRefreshFailure != null
         && lastRefreshFailure.plus(REFRESH_FAILURE_BACKOFF).isAfter(Instant.now())) {
-      return;    }
+      return; // backing off after a failed walk; the existing file stays in place
+    }
     final Optional<String> raw = runScraper(List.of(
         "--user", getUsername(), "--mode", "films", "--all", "--include-unrated"));
     if (raw.isEmpty() || raw.get().isBlank()) {
@@ -732,18 +802,20 @@ public final class LetterboxdTracker {
     }
     if (e.poster() != null) {
       o.addProperty("poster_url", e.poster());
-      o.addProperty("image_url", e.poster());    }
+      o.addProperty("image_url", e.poster()); // doubles as the blurred backdrop
+    }
     final JsonArray genres = new JsonArray();
     e.genres().forEach(genres::add);
     o.add("genres", genres);
     o.addProperty("stars", toStars(e.rating()));
-    o.addProperty("rating", formatScore(e.rating()));
+    // Template draws "<rating>/5": an unrated diary log reads "?/5" with no stars.
+    o.addProperty("rating", isUnrated(e) ? "?" : formatScore(e.rating()));
     if (previous != null) {
       o.addProperty("rerate_from", formatScore(previous));
     }
     // Films-page finds carry no timestamp, so the stamp is just "rated".
-    o.addProperty("rated_at",
-        ((previous == null ? "rated " : "rerated ") + formatRatedAt(e.at())).strip());
+    final String verb = isUnrated(e) ? "logged " : previous == null ? "rated " : "rerated ";
+    o.addProperty("rated_at", (verb + formatRatedAt(e.at())).strip());
     return o;
   }
 
@@ -864,6 +936,9 @@ public final class LetterboxdTracker {
     if (e.year() != null && !e.year().isBlank()) {
       sb.append(" (").append(e.year()).append(')');
     }
+    if (isUnrated(e)) {
+      return sb.append(" logged, no rating").toString();
+    }
     sb.append(' ').append(formatScore(e.rating())).append("/5");
     if (previous != null) {
       sb.append(", was ").append(formatScore(previous)).append("/5");
@@ -914,7 +989,8 @@ public final class LetterboxdTracker {
       return RequestBody.create(
           payload.toString(), MediaType.get("application/json; charset=utf-8"));
     }
-    payload.addProperty("flags", 4);    return new MultipartBody.Builder()
+    payload.addProperty("flags", 4); // SUPPRESS_EMBEDS, matches the in-server post
+    return new MultipartBody.Builder()
         .setType(MultipartBody.FORM)
         .addFormDataPart("payload_json", payload.toString())
         .addFormDataPart("files[0]", "rating.png",
@@ -924,16 +1000,24 @@ public final class LetterboxdTracker {
 
   // ── message formatting (fallback when the card cannot render) ────────────
 
-  
+  static boolean isUnrated(final RatingEvent e) {
+    return e.rating() == UNRATED;
+  }
+
+  /** A first-time rating, or a diary log with no stars. */
   static String formatRating(final RatingEvent film) {
     final StringBuilder sb = new StringBuilder();
     sb.append("🎬 **").append(film.title()).append('*').append('*');
     if (film.year() != null && !film.year().isBlank()) {
       sb.append(" (").append(film.year()).append(')');
     }
-    sb.append('\n')
-        .append(toStars(film.rating())).append("  -  ")
-        .append(formatScore(film.rating())).append("/5");
+    if (isUnrated(film)) {
+      sb.append("\nlogged, no rating");
+    } else {
+      sb.append('\n')
+          .append(toStars(film.rating())).append("  -  ")
+          .append(formatScore(film.rating())).append("/5");
+    }
     if (film.link() != null) {
       sb.append('\n').append(film.link());
     }

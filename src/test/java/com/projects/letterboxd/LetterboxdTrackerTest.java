@@ -322,7 +322,9 @@ class LetterboxdTrackerTest {
   void acceptsNormalRefreshesIncludingTheFirstOne() {
     assertTrue(LetterboxdTracker.isPlausibleRefresh(450, 449));
     assertTrue(LetterboxdTracker.isPlausibleRefresh(449, 449));
-    assertTrue(LetterboxdTracker.isPlausibleRefresh(440, 449));    assertTrue(LetterboxdTracker.isPlausibleRefresh(440, -1));  }
+    assertTrue(LetterboxdTracker.isPlausibleRefresh(440, 449)); // a few removals are fine
+    assertTrue(LetterboxdTracker.isPlausibleRefresh(440, -1)); // no file yet
+  }
 
   @Test
   void auditFlagsRatingsTheBotNeverPostedAndMissedRerates() {
@@ -361,9 +363,10 @@ class LetterboxdTrackerTest {
       + "{\"slug\":\"unrated-one\",\"title\":\"Unrated\",\"rating\":null}]}";
 
   @Test
-  void parsesTheFilmsPageSkippingUnratedFilms() {
+  void parsesTheFilmsPageKeepingUnratedLogs() {
     final List<RatingEvent> films = LetterboxdTracker.parseFilms(FILMS_PAGE);
-    assertEquals(3, films.size());
+    assertEquals(4, films.size());
+    assertTrue(LetterboxdTracker.isUnrated(films.get(3)));
     assertEquals("you-can-see-everything", films.get(0).slug());
     assertEquals(4.5, films.get(0).rating());
     assertEquals("2026", films.get(0).year());
@@ -373,7 +376,9 @@ class LetterboxdTrackerTest {
   @Test
   void filmsPageAnnouncesOnlyNewAndChangedRatingsOldestFirst() {
     final Map<String, Double> seen = new LinkedHashMap<>();
-    seen.put("stoker", 3.0);    seen.put("the-lobster", 2.5);    final List<RatingEvent> gaps =
+    seen.put("stoker", 3.0);       // re-rated 3 -> 3.5
+    seen.put("the-lobster", 2.5);  // unchanged
+    final List<RatingEvent> gaps =
         LetterboxdTracker.selectFilmGaps(LetterboxdTracker.parseFilms(FILMS_PAGE), seen);
     assertEquals(List.of("stoker", "you-can-see-everything"),
         gaps.stream().map(RatingEvent::slug).toList());
@@ -385,6 +390,63 @@ class LetterboxdTrackerTest {
         "you-can-see-everything", 4.5, "stoker", 3.5, "the-lobster", 2.5);
     assertTrue(LetterboxdTracker.selectFilmGaps(
         LetterboxdTracker.parseFilms(FILMS_PAGE), seen).isEmpty());
+  }
+
+  @Test
+  void unratedLogsStayQuietUntilTheBaselineIsSeeded() {
+    final List<RatingEvent> gaps = LetterboxdTracker.selectFilmGaps(
+        LetterboxdTracker.parseFilms(FILMS_PAGE), Map.of(
+            "you-can-see-everything", 4.5, "stoker", 3.5, "the-lobster", 2.5));
+    assertTrue(gaps.isEmpty());
+  }
+
+  @Test
+  void seedsOldUnratedLogsThenPostsOnlyFreshOnes() {
+    final String ratingsFile = "{\"films\":[{\"slug\":\"stoker\",\"rating\":3.5},"
+        + "{\"slug\":\"old-unrated\",\"rating\":null}]}";
+    final Map<String, Double> seen = LetterboxdTracker.seedUnrated(
+        Map.of("you-can-see-everything", 4.5, "stoker", 3.5, "the-lobster", 2.5),
+        ratingsFile);
+    assertTrue(seen.containsKey(LetterboxdTracker.UNRATED_BASELINE_KEY));
+    assertEquals(LetterboxdTracker.UNRATED, seen.get("old-unrated"));
+    assertEquals(3.5, seen.get("stoker"));
+
+    final String page = "{\"films\":[{\"slug\":\"fresh-log\",\"title\":\"Fresh\","
+        + "\"rating\":null},{\"slug\":\"old-unrated\",\"rating\":null},"
+        + "{\"slug\":\"stoker\",\"rating\":3.5}]}";
+    assertEquals(List.of("fresh-log"), LetterboxdTracker.selectFilmGaps(
+        LetterboxdTracker.parseFilms(page), seen).stream().map(RatingEvent::slug).toList());
+  }
+
+  @Test
+  void seedingNeedsAReadableRatingsFileAndRunsOnce() {
+    final Map<String, Double> seen = Map.of("stoker", 3.5);
+    assertEquals(seen, LetterboxdTracker.seedUnrated(seen, null));
+    assertEquals(seen, LetterboxdTracker.seedUnrated(seen, "{\"films\":[]}"));
+    final Map<String, Double> done =
+        Map.of(LetterboxdTracker.UNRATED_BASELINE_KEY, 0.0, "stoker", 3.5);
+    assertEquals(done, LetterboxdTracker.seedUnrated(done, "{\"films\":[{\"slug\":\"x\"}]}"));
+  }
+
+  @Test
+  void aLaterRatingOfAnUnratedLogIsAnnounced() {
+    final Map<String, Double> seen = Map.of(
+        LetterboxdTracker.UNRATED_BASELINE_KEY, 0.0, "stoker", 0.0);
+    final String page = "{\"films\":[{\"slug\":\"stoker\",\"rating\":3.5}]}";
+    assertEquals(1, LetterboxdTracker.selectFilmGaps(
+        LetterboxdTracker.parseFilms(page), seen).size());
+  }
+
+  @Test
+  void drawsAndWritesAnUnratedLog() {
+    final RatingEvent log = event("9", "fresh-log", LetterboxdTracker.UNRATED);
+    final JsonObject card = LetterboxdTracker.buildCardPayload(log, null, null);
+    assertEquals("?", card.get("rating").getAsString());
+    assertEquals("", card.get("stars").getAsString());
+    assertTrue(card.get("rated_at").getAsString().startsWith("logged "));
+    assertTrue(LetterboxdTracker.formatRating(log).contains("logged, no rating"));
+    assertFalse(LetterboxdTracker.formatRating(log).contains("/5"));
+    assertEquals("Some Film (1995) logged, no rating", LetterboxdTracker.describe(log, null));
   }
 
   @Test
