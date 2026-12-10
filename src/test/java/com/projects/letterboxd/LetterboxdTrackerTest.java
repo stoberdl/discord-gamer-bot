@@ -444,4 +444,9 @@ class LetterboxdTrackerTest {
     body.writeTo(buf);
     assertTrue(buf.readUtf8().contains("\"content\":\"Film 4/5\""));
   }
+
+  @Test
+  void ratingCardsPostToFireplace() {
+    assertEquals("1495574721331200003", LetterboxdTracker.DEFAULT_CHANNEL_ID);
+  }
 }

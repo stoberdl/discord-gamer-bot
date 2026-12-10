@@ -134,8 +134,6 @@
    Then it sends `channel.sendMessage(link).setSuppressEmbeds(true).setFiles(rating.png)` and
    deletes the PNG in both the success and failure callbacks. If there is no channel, the PNG is
    deleted immediately.
-5. `getOutputChannel()` (`:1105-1114`): `jda.getTextChannelById(LETTERBOXD_CHANNEL_ID or
-   is skipped. The webhook forward still runs.
 6. `forwardToWebhook` (`:910-926`): a no-op unless `LETTERBOXD_WEBHOOK_URL` is set (it is not in
    `.env` today). It builds the body with `webhookBody` (`:929-947`): JSON with `content`,
    `username:"Letterboxd"` and `allowed_mentions.parse:[]`. With a PNG it adds `flags:4`

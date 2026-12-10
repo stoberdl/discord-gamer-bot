@@ -89,7 +89,7 @@ public final class LetterboxdTracker {
   /** Letterboxd's green, used for the stars on the card. */
   private static final String CARD_ACCENT = "#00e054";
 
-  private static final String DEFAULT_CHANNEL_ID = "1514781278208000036";  private static final String DEFAULT_USERNAME = "member4";
+  static final String DEFAULT_CHANNEL_ID = "1495574721331200003";  private static final String DEFAULT_USERNAME = "member4";
   /** The tracked person's Discord account, whose avatar goes on the card. */
   private static final String DEFAULT_DISCORD_USER_ID = "100000000000000021";
 
