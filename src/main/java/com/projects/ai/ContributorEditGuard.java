@@ -19,11 +19,26 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import net.dv8tion.jda.api.JDA;
-import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * The scan every code edit by a contributor (see {@code AiConfig.isContributor}) must pass before
+ * it can trigger a rebuild. It runs in plain Java at the end of the contributor's chat turn, inside
+ * the global CLI lock (so nobody else's turn can have changed the tree meanwhile): a prompt
+ * instruction is no gate because the requester writes the prompt.
+ *
+ * <p>The turn is bracketed by {@link #baseline()} and {@link #vetAndRevert}. Files that differ
+ * after the turn are checked against: an allowlist of paths (java under src/main and src/test,
+ * markdown under docs/), the security classes that are off limits, a size cap ("minor"), and a
+ * deny-pattern scan of the changed lines (processes, network, reflection, env, secrets paths,
+ * obfuscation). A failing edit is put back to its pre-turn content, so the working tree - and with
+ * it the fingerprint {@link ChatRebuildTrigger} watches - is unchanged and nothing rebuilds. A
+ * passing edit is left in the tree and rebuilds through the normal fingerprint backstop. Both
+ * outcomes are logged (no DMs, by request), and {@link BackgroundCodeReview} still reviews the
+ * committed diff later.
+ *
+ */
 public final class ContributorEditGuard {
   private static final Logger logger = LoggerFactory.getLogger(ContributorEditGuard.class);
 
@@ -151,7 +166,8 @@ public final class ContributorEditGuard {
     final Map<String, byte[]> pre = new HashMap<>();
     final Map<String, byte[]> cur = new HashMap<>();
     for (final String p : candidates) {
-      final boolean newDir = p.endsWith("/");      final byte[] was = newDir ? null
+      final boolean newDir = p.endsWith("/"); // a whole new ignored directory
+      final byte[] was = newDir ? null
           : before.dirty().containsKey(p) ? before.dirty().get(p) : head(p);
       final byte[] now = newDir ? new byte[] {'d'} : read(p);
       if (!Arrays.equals(was, now)) {
@@ -306,20 +322,7 @@ public final class ContributorEditGuard {
   }
 
   private static void notify(final String contributorId, final String text) {
-    final JDA j = jda;
-    if (j == null) {
-      return;
-    }
-    final String msg = "[contributor " + contributorId + "] " + text;
-    for (final String to : new String[] {com.projects.botconfig.AiConfig.CODER_ID, contributorId}) {
-      Thread.startVirtualThread(() -> {
-        final MessageChannel ch = RebuildSummaryReporter.resolveDmChannel(j, to);
-        if (ch != null) {
-          ch.sendMessage(msg.length() > 1900 ? msg.substring(0, 1900) : msg).queue(null, e ->
-              logger.warn("[CONTRIB] DM to {} failed: {}", to, e.getMessage()));
-        }
-      });
-    }
+    logger.info("[CONTRIB] [contributor {}] {}", contributorId, text);
   }
 
   // ---- git / file helpers ---------------------------------------------------------------
@@ -340,7 +343,8 @@ public final class ContributorEditGuard {
       final String status = t.substring(0, 2);
       final String path = t.substring(3);
       if (status.indexOf('R') >= 0 || status.indexOf('C') >= 0) {
-        i++;      }
+        i++; // rename/copy: the next token is the original path
+      }
       if (!runtime(path)) {
         paths.add(path);
       }

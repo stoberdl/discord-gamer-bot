@@ -298,8 +298,6 @@ compacting and sets the Discord status to "🗜️ compacting memory"; `status:n
   `FENCED_CLASSES` and their tests) and `docs/*.md`; no deletes, binaries or symlinks; added lines
   may not match `DANGEROUS` (process, network, reflection, env/secrets, home paths, encoding
   tricks) and no line added or removed may match `AUTH` (permission/gate code).
-  not rebuild. A passing edit rebuilds through the normal fingerprint path; `host-rebuild.sh` runs
-  the tests first and `BackgroundCodeReview` still reviews the commit.
 - Limits: merged code runs inside the bot JVM (the scan makes an edit minor, not sandboxed); the
   scan is heuristic (file-write, process, network, reflection and env APIs are blocked by regex), a background process started in the sandbox could write after
   the vet, no rebuild cooldown, and the home fence only covers dirs that existed at startup.
