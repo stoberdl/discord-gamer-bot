@@ -60,11 +60,15 @@ public final class OverwatchTools {
         case "roster" -> roster();
         case "last" -> {
           final JsonObject out = new JsonObject();
-          final boolean posted = OverwatchTracker.repostLast();
-          out.addProperty("ok", posted);
-          out.addProperty(posted ? "note" : "error", posted
-              ? "most recent tracked match embed re-posted to #overwatch"
-              : "[text kept private]");
+          final OverwatchTracker.Repost r = OverwatchTracker.repostLast();
+          out.addProperty("ok", r == OverwatchTracker.Repost.POSTED);
+          out.addProperty(r == OverwatchTracker.Repost.POSTED ? "note" : "error", switch (r) {
+            case POSTED -> "most recent tracked match card re-posted to #overwatch";
+            case RECENT -> "that same match was already posted to #overwatch in the last 10 "
+                + "min - NOT re-posted. do not call last again, point them at the post";
+            default -> "no finished match saved yet - the tracker saves one after its next "
+                + "detected game";
+          });
           yield out;
         }
         default -> err("unknown op '" + op

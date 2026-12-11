@@ -78,7 +78,12 @@ public final class OverwatchTracker {
       });
 
   private static volatile JDA jda;
-  private static volatile Map<String, String> heroRoles = Map.of();
+  private static volatile Map<String, JsonObject> heroInfo = Map.of();
+  private static final Map<String, String> HERO_BANNERS = new ConcurrentHashMap<>();
+  /** Last time a match post went out, and what it was - stops repeat re-posts of one game. */
+  private static volatile long lastPostedAt;
+  private static volatile String lastPostedKey = "";
+  static final long REPOST_COOLDOWN_MS = 10 * 60 * 1000L;
   private static final Object FILE_LOCK = new Object();
   private static final Map<String, JsonObject> SNAPSHOTS = new ConcurrentHashMap<>();
 
@@ -346,7 +351,12 @@ public final class OverwatchTracker {
       logger.info("[OW] baseline saved for {}", label);
       return null;
     }
-    return diff(label, prev, cur);
+    final JsonObject report = diff(label, prev, cur);
+    if (report != null) {
+      report.addProperty("avatar", str(summary, "avatar"));
+      report.addProperty("namecard", str(summary, "namecard"));
+    }
+    return report;
   }
 
   /** Keeps only the diffable counters: all-heroes + per played hero. */
@@ -459,26 +469,47 @@ public final class OverwatchTracker {
     }
   }
 
-  
-  public static boolean repostLast() {
+  /** Result of {@link #repostLast}: posted, nothing saved, or that same game went out recently. */
+  public enum Repost { POSTED, NONE, RECENT }
+
+  /** Re-posts the most recent finished-match card to #overwatch. */
+  public static Repost repostLast() {
+    final List<JsonObject> reports = loadLast();
+    if (reports.isEmpty()) {
+      return Repost.NONE;
+    }
+    if (isRecentRepeat(reports.toString(), System.currentTimeMillis())) {
+      return Repost.RECENT;
+    }
+    postEmbed(reports);
+    return Repost.POSTED;
+  }
+
+  /** True when this exact match already went out inside the cooldown. */
+  static boolean isRecentRepeat(final String key, final long now) {
+    return key.equals(lastPostedKey) && now - lastPostedAt < REPOST_COOLDOWN_MS;
+  }
+
+  static void markPosted(final String key, final long now) {
+    lastPostedKey = key;
+    lastPostedAt = now;
+  }
+
+  private static List<JsonObject> loadLast() {
     final List<JsonObject> reports = new ArrayList<>();
     synchronized (FILE_LOCK) {
       try {
         if (!Files.exists(LAST_FILE)) {
-          return false;
+          return List.of();
         }
         JsonParser.parseString(Files.readString(LAST_FILE, StandardCharsets.UTF_8))
             .getAsJsonArray().forEach(e -> reports.add(e.getAsJsonObject()));
       } catch (final Exception e) {
         logger.warn("[OW] last-match load failed: {}", e.getMessage());
-        return false;
+        return List.of();
       }
     }
-    if (reports.isEmpty()) {
-      return false;
-    }
-    postEmbed(reports);
-    return true;
+    return reports;
   }
 
   // --- embed ----------------------------------------------------------------
@@ -494,7 +525,17 @@ public final class OverwatchTracker {
       logger.warn("[OW] no #{} channel found - match embed dropped", CHANNEL_NAME);
       return;
     }
+    markPosted(reports.toString(), System.currentTimeMillis());
     reports.sort(Comparator.comparingInt(OverwatchTracker::roleOrder));
+    final byte[] png = OverwatchCard.render(reports, OverwatchTracker::heroInfo,
+        OverwatchTracker::heroBanner);
+    if (png != null) {
+      channels.get(0).sendFiles(net.dv8tion.jda.api.utils.FileUpload.fromData(png,
+          "ow_match.png")).queue(
+          ok -> logger.info("[OW] match card posted ({} players)", reports.size()),
+          err -> logger.warn("[OW] card post failed: {}", err.getMessage()));
+      return;
+    }
 
     long totalGames = 0;
     long totalWins = 0;
@@ -621,21 +662,46 @@ public final class OverwatchTracker {
   }
 
   private static String heroRole(final String heroKey) {
-    if (heroRoles.isEmpty()) {
-      final Map<String, String> roles = new HashMap<>();
+    final JsonObject info = heroInfo(heroKey);
+    return info == null ? "" : str(info, "role");
+  }
+
+  /** {key, name, role, portrait} from OverFast /heroes, cached; null when unknown. */
+  static JsonObject heroInfo(final String heroKey) {
+    if (heroInfo.isEmpty()) {
+      final Map<String, JsonObject> all = new HashMap<>();
       OverFastClient.get("/heroes").ifPresent(resp -> {
         if (resp.isJsonArray()) {
           for (final JsonElement el : resp.getAsJsonArray()) {
             final JsonObject h = el.getAsJsonObject();
-            roles.put(h.get("key").getAsString(), h.get("role").getAsString());
+            all.put(h.get("key").getAsString(), h);
           }
         }
       });
-      if (!roles.isEmpty()) {
-        heroRoles = roles;
+      if (!all.isEmpty()) {
+        heroInfo = all;
       }
     }
-    return heroRoles.getOrDefault(heroKey, "");
+    return heroInfo.get(heroKey);
+  }
+
+  /** Smallest background art of a hero (OverFast /heroes/{key}), cached; "" when missing. */
+  static String heroBanner(final String heroKey) {
+    return HERO_BANNERS.computeIfAbsent(heroKey, k -> {
+      try {
+        final JsonElement resp = OverFastClient.get("/heroes/" + k).orElse(null);
+        if (resp != null && resp.isJsonObject()
+            && resp.getAsJsonObject().has("backgrounds")
+            && resp.getAsJsonObject().get("backgrounds").isJsonArray()
+            && !resp.getAsJsonObject().getAsJsonArray("backgrounds").isEmpty()) {
+          return str(resp.getAsJsonObject().getAsJsonArray("backgrounds").get(0)
+              .getAsJsonObject(), "url");
+        }
+      } catch (final Exception e) {
+        logger.debug("[OW] banner lookup for {} failed: {}", k, e.getMessage());
+      }
+      return "";
+    });
   }
 
   private static String roleEmoji(final String role) {
