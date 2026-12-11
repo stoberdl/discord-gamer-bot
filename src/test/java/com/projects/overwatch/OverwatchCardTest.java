@@ -17,7 +17,9 @@ class OverwatchCardTest {
        "modes":[{"mode":"quickplay","games":1,"wins":1,
          "stats":{"eliminations":30,"deaths":7,"hero_damage_done":15618,"time_played":781},
          "heroes":[{"hero":"mercy","seconds":40},{"hero":"shion","seconds":336}]}],
-       "rank_changes":[]}""";
+       "rank_changes":[],"endorsement":2,"title":"Shadow Dancer",
+       "rank_badges":{"damage":{"label":"Platinum 5","icon":"https://x/plat.png"},
+                      "support":{"label":"Gold 1","icon":"https://x/gold.png"}}}""";
 
   private static JsonObject hero(final String key) {
     final JsonObject h = new JsonObject();
@@ -41,6 +43,28 @@ class OverwatchCardTest {
     assertEquals("damage", main.get("role").getAsString());
     assertEquals("https://x/av.png", row.get("avatar").getAsString());
     assertEquals("WIN", row.get("result").getAsString());
+  }
+
+  @Test
+  void rowCarriesRankForMainRoleEndorsementAndHeroTime() {
+    final JsonObject row = spec().getAsJsonArray("rows").get(0).getAsJsonObject();
+    assertEquals("Platinum 5", row.getAsJsonObject("rank").get("label").getAsString());
+    assertEquals(2, row.get("endorsement").getAsInt());
+    assertEquals("Shadow Dancer", row.get("title").getAsString());
+    assertEquals("5:36", row.getAsJsonArray("heroes").get(0).getAsJsonObject()
+        .get("time").getAsString());
+  }
+
+  @Test
+  void rankBadgesReadDivisionAndIconPcFirst() {
+    final JsonObject summary = JsonParser.parseString("""
+        {"competitive":{"pc":{"damage":{"division":"platinum","tier":5,
+          "rank_icon":"https://x/plat.png"},"tank":null},
+          "console":{"damage":{"division":"bronze","tier":2,"rank_icon":"b"}}}}""")
+        .getAsJsonObject();
+    final JsonObject badges = OverwatchTracker.rankBadges(summary);
+    assertEquals("Platinum 5", badges.getAsJsonObject("damage").get("label").getAsString());
+    assertFalse(badges.has("tank"));
   }
 
   @Test

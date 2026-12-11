@@ -82,6 +82,7 @@ public final class OverwatchCard {
           hero.addProperty("name", info != null ? str(info, "name") : key);
           hero.addProperty("role", info != null ? str(info, "role") : "");
           hero.addProperty("portrait", info != null ? str(info, "portrait") : "");
+          hero.addProperty("time", mmss(h.get("seconds").getAsLong()));
           heroes.add(hero);
           if (h.get("seconds").getAsLong() > mainSeconds) {
             mainSeconds = h.get("seconds").getAsLong();
@@ -89,6 +90,20 @@ public final class OverwatchCard {
           }
         }
         row.add("heroes", heroes);
+        row.addProperty("title", str(r, "title"));
+        if (r.has("endorsement")) {
+          row.addProperty("endorsement", r.get("endorsement").getAsInt());
+        }
+        // rank badge for the role they mostly played this match (or open queue)
+        final JsonObject badges = r.has("rank_badges") && r.get("rank_badges").isJsonObject()
+            ? r.getAsJsonObject("rank_badges") : new JsonObject();
+        final String role = heroes.isEmpty() ? ""
+            : heroes.get(0).getAsJsonObject().get("role").getAsString();
+        if (badges.has(role)) {
+          row.add("rank", badges.get(role));
+        } else if (badges.has("open")) {
+          row.add("rank", badges.get("open"));
+        }
         row.addProperty("result", games == 1 ? (wins == 1 ? "WIN" : "LOSS")
             : wins + "W - " + (games - wins) + "L");
         row.addProperty("result_color", games == wins ? "#43B581"
@@ -127,17 +142,17 @@ public final class OverwatchCard {
         {"eliminations", "Elims"}, {"deaths", "Deaths"}, {"assists", "Assists"},
         {"final_blows", "Final blows"}, {"solo_kills", "Solo kills"},
         {"hero_damage_done", "Damage"}, {"healing_done", "Healing"},
-        {"damage_blocked", "Blocked"}, {"objective_time", "Obj time"},
-        {"time_played", "Played"}}) {
-      if (out.size() >= 10 || !s.has(kv[0])) {
+        {"damage_blocked", "Blocked"}, {"objective_kills", "Obj kills"},
+        {"objective_time", "Obj time"}, {"multikills", "Multikills"},
+        {"environmental_kills", "Env kills"}, {"time_played", "Played"}}) {
+      if (out.size() >= 15 || !s.has(kv[0])) {
         continue;
       }
       final long v = s.get(kv[0]).getAsLong();
       final JsonObject t = new JsonObject();
       t.addProperty("label", kv[1]);
       t.addProperty("value", kv[0].endsWith("_time") || "time_played".equals(kv[0])
-          ? v / 60 + ":" + String.format(Locale.US, "%02d", v % 60)
-          : String.format(Locale.US, "%,d", v));
+          ? mmss(v) : String.format(Locale.US, "%,d", v));
       out.add(t);
     }
     return out;
@@ -179,6 +194,10 @@ public final class OverwatchCard {
       out.delete();
       log.delete();
     }
+  }
+
+  private static String mmss(final long seconds) {
+    return seconds / 60 + ":" + String.format(Locale.US, "%02d", seconds % 60);
   }
 
   private static String nz(final String s) {

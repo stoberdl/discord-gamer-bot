@@ -23,7 +23,6 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 W = 1000
 PAD = 28
 BANNER_H = 210
-ROW_H = 212
 
 BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -127,12 +126,16 @@ def banner(spec, color):
     return im
 
 
+def tile_rows(stats):
+    return max(1, (min(len(stats), 15) + 4) // 5)
+
+
 def stat_tiles(dr, stats, x, y, w):
     cols = 5
     gap = 8
     tw = (w - gap * (cols - 1)) // cols
     th = 52
-    for i, s in enumerate(stats[:10]):
+    for i, s in enumerate(stats[:15]):
         cx = x + (i % cols) * (tw + gap)
         cy = y + (i // cols) * (th + gap)
         dr.rounded_rectangle((cx, cy, cx + tw, cy + th), 8, fill=TILE)
@@ -140,13 +143,21 @@ def stat_tiles(dr, stats, x, y, w):
         dr.text((cx + 10, cy + 23), s["value"], font=font(20), fill=TXT)
 
 
+def row_height(spec_row):
+    tiles = 62 + tile_rows(spec_row.get("stats", [])) * 60 + 30
+    left = 132 + 40 + (44 if spec_row.get("rank") else 0) \
+        + (22 if spec_row.get("endorsement") else 0) + 10
+    return max(tiles, left)
+
+
 def player_row(spec_row):
-    im = Image.new("RGB", (W - 2 * PAD, ROW_H - 14), PANEL)
+    im = Image.new("RGB", (W - 2 * PAD, row_height(spec_row)), PANEL)
     dr = ImageDraw.Draw(im)
     heroes = spec_row.get("heroes", [])
     main_role = heroes[0].get("role", "") if heroes else ""
     rc = ROLE.get(main_role, DIM)
     dr.rectangle((0, 0, 6, im.height), fill=rc)
+    # left column: main hero big, extra heroes small, then rank badge + endorsement
     x = 22
     if heroes:
         paste_rounded(im, fetch(heroes[0].get("portrait")), x, 18, 104,
@@ -155,6 +166,19 @@ def player_row(spec_row):
             paste_rounded(im, fetch(h.get("portrait")), x + j * 36, 132, 30, h.get("name", "?"))
     else:
         paste_rounded(im, None, x, 18, 104, "?")
+    ly = 132 + 40
+    rank = spec_row.get("rank")
+    if rank:
+        icon = fetch(rank.get("icon"))
+        if icon is not None:
+            icon = icon.copy()
+            icon.thumbnail((36, 36), Image.LANCZOS)
+            im.paste(icon, (x, ly), icon)
+        dr.text((x + 40, ly + 18), rank.get("label", ""), font=font(13), fill=TXT, anchor="lm")
+        ly += 44
+    if spec_row.get("endorsement"):
+        dr.text((x, ly), f"endorse lvl {spec_row['endorsement']}", font=font(13, False),
+                fill=DIM)
     tx = 150
     av = fetch(spec_row.get("avatar"))
     if av is not None:
@@ -162,10 +186,16 @@ def player_row(spec_row):
         name_x = tx + 44
     else:
         name_x = tx
-    dr.text((name_x, 20), spec_row.get("name", ""), font=font(24), fill=TXT)
-    hero_line = " / ".join(h.get("name", "") for h in heroes) or "hero unknown"
-    dr.text((name_x + dr.textlength(spec_row.get("name", ""), font=font(24)) + 14, 27),
-            hero_line, font=font(16, False), fill=rc)
+    name = spec_row.get("name", "")
+    dr.text((name_x, 20), name, font=font(24), fill=TXT)
+    nx = name_x + dr.textlength(name, font=font(24)) + 14
+    hero_line = " / ".join((h.get("name", "") + " " + h.get("time", "")).strip()
+                           for h in heroes) or "hero unknown"
+    dr.text((nx, 27), hero_line, font=font(16, False), fill=rc)
+    title = spec_row.get("title", "")
+    if title:
+        dr.text((nx + dr.textlength(hero_line, font=font(16, False)) + 12, 28),
+                f"\u201c{title}\u201d", font=font(14, False), fill=DIM)
     res = spec_row.get("result", "")
     res_col = rgb(spec_row.get("result_color", "#FAA61A"))
     rw = dr.textlength(res, font=font(22))
@@ -180,14 +210,14 @@ def player_row(spec_row):
 
 def render(spec):
     color = rgb(spec.get("color", "#FAA61A"))
-    rows = spec.get("rows", [])
-    h = BANNER_H + 16 + len(rows) * ROW_H + 40
+    rows = [player_row(r) for r in spec.get("rows", [])]
+    h = BANNER_H + 16 + sum(r.height + 14 for r in rows) + 40
     im = Image.new("RGB", (W, h), BG)
     im.paste(banner(spec, color), (0, 0))
     y = BANNER_H + 16
     for r in rows:
-        im.paste(player_row(r), (PAD, y))
-        y += ROW_H
+        im.paste(r, (PAD, y))
+        y += r.height + 14
     ImageDraw.Draw(im).text((PAD, h - 28), spec.get("footer", ""), font=font(13, False),
                             fill=DIM)
     return im

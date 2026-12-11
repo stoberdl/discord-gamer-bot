@@ -355,6 +355,13 @@ public final class OverwatchTracker {
     if (report != null) {
       report.addProperty("avatar", str(summary, "avatar"));
       report.addProperty("namecard", str(summary, "namecard"));
+      report.addProperty("title", str(summary, "title"));
+      if (summary.has("endorsement") && summary.get("endorsement").isJsonObject()
+          && summary.getAsJsonObject("endorsement").has("level")) {
+        report.addProperty("endorsement",
+            summary.getAsJsonObject("endorsement").get("level").getAsInt());
+      }
+      report.add("rank_badges", rankBadges(summary));
     }
     return report;
   }
@@ -773,6 +780,34 @@ public final class OverwatchTracker {
     final long c = cur != null && cur.has(key) ? cur.get(key).getAsLong() : 0;
     final long p = prev != null && prev.has(key) ? prev.get(key).getAsLong() : 0;
     return c - p;
+  }
+
+  /** role -> {label "Platinum 5", icon rank png}; pc wins over console. Empty if unranked. */
+  static JsonObject rankBadges(final JsonObject summary) {
+    final JsonObject out = new JsonObject();
+    final JsonObject comp = sub(summary, "competitive");
+    if (comp == null) {
+      return out;
+    }
+    for (final String platform : List.of("pc", "console")) {
+      final JsonObject p = sub(comp, platform);
+      if (p == null) {
+        continue;
+      }
+      for (final String role : List.of("tank", "damage", "support", "open")) {
+        final JsonObject r = sub(p, role);
+        if (r == null || out.has(role) || str(r, "division").isEmpty()) {
+          continue;
+        }
+        final JsonObject badge = new JsonObject();
+        final String div = str(r, "division");
+        badge.addProperty("label", Character.toUpperCase(div.charAt(0)) + div.substring(1)
+            + " " + str(r, "tier"));
+        badge.addProperty("icon", str(r, "rank_icon"));
+        out.add(role, badge);
+      }
+    }
+    return out;
   }
 
   private static JsonObject flattenRanks(final JsonObject summary) {
