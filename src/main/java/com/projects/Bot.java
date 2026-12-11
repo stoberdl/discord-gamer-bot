@@ -103,6 +103,7 @@ public final class Bot {
         com.projects.listeners.MessageListener.resumeAfterRebuild(jda, resume);
       }
       ApexSessionManager.start(jda);
+      com.projects.overwatch.OverwatchTracker.start(jda);
       LetterboxdTracker.start(jda);
       com.projects.pepito.PepitoTracker.start(jda);
       LeagueMatchTracker.start(jda);

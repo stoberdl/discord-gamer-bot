@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-const READ_SUBS = ['search', 'fetch', 'history', 'get-image', 'lol', 'ens', 'run'];
+const READ_SUBS = ['search', 'fetch', 'history', 'get-image', 'lol', 'ow', 'ens', 'run'];
 
 /** Builds the bridge payload for a whitelisted sub, or throws on a bad one. */
 function buildPayload(sub, args) {
@@ -31,8 +31,9 @@ function buildPayload(sub, args) {
       p.command = json(a[0]);
       break;
     case 'lol':
+    case 'ow':
     case 'ens':
-      p.action = sub === 'lol' ? 'league' : 'enshrouded';
+      p.action = sub === 'lol' ? 'league' : sub === 'ow' ? 'overwatch' : 'enshrouded';
       p.op = a[0] || '';
       Object.assign(p, json(a[1]));
       break;
@@ -48,7 +49,7 @@ async function callBridge(sub, args) {
   let token = process.env.DISCORD_BRIDGE_TOKEN;
   const tokenFile = process.env.DISCORD_BRIDGE_TOKEN_FILE;
   if (tokenFile) {
-    try { token = require('fs').readFileSync(tokenFile, 'utf8').trim(); } catch (e) {  }
+    try { token = require('fs').readFileSync(tokenFile, 'utf8').trim(); } catch (e) { /* keep env */ }
   }
   if (!url || !token) return 'discord bridge is not available in this context (no token)';
   const res = await fetch(url, {
@@ -65,7 +66,7 @@ const TOOL = {
     'Live Discord tools through the bot. sub is one of: ' +
     'search ["text", limit?] | fetch [message_id] | history [limit?] | get-image [message_id|url] ' +
     '(then Read the returned path) | lol [op, json?] (ops: account rank matches match timeline build ' +
-    '[text kept private]' +
+    'item champion active mastery) | ow [op, json?] (search player stats check track untrack roster) | ens [op, json?] (Enshrouded server: status start stop restart ' +
     'update log settings set game; see the ENSHROUDED sections of your instructions) | ' +
     'run [command-json] - post live: {"action":"send_to_channel","message":"..","channel_id"?:"..",' +
     '"reply_to"?:"<message id>"} (returns message_ids; several sends = several messages), ' +
@@ -88,7 +89,8 @@ function send(msg) {
 
 async function handle(msg) {
   const { id, method, params } = msg;
-  if (id === undefined) return;  try {
+  if (id === undefined) return; // notification
+  try {
     if (method === 'initialize') {
       send({
         jsonrpc: '2.0', id,
@@ -131,7 +133,7 @@ if (require.main === module) {
       const line = buf.slice(0, nl).trim();
       buf = buf.slice(nl + 1);
       if (line) {
-        try { handle(JSON.parse(line)); } catch (e) {  }
+        try { handle(JSON.parse(line)); } catch (e) { /* ignore garbage */ }
       }
     }
   });

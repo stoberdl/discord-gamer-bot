@@ -128,6 +128,8 @@ public final class ButtonListener extends ListenerAdapter {
         handleEmojiPageButton(event, buttonId);
       } else if (buttonId.startsWith(com.projects.ai.ServerIconPicker.PICK_PREFIX)) {
         com.projects.ai.ServerIconPicker.handle(event);
+      } else if (buttonId.startsWith(com.projects.overwatch.OverwatchTracker.PICK_PREFIX)) {
+        com.projects.overwatch.OverwatchTracker.handlePickButton(event);
       }
     } catch (final Exception e) {
       logger.error("Unhandled exception in button interaction for buttonId={}", buttonId, e);

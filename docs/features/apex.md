@@ -210,6 +210,7 @@ Plain text, **not** an embed, despite the class javadoc.
 file is missing, unreadable, or has a null id, it falls back to env `APEX_TRACKER_CHANNEL_ID`
 (`ApexConfig.java:45-62`). The env value is used in memory only and is not written until
 `/apextrack channel` runs. Null/blank id or unknown channel: warn and return null; callers
+silently skip posting. The live file currently points at `1495574721331200032`, which differs
 from the `.env` value, so the env seed is dead once the file exists.
 
 #### A11. Daily rank log (`logDailyRanks`, :431-452)
@@ -332,3 +333,12 @@ catch.
   Medal-capturing-another-game rejected, `indicatesApex` direct/null, and Apex
   `seedOnStartup == false` (:115-121).
 
+## Overwatch tracker (restored 2026-12-11)
+
+- `overwatch/OverwatchTracker` polls every 3 min (OverFast, public profiles), diffs career counters,
+  posts a match embed to `#overwatch`. Roster `logs/overwatch_roster.json`, snapshots
+  `logs/overwatch_snapshots.json`, newest finished match `logs/overwatch_last_match.json`.
+- `discord ow last` re-posts that newest match embed on demand.
+- `overwatch/OverwatchTools` = `discord ow <search|player|stats|check|track|untrack|roster|last>`,
+  wired in `DiscordBridge` (`overwatch`), `scripts/discord`, `scripts/discord-mcp.js`, the
+  `ClaudeCliRunner` tool prompt, `Bot.java` (start) and `ButtonListener` (`owpick:` picker buttons).
