@@ -56,6 +56,10 @@ public final class OverwatchTracker {
       Paths.get(AppPaths.PROJECT_DIR, "logs/overwatch_last_match.json");
   private static final String CHANNEL_NAME = "overwatch";
   private static final long POLL_SECONDS = 180;
+  private static final List<String> TRACKED_MODES = List.of("competitive");
+  /** One-shot trigger: a JSON array of player ids whose baseline is wiped on next start. */
+  private static final Path REBASELINE_FILE =
+      Paths.get(AppPaths.PROJECT_DIR, "logs/overwatch_rebaseline.json");
 
   
   private static final List<String[]> SEED_PLAYERS = List.of(
@@ -93,6 +97,7 @@ public final class OverwatchTracker {
   public static void start(final JDA jdaInstance) {
     jda = jdaInstance;
     loadSnapshots();
+    applyRebaseline();
     if (roster().isEmpty()) {
       final List<JsonObject> seeds = new ArrayList<>();
       for (final String[] seed : SEED_PLAYERS) {
@@ -338,7 +343,7 @@ public final class OverwatchTracker {
     cur.addProperty("updated", updatedAt);
     cur.add("ranks", flattenRanks(summary));
     final JsonObject modes = new JsonObject();
-    for (final String mode : List.of("competitive", "quickplay")) {
+    for (final String mode : TRACKED_MODES) {
       final JsonObject stats = OverFastClient.stats(playerId, mode, null).orElse(null);
       if (stats != null) {
         modes.add(mode, snapshotMode(stats));
@@ -396,11 +401,11 @@ public final class OverwatchTracker {
   }
 
   /** Builds one player's finished-match report from snapshot deltas, or null. */
-  private static JsonObject diff(final String name, final JsonObject prev, final JsonObject cur) {
+  static JsonObject diff(final String name, final JsonObject prev, final JsonObject cur) {
     final JsonObject report = new JsonObject();
     report.addProperty("name", name);
     final JsonArray modeReports = new JsonArray();
-    for (final String mode : List.of("competitive", "quickplay")) {
+    for (final String mode : TRACKED_MODES) {
       final JsonObject curMode = sub(sub(cur, "modes"), mode);
       final JsonObject prevMode = sub(sub(prev, "modes"), mode);
       if (curMode == null) {
@@ -753,6 +758,41 @@ public final class OverwatchTracker {
         logger.warn("[OW] snapshot load failed - starting fresh: {}", e.getMessage());
       }
     }
+  }
+
+  /**
+   * Wipes the stored games of every player id listed in {@link #REBASELINE_FILE}, so the next
+   * poll counts all of their current games as new and posts a card. File is deleted after use.
+   */
+  private static void applyRebaseline() {
+    try {
+      if (!Files.exists(REBASELINE_FILE)) {
+        return;
+      }
+      final JsonArray ids = JsonParser
+          .parseString(Files.readString(REBASELINE_FILE, StandardCharsets.UTF_8)).getAsJsonArray();
+      for (final JsonElement id : ids) {
+        final JsonObject snap = SNAPSHOTS.get(id.getAsString());
+        if (snap != null) {
+          wipeGames(snap);
+          logger.info("[OW] baseline reset for {}", id.getAsString());
+        }
+      }
+      saveSnapshots();
+      Files.delete(REBASELINE_FILE);
+    } catch (final Exception e) {
+      logger.warn("[OW] rebaseline failed: {}", e.getMessage());
+    }
+  }
+
+  /** Forces the next poll to re-diff: stale update stamp, empty mode counters, ranks kept. */
+  static void wipeGames(final JsonObject snap) {
+    snap.addProperty("updated", 0);
+    final JsonObject modes = new JsonObject();
+    for (final String mode : TRACKED_MODES) {
+      modes.add(mode, new JsonObject());
+    }
+    snap.add("modes", modes);
   }
 
   private static void saveSnapshots() {
