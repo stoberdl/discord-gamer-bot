@@ -145,13 +145,24 @@ public final class EnshroudedApi {
           HTTP.send(b.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
       return new Reply(resp.statusCode(), resp.body() == null ? "" : resp.body());
     } catch (final IOException e) {
-      logger.warn("Enshrouded API {} {} failed: {}", method, path, e.toString());
+      if (hostUnreachable(e)) {
+        logger.debug("Enshrouded API {} {} unreachable: {}", method, path, e.toString());
+      } else {
+        logger.warn("Enshrouded API {} {} failed: {}", method, path, e.toString());
+      }
       return new Reply(0, e.getClass().getSimpleName()
           + (e.getMessage() == null ? "" : ": " + e.getMessage()));
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
       return new Reply(0, "interrupted");
     }
+  }
+
+  /** True when the host is simply off or not listening, which is routine, not worth a WARN. */
+  static boolean hostUnreachable(final IOException e) {
+    return e instanceof java.net.ConnectException
+        || e instanceof java.net.http.HttpConnectTimeoutException
+        || e instanceof java.net.NoRouteToHostException;
   }
 
   static String baseUrl() {

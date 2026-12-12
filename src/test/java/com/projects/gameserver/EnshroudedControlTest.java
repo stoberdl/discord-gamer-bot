@@ -148,8 +148,10 @@ class EnshroudedControlTest {
     assertEquals(16, choiceValues("slotCount").size());
     assertTrue(choiceValues("gameSettings.dayTimeDuration").containsAll(List.of("30m", "1h")));
     final List<String> f = choiceValues("gameSettings.enemyDamageFactor");
-    assertTrue(f.contains("1.0") && !f.contains("1"), f.toString());    assertTrue(f.indexOf("0.5") < f.indexOf("1.0") && f.indexOf("1.0") < f.indexOf("2"));
-    assertTrue(choiceValues("name").isEmpty());    assertTrue(choiceValues("gameSettings.weirdNewThing").isEmpty());
+    assertTrue(f.contains("1.0") && !f.contains("1"), f.toString()); // no "1" and "1.0" twice
+    assertTrue(f.indexOf("0.5") < f.indexOf("1.0") && f.indexOf("1.0") < f.indexOf("2"));
+    assertTrue(choiceValues("name").isEmpty()); // free text: typed, not picked
+    assertTrue(choiceValues("gameSettings.weirdNewThing").isEmpty());
     // every offered value must parse back for its setting
     for (final EnshroudedSettings.Entry e : EnshroudedSettings.editable(settings())) {
       for (final String v : choiceValues(e.key())) {
@@ -296,7 +298,8 @@ class EnshroudedControlTest {
         op("{\"op\":\"set\",\"changes\":{\"slotCount\":10,\"queryPort\":1,\"bogus\":2}}");
     assertFalse(out.get("ok").getAsBoolean());
     assertEquals(2, out.getAsJsonArray("problems").size());
-    assertNull(lastBody);  }
+    assertNull(lastBody); // nothing was POSTed
+  }
 
   @Test
   void hostRejectionIsReported() {
@@ -352,9 +355,11 @@ class EnshroudedControlTest {
     assertTrue(block.contains("Flame level 5"), block);
     assertTrue(seen.get(0).contains("/game/context?format=text"));
     EnshroudedGameContext.block();
-    assertEquals(1, gameCalls);    gameCode = 503;
+    assertEquals(1, gameCalls); // cached
+    gameCode = 503;
     EnshroudedGameContext.reset();
-    assertNull(EnshroudedGameContext.block());  }
+    assertNull(EnshroudedGameContext.block()); // nothing cached and host still loading
+  }
 
   // Needs private data files or keys, so it is skipped here.
   @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "PRIVATE_FILES", matches = "true")
@@ -390,9 +395,11 @@ class EnshroudedControlTest {
         .reduce("", String::concat);
     assertTrue(all.contains("~~16~~ → **4**"));
     assertTrue(all.contains("~~30m~~ → **45m**"));
-    assertTrue(all.contains("Weird new thing"));    assertTrue(all.contains("Enemy damage: 1.0×"));
+    assertTrue(all.contains("Weird new thing")); // unknown key: readable fallback, not dropped
+    assertTrue(all.contains("Enemy damage: 1.0×"));
     assertTrue(all.contains("Item durability: On"));
-    assertTrue(all.contains("Custom"));    assertTrue(all.contains("queryPort: 15637"));
+    assertTrue(all.contains("Custom")); // the On save preset note
+    assertTrue(all.contains("queryPort: 15637"));
     assertTrue(e.getDescription().contains("2 unsaved changes"));
     assertTrue(e.getLength() <= 6000);
   }
@@ -403,14 +410,19 @@ class EnshroudedControlTest {
     List<ActionRow> rows = EnshroudedControls.rows(ed);
     assertEquals(4, rows.size());
     final Button save = (Button) rows.get(3).getComponents().get(0);
-    assertTrue(save.isDisabled());    assertEquals("name", ed.key);
-    assertTrue(((StringSelectMenu) rows.get(2).getComponents().get(0)).isDisabled());
-    EnshroudedControls.select(ed, "cat", "3");    assertEquals("gameSettings.enemyDamageFactor", ed.key);
+    assertTrue(save.isDisabled()); // nothing to save yet
+    assertEquals("name", ed.key);
+    assertTrue(((StringSelectMenu) rows.get(2).getComponents().get(0)).isDisabled()); // typed only
+
+    EnshroudedControls.select(ed, "cat", "3"); // Enemies & Combat
+    assertEquals("gameSettings.enemyDamageFactor", ed.key);
     EnshroudedControls.select(ed, "val", "0.5");
     assertEquals(new JsonPrimitive(0.5), ed.changes.get("gameSettings.enemyDamageFactor"));
-    EnshroudedControls.select(ed, "val", "1.0");    assertTrue(ed.changes.isEmpty());
+    EnshroudedControls.select(ed, "val", "1.0"); // back to the file value un-stages it
+    assertTrue(ed.changes.isEmpty());
 
-    EnshroudedControls.select(ed, "cat", "1");    EnshroudedControls.select(ed, "key", "voiceChatMode");
+    EnshroudedControls.select(ed, "cat", "1"); // Chat
+    EnshroudedControls.select(ed, "key", "voiceChatMode");
     EnshroudedControls.select(ed, "val", "Global");
     rows = EnshroudedControls.rows(ed);
     assertFalse(((Button) rows.get(3).getComponents().get(0)).isDisabled());
@@ -527,7 +539,8 @@ class EnshroudedControlTest {
       assertTrue(EnshroudedSettingInfo.known(e.key()), "no name/effect for " + e.key());
       final EnshroudedSettingInfo.Info i = EnshroudedSettingInfo.of(e.key());
       assertFalse(i.effect().isBlank(), e.key());
-      assertTrue(i.name().length() <= 40, e.key());    }
+      assertTrue(i.name().length() <= 40, e.key()); // fits dropdown labels with the value
+    }
     assertEquals("Enemy damage", EnshroudedSettingInfo.name("gameSettings.enemyDamageFactor"));
     assertEquals("50% of normal",
         EnshroudedSettingInfo.optionEffect("gameSettings.enemyDamageFactor", "0.5"));
@@ -537,7 +550,8 @@ class EnshroudedControlTest {
     assertEquals("Some brand new key", EnshroudedSettingInfo.name("gameSettings.someBrandNewKey"));
 
     final EnshroudedControls.Editor ed = new EnshroudedControls.Editor("live0002", "1", live);
-    EnshroudedControls.select(ed, "cat", "3");    EnshroudedControls.select(ed, "key", "gameSettings.enemyDamageFactor");
+    EnshroudedControls.select(ed, "cat", "3"); // Enemies & Combat
+    EnshroudedControls.select(ed, "key", "gameSettings.enemyDamageFactor");
     final MessageEmbed e = EnshroudedControls.render(ed);
     assertEquals("▶ Enemy damage", e.getFields().get(0).getName());
     assertTrue(e.getFields().get(0).getValue().contains("Damage enemies deal"));
@@ -556,6 +570,16 @@ class EnshroudedControlTest {
   private static List<String> choiceValuesIn(final JsonObject s, final String key) {
     return EnshroudedSettings.choices(key, EnshroudedSettings.lookup(s, key)).stream()
         .map(EnshroudedSettings.Choice::value).toList();
+  }
+
+  @Test
+  void unreachableHostIsQuietOtherIoFailuresAreNot() {
+    assertTrue(EnshroudedApi.hostUnreachable(new java.net.ConnectException("refused")));
+    assertTrue(EnshroudedApi.hostUnreachable(
+        new java.net.http.HttpConnectTimeoutException("connect timed out")));
+    assertTrue(EnshroudedApi.hostUnreachable(new java.net.NoRouteToHostException("no route")));
+    assertFalse(EnshroudedApi.hostUnreachable(new java.io.IOException("reset")));
+    assertFalse(EnshroudedApi.hostUnreachable(new java.net.http.HttpTimeoutException("read")));
   }
 
   private static JsonElement parse(final JsonObject s, final String key, final String text) {
