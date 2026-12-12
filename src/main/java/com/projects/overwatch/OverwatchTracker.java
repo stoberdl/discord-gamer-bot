@@ -332,12 +332,14 @@ public final class OverwatchTracker {
   private static JsonObject pollPlayer(final String playerId, final String label) {
     final JsonObject summary = OverFastClient.summary(playerId).orElse(null);
     if (summary == null) {
-      return null;    }
+      return null; // private or unreachable right now
+    }
     final long updatedAt = summary.has("last_updated_at") && !summary.get("last_updated_at").isJsonNull()
         ? summary.get("last_updated_at").getAsLong() : 0;
     final JsonObject prev = SNAPSHOTS.get(playerId);
     if (prev != null && prev.get("updated").getAsLong() == updatedAt) {
-      return null;    }
+      return null; // profile unchanged; our request keeps the OverFast cache revalidating
+    }
 
     final JsonObject cur = new JsonObject();
     cur.addProperty("updated", updatedAt);
@@ -407,18 +409,24 @@ public final class OverwatchTracker {
     final JsonArray modeReports = new JsonArray();
     for (final String mode : TRACKED_MODES) {
       final JsonObject curMode = sub(sub(cur, "modes"), mode);
-      final JsonObject prevMode = sub(sub(prev, "modes"), mode);
+      JsonObject prevMode = sub(sub(prev, "modes"), mode);
       if (curMode == null) {
         continue;
       }
       final JsonObject curAll = sub(curMode, "all-heroes");
-      final JsonObject prevAll = prevMode == null ? null : sub(prevMode, "all-heroes");
+      JsonObject prevAll = prevMode == null ? null : sub(prevMode, "all-heroes");
       if (curAll == null) {
         continue;
       }
+      if (prevAll != null && (delta(curAll, prevAll, "games_played") < 0
+          || delta(curAll, prevAll, "time_played") < 0)) {
+        prevMode = null;
+        prevAll = null;
+      }
       final long games = delta(curAll, prevAll, "games_played");
       if (games <= 0) {
-        continue;      }
+        continue; // nothing new finished since the last poll
+      }
       final JsonObject m = new JsonObject();
       m.addProperty("mode", mode);
       m.addProperty("games", games);
@@ -453,7 +461,8 @@ public final class OverwatchTracker {
       modeReports.add(m);
     }
     if (modeReports.isEmpty()) {
-      return null;    }
+      return null; // profile updated but no finished games (menu time, privacy toggles...)
+    }
     report.add("modes", modeReports);
     final JsonArray rankChanges = new JsonArray();
     final JsonObject prevRanks = sub(prev, "ranks");

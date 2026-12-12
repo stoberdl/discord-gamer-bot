@@ -46,6 +46,23 @@ class OverwatchTrackerTest {
   }
 
   @Test
+  void counterResetCountsCurrentTotalsAsNewGames() {
+    // 1 game / 1018s, then Blizzard restarts the counters: 1 game / 692s on another hero
+    final JsonObject prev = snap(COMP_ONE_GAME + "}");
+    final JsonObject cur = snap("{\"competitive\":{\"all-heroes\":{\"games_played\":1,"
+        + "\"games_won\":1,\"time_played\":692},\"hudson\":{\"games_played\":1,"
+        + "\"time_played\":692}}}");
+    final JsonObject report = OverwatchTracker.diff("x", prev, cur);
+    assertNotNull(report);
+    final JsonObject m = report.getAsJsonArray("modes").get(0).getAsJsonObject();
+    assertEquals(1, m.get("games").getAsLong());
+    assertEquals("hudson",
+        m.getAsJsonArray("heroes").get(0).getAsJsonObject().get("hero").getAsString());
+    // same snapshot twice still posts nothing
+    assertNull(OverwatchTracker.diff("x", cur, cur));
+  }
+
+  @Test
   void wipedBaselineMakesExistingCompGameCountAsNew() {
     final JsonObject prev = snap(COMP_ONE_GAME + "}");
     final JsonObject cur = snap(COMP_ONE_GAME + "}");
