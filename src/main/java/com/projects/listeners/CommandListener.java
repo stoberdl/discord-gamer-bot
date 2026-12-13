@@ -696,6 +696,10 @@ public class CommandListener extends ListenerAdapter {
           + "asked for. No preamble, no recap of the question or the image, no side commentary, "
           + "no extra offers, no filler lines. Shortest correct reply wins.";
 
+  
+  static final java.util.EnumSet<net.dv8tion.jda.api.entities.Message.MentionType> SLASH_MENTIONS =
+      com.projects.ai.PostGuard.SAFE_MENTIONS;
+
   /** Longest question echoed back in the "asked:" header before it gets cut with an ellipsis. */
   static final int ASKED_HEADER_MAX = 300;
 
@@ -738,6 +742,7 @@ public class CommandListener extends ListenerAdapter {
       final String sessionId) {
     if (text.length() <= MAX_DISCORD_LENGTH) {
       event.getHook().sendMessage(text).setSuppressEmbeds(true)
+          .setAllowedMentions(SLASH_MENTIONS)
           .queue(msg -> com.projects.ai.ChatSessionStore.put(msg.getId(), sessionId));
       return;
     }
@@ -750,6 +755,7 @@ public class CommandListener extends ListenerAdapter {
         if (nl > offset) end = nl;
       }
       event.getHook().sendMessage(text.substring(offset, end)).setSuppressEmbeds(true)
+          .setAllowedMentions(SLASH_MENTIONS)
           .queue(msg -> com.projects.ai.ChatSessionStore.put(msg.getId(), sessionId));
       offset = end;
       sent++;

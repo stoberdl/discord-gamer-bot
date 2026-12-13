@@ -65,4 +65,17 @@ class SlashTannerResumeTest {
     assertTrue(header.endsWith("…\n\n"));
     assertEquals("**t** asked: ".length() + CommandListener.ASKED_HEADER_MAX + 3, header.length());
   }
+
+  @Test
+  void slashAnswersNeverPingEveryoneOrRoles() {
+    // The "asked:" header echoes the raw question, so @everyone in it must stay inert.
+    assertFalse(CommandListener.SLASH_MENTIONS.contains(
+        net.dv8tion.jda.api.entities.Message.MentionType.EVERYONE));
+    assertFalse(CommandListener.SLASH_MENTIONS.contains(
+        net.dv8tion.jda.api.entities.Message.MentionType.HERE));
+    assertFalse(CommandListener.SLASH_MENTIONS.contains(
+        net.dv8tion.jda.api.entities.Message.MentionType.ROLE));
+    assertTrue(CommandListener.SLASH_MENTIONS.contains(
+        net.dv8tion.jda.api.entities.Message.MentionType.USER));
+  }
 }

@@ -129,7 +129,7 @@ Regexes in order (`:83-113`): `usage limit reached|<epoch>` -> formatted `h:mma 
 
 - `enqueueRetry(key, r)` replaces any entry with the same key (message id); `cancel(key)` removes it.
 
-### 4.14 Credential renewal (`scripts/claude-auth/`)
+### 4.14 Credential renewal (removed)
 
 - The bot's CLI calls authenticate with `CLAUDE_CODE_OAUTH_TOKEN` from `~/.gamer-bot/claude-auth.env` (sourced by host-rebuild.sh each JVM start). It is a `claude setup-token` grant, scope `user:inference`, 365 days.
 
@@ -153,6 +153,7 @@ Regexes in order (`:83-113`): `usage limit reached|<epoch>` -> formatted `h:mma 
 
 ## 7. External dependencies
 
+- Env vars: `CLAUDE_CLI_CONCURRENCY` (4), `CLAUDE_USER_QUEUE_WAIT_SECONDS` (900), `AI_TOOLS_FULL`, `AI_TOOLS_READ`, `AI_TOOLS_NONE` (unused), `AI_OPUS_GUILD`, `AI_CODING_SESSIONS`, `CLAUDE_CODE_OAUTH_TOKEN` (from claude-auth.env), `PROJECT_DIR` (via `AppPaths`), child env `DISCORD_BRIDGE_URL`/`DISCORD_BRIDGE_TOKEN`/`PATH`.
 - `AiConfig` reads env once at class load; editing `.env` needs a JVM restart (`ree` re-sources it, host-rebuild.sh:60-70).
 
 ## 8. Invariants & gotchas

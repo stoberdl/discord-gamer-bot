@@ -38,7 +38,7 @@ public final class MatchImage {
   private static final Logger logger = LoggerFactory.getLogger(MatchImage.class);
 
   static final String SCRIPT = "scripts/render_match_card.py";
-  private static final long TIMEOUT_S = 120;
+  static final long TIMEOUT_S = 240;
   /** Minute the lane tiles are read at; matches the "@14" numbers Claude's strip uses. */
   static final int TILE_MINUTE = 14;
 

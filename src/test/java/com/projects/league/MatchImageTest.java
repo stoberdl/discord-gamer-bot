@@ -299,4 +299,9 @@ class MatchImageTest {
     root.add("info", info);
     return root.toString();
   }
+
+  @Test
+  void rendererGetsRoomForSlowIconFetches() {
+    org.junit.jupiter.api.Assertions.assertTrue(MatchImage.TIMEOUT_S >= 240);
+  }
 }

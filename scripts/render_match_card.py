@@ -192,13 +192,23 @@ def is_legendary(item):
             and "Boots" not in tags and "Consumable" not in tags and "Trinket" not in tags)
 
 
+_item_icons = {}
+
+
 def item_icon(item_id, version):
+    # Memoised per render, misses included: a slow or dead ddragon used to cost 8 s per slot,
+    # up to 60 slots, and blow the Java timeout (12-13 code review).
+    key = (item_id, version)
+    if key in _item_icons:
+        return _item_icons[key]
+    img = None
     for v in ddragon_versions(version):
         img = fetch(f"https://ddragon.leagueoflegends.com/cdn/{v}/img/item/{item_id}.png",
                     f"item_{v}_{item_id}.png")
         if img:
-            return img
-    return None
+            break
+    _item_icons[key] = img
+    return img
 
 
 # ── drawing helpers ─────────────────────────────────────────────────────────
