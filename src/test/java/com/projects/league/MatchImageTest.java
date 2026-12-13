@@ -26,6 +26,10 @@ class MatchImageTest {
       "-# -978g @10 vs Talon",
       "## 🛤️ Pathing",
       "- Aatrox was **+1.6k at 10** and you never went top.",
+      "## 🛤️ Lane",
+      "- lane was even.",
+      "## ✅ Good",
+      "- Aatrox was **+1.6k at 10** and you never went top.",
       "## 🩸 Deaths",
       "- **3:04:** Talon solo, top river. <:doakes_stare:123456>",
       "- **9:30:** dove tower.",
@@ -119,6 +123,19 @@ class MatchImageTest {
     assertEquals(2, deaths.get(1).getAsJsonObject().getAsJsonArray("badges").get(0).getAsInt());
     assertTrue(sections.get(2).getAsJsonObject().get("fix").getAsBoolean());
     assertFalse(sections.get(0).getAsJsonObject().get("fix").getAsBoolean());
+  }
+
+  @Test
+  void laneAndGoodSectionsAreDropped() {
+    final JsonArray sections = MatchImage.spec(match(), timeline(), ANALYSIS, TRACKED, null)
+        .getAsJsonArray("players").get(0).getAsJsonObject().getAsJsonArray("sections");
+    assertEquals(3, sections.size());
+    for (final var s : sections) {
+      final String name = s.getAsJsonObject().get("name").getAsString();
+      assertFalse(name.equals("Lane") || name.equals("Good"), name);
+    }
+    assertTrue(MatchImage.dropped("🛤️ Lane"));
+    assertFalse(MatchImage.dropped("🩸 Deaths"));
   }
 
   @Test

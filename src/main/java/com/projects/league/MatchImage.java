@@ -233,7 +233,9 @@ public final class MatchImage {
       }
       final JsonArray sections = new JsonArray();
       for (final MatchCard.Section s : block.sections()) {
-        sections.add(section(s, mine));
+        if (!dropped(s.name())) {
+          sections.add(section(s, mine));
+        }
       }
       pj.add("sections", sections);
       players.add(pj);
@@ -378,6 +380,16 @@ public final class MatchImage {
     }
     o.add("items", items);
     return o;
+  }
+
+  /**
+   * Lane and Good sections stay off the image card.
+   *
+   */
+  static boolean dropped(final String sectionName) {
+    final String n = sectionName.replaceAll("^[^\\p{L}\\p{N}]+", "").strip()
+        .toLowerCase(Locale.US);
+    return n.startsWith("lane") || n.startsWith("good");
   }
 
   /** "- **Draft:** text" bullets -> {label, text}; unlabelled lines keep an empty label. */

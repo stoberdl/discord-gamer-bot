@@ -29,7 +29,7 @@ BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
 BG = (16, 18, 24)
-PANEL = (26, 29, 38)
+PANEL = (22, 25, 33, 150)  # translucent: the minimap background shows through
 LINE = (44, 48, 60)
 TXT = (232, 234, 240)
 BODY = (200, 204, 214)
@@ -222,8 +222,8 @@ def paste_icon(im, img, label, x, y, s, ring=None):
 
 
 def badge(dr, x, y, n, col):
-    dr.ellipse((x, y, x + 18, y + 18), fill=col)
-    dr.text((x + 9, y + 9), str(n), font=font(11), fill=(20, 20, 20), anchor="mm")
+    dr.ellipse((x, y, x + 20, y + 20), fill=col)
+    dr.text((x + 10, y + 10), str(n), font=font(12), fill=(20, 20, 20), anchor="mm")
 
 
 # ── score styling (mirrors gen_ai_score_emojis.py) ──────────────────────────
@@ -355,12 +355,12 @@ def draw_tiles(dr, tiles, y):
     for i, t in enumerate(tiles):
         x = 20 + i * (tw + 12)
         dr.rounded_rectangle((x, y, x + tw, y + 96), 14, fill=PANEL, outline=LINE)
-        dr.text((x + 16, y + 14), t.get("label", ""), font=font(14), fill=DIM)
+        dr.text((x + 16, y + 14), t.get("label", ""), font=font(15), fill=DIM)
         val = t.get("value", "")
         vf = font(28) if dr.textlength(val, font=font(28)) < tw - 30 else font(20)
         dr.text((x + 16, y + 34), val, font=vf, fill=TXT)
         sub = t.get("sub", "")
-        sf = font(14, False)
+        sf = font(16, False)
         while sub and dr.textlength(sub, font=sf) > tw - 24:
             sub = sub[:-2]
         dr.text((x + 16, y + 72), sub, font=sf,
@@ -369,19 +369,19 @@ def draw_tiles(dr, tiles, y):
 
 
 def item_height(dr, it, width):
-    lines = wrap(dr, it["text"], font(15, False), width - 22 * len(it.get("badges", [])))
-    return len(lines) * 21 + 7
+    lines = wrap(dr, it["text"], font(18, False), width - 24 * len(it.get("badges", [])))
+    return len(lines) * 25 + 8
 
 
 def draw_item(dr, x, y, width, it, col):
     cx = x
     for n in it.get("badges", []):
         badge(dr, cx, y + 1, n, col)
-        cx += 22
-    f = font(14, False) if it.get("note") else font(15, False)
+        cx += 24
+    f = font(16, False) if it.get("note") else font(18, False)
     fill = DIM if it.get("note") else BODY
     for i, line in enumerate(wrap(dr, it["text"], f, width - (cx - x))):
-        dr.text((cx, y + i * 21), line, font=f, fill=fill)
+        dr.text((cx, y + i * 25), line, font=f, fill=fill)
     return y + item_height(dr, it, width)
 
 
@@ -403,10 +403,11 @@ def draw_sections(dr, sections, y, col):
         for i, s in enumerate(pair):
             x = 20 + i * (cw + 16)
             x2 = W - 20 if full else x + cw
-            sc = SECTION_COLORS[(r + i) % len(SECTION_COLORS)]
+            low = s["name"].lower()
+            sc = RED if "death" in low else SECTION_COLORS[(r + i) % len(SECTION_COLORS)]
             dr.rounded_rectangle((x, y, x2, y + h), 14, fill=PANEL, outline=LINE)
             dr.rectangle((x, y + 14, x + 4, y + 40), fill=sc)
-            dr.text((x + 18, y + 14), s["name"].upper()[:40], font=font(17), fill=sc)
+            dr.text((x + 18, y + 14), s["name"].upper()[:40], font=font(19), fill=sc)
             yy = y + 48
             for it in s["items"]:
                 yy = draw_item(dr, x + 18, yy, x2 - x - 36, it, col)
@@ -415,7 +416,7 @@ def draw_sections(dr, sections, y, col):
         text = " ".join(it["text"] for it in s["items"] if not it.get("note"))
         lines = wrap(dr, text, font(18), W - 40 - 120)
         h = max(58, 24 + 26 * len(lines))
-        dr.rounded_rectangle((20, y, W - 20, y + h), 14, fill=(52, 40, 14), outline=col or
+        dr.rounded_rectangle((20, y, W - 20, y + h), 14, fill=(52, 40, 14, 215), outline=col or
                              TRACK[0], width=2)
         dr.text((40, y + h / 2), s["name"].upper()[:6], font=font(20), fill=col or TRACK[0],
                 anchor="lm")
@@ -428,12 +429,12 @@ def draw_sections(dr, sections, y, col):
 def draw_game(dr, items, y):
     if not items:
         return y
-    dr.text((24, y), "THE GAME", font=font(17), fill=DIM)
+    dr.text((24, y), "THE GAME", font=font(19), fill=TXT)
     y += 28
     cw = (W - 40 - 16) // 2
     for r in range(0, len(items), 2):
         pair = items[r:r + 2]
-        h = max(36 + len(wrap(dr, it["text"], font(15, False), cw - 36)) * 21 + 12
+        h = max(40 + len(wrap(dr, it["text"], font(18, False), cw - 36)) * 25 + 12
                 for it in pair)
         for i, it in enumerate(pair):
             x = 20 + i * (cw + 16)
@@ -441,20 +442,21 @@ def draw_game(dr, items, y):
             lab = it.get("label", "")
             low = lab.lower()
             lc = GREEN if "carry" in low else RED if "int" in low or "throw" in low else DIM
-            dr.text((x + 18, y + 12), lab.upper()[:30], font=font(14), fill=lc)
-            for j, line in enumerate(wrap(dr, it["text"], font(15, False), cw - 36)):
-                dr.text((x + 18, y + 36 + j * 21), line, font=font(15, False), fill=BODY)
+            dr.text((x + 18, y + 12), lab.upper()[:30], font=font(16), fill=lc)
+            for j, line in enumerate(wrap(dr, it["text"], font(18, False), cw - 36)):
+                dr.text((x + 18, y + 40 + j * 25), line, font=font(18, False), fill=BODY)
         y += h + 12
     return y + 8
 
 
-def draw_map(spec, size):
+def draw_map(spec, w, h):
+    """Minimap stretched to w x h with every death dotted on it (tracked players numbered)."""
     m = minimap()
     if m is None:
-        m = Image.new("RGBA", (size, size), (30, 40, 34, 255))
+        m = Image.new("RGBA", (w, h), (30, 40, 34, 255))
     bg = Image.new("RGBA", m.size, (10, 12, 16, 255))
-    m = Image.alpha_composite(bg, m).convert("RGB").resize((size, size), Image.LANCZOS)
-    m = ImageEnhance.Brightness(m).enhance(0.6)
+    m = Image.alpha_composite(bg, m).convert("RGB").resize((w, h), Image.LANCZOS)
+    m = ImageEnhance.Brightness(m).enhance(0.5)
     dr = ImageDraw.Draw(m)
     ids = spec.get("tracked", [])
     my_team = None
@@ -465,28 +467,37 @@ def draw_map(spec, size):
     my_team = my_team or 100
 
     def at(d):
-        return d["x"] / 14870 * size, size - d["y"] / 14870 * size
+        return d["x"] / 14870 * w, h - d["y"] / 14870 * h
 
     for d in spec.get("deaths", []):
         if d["pid"] in ids:
             continue
         x, y = at(d)
         col = BLUE if d["team"] == my_team else RED
-        dr.ellipse((x - 5, y - 5, x + 5, y + 5), fill=col, outline=(0, 0, 0), width=1)
+        dr.ellipse((x - 9, y - 9, x + 9, y + 9), fill=col, outline=(0, 0, 0), width=2)
+    return m
+
+
+def draw_tracked_deaths(base, spec, top, w, h):
+    """Tracked players' numbered death markers, painted over the panels so they always show."""
+    ids = spec.get("tracked", [])
+    layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    dr = ImageDraw.Draw(layer)
     for d in spec.get("deaths", []):
         if d["pid"] not in ids:
             continue
-        x, y = at(d)
-        dr.ellipse((x - 11, y - 11, x + 11, y + 11), fill=player_color(spec, d["pid"]),
-                   outline=(0, 0, 0), width=2)
-        dr.text((x, y), str(d["n"]), font=font(13), fill=(20, 20, 20), anchor="mm")
-    return m
+        x, y = d["x"] / 14870 * w, top + h - d["y"] / 14870 * h
+        col = player_color(spec, d["pid"])
+        dr.ellipse((x - 18, y - 18, x + 18, y + 18), fill=(*col, 150), outline=(0, 0, 0, 255),
+                   width=3)
+        dr.text((x, y), str(d["n"]), font=font(20), fill=(20, 20, 20, 255), anchor="mm")
+    return Image.alpha_composite(base, layer)
 
 
 def draw_items(im, dr, spec, items, x, y):
     """Final build as a strip of 24px icons; legendaries get their completion time under them."""
     data = item_data(spec.get("version"))
-    s, step = 24, 46
+    s, step = 40, 58
     for i, it in enumerate(items):
         ix = x + i * step + (step - s) // 2
         img = item_icon(it["id"], spec.get("version"))
@@ -497,79 +508,77 @@ def draw_items(im, dr, spec, items, x, y):
             dr.rectangle((ix, y, ix + s, y + s), fill=LINE)
         dr.rectangle((ix - 1, y - 1, ix + s, y + s), outline=(200, 160, 60) if legendary else LINE)
         if legendary and it.get("t"):
-            dr.text((ix + s // 2, y + s + 8), it["t"], font=font(11), fill=BODY, anchor="mm")
+            dr.text((ix + s // 2, y + s + 13), it["t"], font=font(15), fill=TXT, anchor="mm")
 
 
 def draw_board(im, dr, spec, y):
+    """Your team left, enemy right, full width; the minimap is the card background now."""
     teams = spec.get("teams", [])
     if not teams:
         return y, []
-    show_map = spec.get("map") == 11 and spec.get("deaths")
-    S = 520
-    bx = 20
-    bw = (W - 20 - S - 20 - bx) if show_map else (W - 40)
+    gap = 20
+    bw = (W - 40 - gap) // 2
     scores = []
-    by = y
-    rowh = 88  # name/champ line + item strip (icon + legendary time)
-    for t in teams:
-        dr.text((bx + 4, by), t["label"], font=font(15), fill=GREEN if t.get("won") else RED)
-        by += 26
+    rowh = 140  # icon + name/champ + kda/score line, then the item strip with legendary times
+    end = y
+    for ti, t in enumerate(teams[:2]):
+        bx = 20 + ti * (bw + gap)
+        by = y
+        dr.text((bx + 4, by), t["label"], font=font(19), fill=GREEN if t.get("won") else RED)
+        by += 32
         for r in t["rows"]:
             col = player_color(spec, r["pid"]) if r.get("tracked") else None
-            dr.rounded_rectangle((bx, by, bx + bw, by + rowh - 6), 10,
-                                 fill=(40, 36, 20) if col else PANEL, outline=col, width=2)
-            s = 36
+            dr.rounded_rectangle((bx, by, bx + bw, by + rowh - 8), 12,
+                                 fill=(40, 36, 20, 200) if col else PANEL,
+                                 outline=col or LINE, width=3 if col else 1)
+            s = 54
             paste_icon(im, champ_icon(r["champion"], spec.get("version")), r.get("champName"),
-                       bx + 6, by + 4, s)
-            dr.text((bx + s + 16, by + 5), r["name"][:16], font=font(15), fill=col or TXT)
-            dr.text((bx + s + 16, by + 24), r.get("champName", ""), font=font(12, False),
+                       bx + 8, by + 8, s)
+            dr.text((bx + s + 18, by + 9), r["name"][:16], font=font(21), fill=col or TXT)
+            dr.text((bx + s + 18, by + 38), r.get("champName", ""), font=font(16, False),
                     fill=DIM)
-            draw_items(im, dr, spec, r.get("items", []), bx + 8, by + 41)
-            cy = by + (rowh - 6) // 2
-            dr.text((bx + bw - 150, cy), r["kda"], font=font(17), fill=TXT, anchor="mm")
+            cy = by + 34
+            dr.text((bx + bw - 160, cy), r["kda"], font=font(23), fill=TXT, anchor="mm")
             if r.get("worst"):
-                dr.text((bx + bw - 92, cy), "☠", font=font(18, False), fill=DIM,
-                        anchor="mm")
+                dr.text((bx + bw - 98, cy), "☠", font=font(22, False), fill=DIM, anchor="mm")
             if "score" in r:
-                scores.append((bx + bw - 38, cy, r["score"], 24))
+                scores.append((bx + bw - 46, cy, r["score"], 32))
+            draw_items(im, dr, spec, r.get("items", []), bx + 4, by + 72)
             by += rowh
-        by += 10
-    end = by
-    if show_map:
-        mx = W - 20 - S
-        im.paste(draw_map(spec, S), (mx, y + 26))
-        dr.rounded_rectangle((mx, y + 26, mx + S, y + 26 + S), 6, outline=LINE, width=2)
-        lx, ly = mx, y + 26 + S + 10
+        end = max(end, by)
+    if spec.get("map") == 11 and spec.get("deaths"):
+        lx, ly = 24, end + 2
         legend = []
         for pid in spec.get("tracked", []):
             name = next((r["name"] for t in teams for r in t["rows"] if r["pid"] == pid), "")
             legend.append((player_color(spec, pid), f"{name} deaths"))
-        legend += [(BLUE, "your side"), (RED, "other side")]
+        legend += [(BLUE, "your side deaths"), (RED, "other side deaths")]
+        f = font(16, False)
         for col, lab in legend:
-            f = font(14, False)
-            if lx + 18 + dr.textlength(lab, font=f) > W - 20:
-                lx, ly = mx, ly + 22
-            dr.ellipse((lx, ly + 3, lx + 12, ly + 15), fill=col)
-            dr.text((lx + 18, ly), lab, font=f, fill=DIM)
-            lx += dr.textlength(lab, font=f) + 40
-        end = max(end, ly + 30)
+            dr.ellipse((lx, ly + 3, lx + 14, ly + 17), fill=col, outline=(0, 0, 0))
+            dr.text((lx + 20, ly), lab, font=f, fill=BODY)
+            lx += 20 + dr.textlength(lab, font=f) + 30
+        end = ly + 28
     return end, scores
 
 
 def build(spec):
-    im = Image.new("RGB", (W, 9000), BG)
+    im = Image.new("RGBA", (W, 9000), (0, 0, 0, 0))
     dr = ImageDraw.Draw(im)
     y = 0
     scores = []
+    map_top = None
     for p in spec.get("players", []):
         col = player_color(spec, p.get("pid")) or TRACK[0]
         y, s = draw_header(im, dr, spec, p, y, col)
+        if map_top is None:
+            map_top = y - 16
         scores += s
         y = draw_tiles(dr, p.get("tiles", []), y)
         if p.get("intro"):
-            for line in wrap(dr, p["intro"], font(16, False), W - 48):
-                dr.text((24, y), line, font=font(16, False), fill=BODY)
-                y += 22
+            for line in wrap(dr, p["intro"], font(18, False), W - 48):
+                dr.text((24, y), line, font=font(18, False), fill=BODY)
+                y += 25
             y += 10
         y = draw_sections(dr, p.get("sections", []), y, col)
         y += 8
@@ -579,7 +588,20 @@ def build(spec):
     h = y + 34
     dr.text((W - 20, h - 12), spec.get("footer", ""), font=font(13, False), fill=DIM,
             anchor="rb")
-    return im.crop((0, 0, W, h)), scores
+    base = Image.new("RGB", (W, h), BG)
+    map_top = map_top or 0
+    mh = h - map_top
+    show_map = spec.get("map") == 11 and mh > 50
+    if show_map:
+        base.paste(draw_map(spec, W, mh), (0, map_top))
+        shade = Image.new("L", (1, mh))
+        for gy in range(mh):  # solid at the header seam, then a light veil to the bottom
+            shade.putpixel((0, gy), int(max(45, 255 - gy * 255 / 140)))
+        base.paste(Image.new("RGB", (W, mh), BG), (0, map_top), shade.resize((W, mh)))
+    base = Image.alpha_composite(base.convert("RGBA"), im.crop((0, 0, W, h)))
+    if show_map:
+        base = draw_tracked_deaths(base, spec, map_top, W, mh)
+    return base.convert("RGB"), scores
 
 
 def encode(base, scores, frames):
