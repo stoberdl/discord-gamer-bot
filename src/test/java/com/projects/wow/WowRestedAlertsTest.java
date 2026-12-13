@@ -56,7 +56,15 @@ class WowRestedAlertsTest {
   }
 
   @Test
+  void offByDefault() {
+    final List<String> out = WowRestedAlerts.due(owners("member1", "Player6"),
+        Map.of("member1", List.of(ch("Player6", 11_400, 1))), NOON);
+    assertTrue(out.isEmpty());
+  }
+
+  @Test
   void pingsOwnerOncePerDayInPingHour() {
+    WowRestedAlerts.setEnabledForTest(true);
     final var owners = List.of(new WowForeverRoster.Owner("member6", List.of("Selene")),
         new WowForeverRoster.Owner("member3", List.of("Aeralune")));
     final Map<String, List<WowForeverRoster.Char>> chars = Map.of(
@@ -76,6 +84,7 @@ class WowRestedAlertsTest {
 
   @Test
   void neverMentionsAnyone() {
+    WowRestedAlerts.setEnabledForTest(true);
     final List<String> out = WowRestedAlerts.due(owners("member1", "Player6"),
         Map.of("member1", List.of(ch("Player6", 11_400, 1))), NOON);
     assertTrue(out.get(0).startsWith("**member1** rested xp maxed"));

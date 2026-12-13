@@ -23,6 +23,12 @@ final class WowRestedAlerts {
 
   private static final Map<String, String> PINGED = new HashMap<>();
 
+  /**
+   * Off: the daily ping no longer posts. The estimate math stays for the card.
+   *
+   */
+  private static boolean enabled = false;
+
   private WowRestedAlerts() {}
 
   /** Same math as render-card.js wowRestedEst: tracked base plus inn accrual, capped. */
@@ -49,6 +55,7 @@ final class WowRestedAlerts {
    */
   static synchronized List<String> due(final List<WowForeverRoster.Owner> owners,
       final Map<String, List<WowForeverRoster.Char>> chars, final Instant now) {
+    if (!enabled) return List.of();
     final ZonedDateTime est = now.atZone(EST);
     if (est.getHour() != PING_HOUR) return List.of();
     final String today = LocalDate.from(est).toString();
@@ -83,5 +90,11 @@ final class WowRestedAlerts {
   /** For tests: forget who was pinged. */
   static synchronized void resetForTest() {
     PINGED.clear();
+    enabled = false;
+  }
+
+  /** For tests: switch the ping on or off. */
+  static synchronized void setEnabledForTest(final boolean on) {
+    enabled = on;
   }
 }
