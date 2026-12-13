@@ -81,6 +81,32 @@ class MatchImageTest {
   }
 
   @Test
+  void boardRowsCarryFinalBuildWithLastSurvivingPurchaseTime() {
+    final JsonObject spec = MatchImage.spec(match(), timeline(), ANALYSIS, TRACKED, null);
+    JsonArray items = null;
+    for (final var r : spec.getAsJsonArray("teams").get(0).getAsJsonObject()
+        .getAsJsonArray("rows")) {
+      if (r.getAsJsonObject().get("pid").getAsInt() == 2) {
+        items = r.getAsJsonObject().getAsJsonArray("items");
+      }
+    }
+    assertNotNull(items);
+    assertEquals(2, items.size());
+    assertEquals(3031, items.get(0).getAsJsonObject().get("id").getAsInt());
+    assertEquals("12:30", items.get(0).getAsJsonObject().get("t").getAsString());
+    assertEquals("5:00", items.get(1).getAsJsonObject().get("t").getAsString());
+  }
+
+  @Test
+  void itemWithNoPurchaseEventHasNoTime() {
+    final JsonObject p = new JsonObject();
+    p.addProperty("participantId", 1);
+    p.addProperty("item0", 3042);    final JsonArray items = MatchImage.items(p, new JsonArray());
+    assertEquals(1, items.size());
+    assertFalse(items.get(0).getAsJsonObject().has("t"));
+  }
+
+  @Test
   void deathBulletsGetMapBadgesAndMarkdownIsStripped() {
     final JsonObject spec = MatchImage.spec(match(), timeline(), ANALYSIS, TRACKED, null);
     final JsonArray sections = spec.getAsJsonArray("players").get(0).getAsJsonObject()
@@ -170,6 +196,11 @@ class MatchImageTest {
       p.addProperty("totalMinionsKilled", 180);
       p.addProperty("neutralMinionsKilled", 10);
       p.addProperty("visionScore", 20);
+      if (i == 1) {
+        p.addProperty("item0", 3031);
+        p.addProperty("item1", 3006);
+        p.addProperty("item6", 3340);
+      }
       parts.add(p);
     }
     info.add("participants", parts);
@@ -222,6 +253,25 @@ class MatchImageTest {
           e.add("position", pos);
           events.add(e);
         }
+      }
+      for (final long[] buy : new long[][] {{300_000L, 3006}, {420_000L, 3031},
+          {720_000L, 3031}, {750_000L, 3031}}) {
+        if (buy[0] / 60_000 == m) {
+          final JsonObject e = new JsonObject();
+          e.addProperty("type", "ITEM_PURCHASED");
+          e.addProperty("timestamp", buy[0]);
+          e.addProperty("participantId", 2);
+          e.addProperty("itemId", buy[1]);
+          events.add(e);
+        }
+      }
+      if (m == 7) {        final JsonObject u = new JsonObject();
+        u.addProperty("type", "ITEM_UNDO");
+        u.addProperty("timestamp", 425_000L);
+        u.addProperty("participantId", 2);
+        u.addProperty("beforeId", 3031);
+        u.addProperty("afterId", 0);
+        events.add(u);
       }
       f.add("events", events);
       frames.add(f);

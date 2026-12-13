@@ -141,6 +141,56 @@ def minimap():
                      "map11_ddragon.png"))
 
 
+_item_data = {}
+
+
+def item_data(version):
+    """ddragon item.json for the game's patch (or latest), cached; {} when unavailable."""
+    if version in _item_data:
+        return _item_data[version]
+    data = {}
+    for v in ddragon_versions(version):
+        path = os.path.join(CACHE, f"items_{v}.json")
+        try:
+            if os.path.exists(path) and os.path.getsize(path) > 0:
+                with open(path, encoding="utf-8") as fh:
+                    data = json.load(fh)["data"]
+            elif not OFFLINE:
+                url = f"https://ddragon.leagueoflegends.com/cdn/{v}/data/en_US/item.json"
+                req = urllib.request.Request(url, headers={"User-Agent": "gamer-bot-card/1.0"})
+                with urllib.request.urlopen(req, timeout=8) as r:
+                    raw = r.read()
+                data = json.loads(raw)["data"]
+                os.makedirs(CACHE, exist_ok=True)
+                with open(path, "wb") as fh:
+                    fh.write(raw)
+        except Exception:
+            data = {}
+        if data:
+            break
+    _item_data[version] = data
+    return data
+
+
+def is_legendary(item):
+    """Finished non-boot item: builds into nothing, 2000g+ (Muramana-style upgrades count)."""
+    if not item:
+        return False
+    gold = item.get("gold", {})
+    tags = item.get("tags", [])
+    return (not item.get("into") and gold.get("total", 0) >= 2000
+            and "Boots" not in tags and "Consumable" not in tags and "Trinket" not in tags)
+
+
+def item_icon(item_id, version):
+    for v in ddragon_versions(version):
+        img = fetch(f"https://ddragon.leagueoflegends.com/cdn/{v}/img/item/{item_id}.png",
+                    f"item_{v}_{item_id}.png")
+        if img:
+            return img
+    return None
+
+
 # ── drawing helpers ─────────────────────────────────────────────────────────
 
 def wrap(dr, text, f, width):
@@ -254,6 +304,7 @@ def player_color(spec, pid):
 
 def draw_header(im, dr, spec, p, y, col):
     hh = 200
+    TX = 34  # text left edge; the portrait lives on the right now
     sp = splash(p.get("champion", "")) if p.get("champion") else None
     if sp:
         sp = sp.convert("RGB")
@@ -269,22 +320,22 @@ def draw_header(im, dr, spec, p, y, col):
     res_col = GREEN if win else RED
     dr.rectangle((0, y, 8, y + hh), fill=res_col)
     paste_icon(im, champ_icon(p.get("champion", ""), spec.get("version")) if p.get("champion")
-               else None, p.get("champName"), 34, y + 34, 110, ring=col)
+               else None, p.get("champName"), W - 330, y + 45, 110, ring=col)
     top_line = ["WIN" if win else "LOSS", spec.get("queue", "")]
     if p.get("lp"):
         top_line.append(p["lp"])
     top_line.append(spec.get("length", ""))
     top_line.append(spec.get("when", ""))
-    dr.text((166, y + 36), "  ·  ".join(x for x in top_line if x), font=font(18), fill=res_col)
-    dr.text((166, y + 64), p.get("name", "?")[:22], font=font(44), fill=TXT)
+    dr.text((TX, y + 36), "  ·  ".join(x for x in top_line if x), font=font(18), fill=res_col)
+    dr.text((TX, y + 64), p.get("name", "?")[:22], font=font(44), fill=TXT)
     sub = [p.get("champName"), p.get("role"), p.get("rank")]
     if spec.get("lobbyAvg"):
         sub.append("lobby avg " + spec["lobbyAvg"])
-    dr.text((166, y + 118), "  ·  ".join(x for x in sub if x), font=font(19, False), fill=DIM)
+    dr.text((TX, y + 118), "  ·  ".join(x for x in sub if x), font=font(19, False), fill=DIM)
     if p.get("kda"):
-        dr.text((166, y + 148), p["kda"], font=font(30), fill=TXT)
+        dr.text((TX, y + 148), p["kda"], font=font(30), fill=TXT)
         kw = dr.textlength(p["kda"], font=font(30))
-        dr.text((166 + kw + 30, y + 156), p.get("stats", ""), font=font(18, False), fill=DIM)
+        dr.text((TX + kw + 30, y + 156), p.get("stats", ""), font=font(18, False), fill=DIM)
     scores = []
     if "score" in p:
         sx = W - 110
@@ -432,6 +483,23 @@ def draw_map(spec, size):
     return m
 
 
+def draw_items(im, dr, spec, items, x, y):
+    """Final build as a strip of 24px icons; legendaries get their completion time under them."""
+    data = item_data(spec.get("version"))
+    s, step = 24, 46
+    for i, it in enumerate(items):
+        ix = x + i * step + (step - s) // 2
+        img = item_icon(it["id"], spec.get("version"))
+        legendary = is_legendary(data.get(str(it["id"])))
+        if img:
+            im.paste(img.resize((s, s), Image.LANCZOS), (ix, y), img.resize((s, s)))
+        else:
+            dr.rectangle((ix, y, ix + s, y + s), fill=LINE)
+        dr.rectangle((ix - 1, y - 1, ix + s, y + s), outline=(200, 160, 60) if legendary else LINE)
+        if legendary and it.get("t"):
+            dr.text((ix + s // 2, y + s + 8), it["t"], font=font(11), fill=BODY, anchor="mm")
+
+
 def draw_board(im, dr, spec, y):
     teams = spec.get("teams", [])
     if not teams:
@@ -442,7 +510,7 @@ def draw_board(im, dr, spec, y):
     bw = (W - 20 - S - 20 - bx) if show_map else (W - 40)
     scores = []
     by = y
-    rowh = 50
+    rowh = 88  # name/champ line + item strip (icon + legendary time)
     for t in teams:
         dr.text((bx + 4, by), t["label"], font=font(15), fill=GREEN if t.get("won") else RED)
         by += 26
@@ -450,18 +518,20 @@ def draw_board(im, dr, spec, y):
             col = player_color(spec, r["pid"]) if r.get("tracked") else None
             dr.rounded_rectangle((bx, by, bx + bw, by + rowh - 6), 10,
                                  fill=(40, 36, 20) if col else PANEL, outline=col, width=2)
-            s = rowh - 14
+            s = 36
             paste_icon(im, champ_icon(r["champion"], spec.get("version")), r.get("champName"),
                        bx + 6, by + 4, s)
             dr.text((bx + s + 16, by + 5), r["name"][:16], font=font(15), fill=col or TXT)
             dr.text((bx + s + 16, by + 24), r.get("champName", ""), font=font(12, False),
                     fill=DIM)
-            dr.text((bx + bw - 150, by + 22), r["kda"], font=font(17), fill=TXT, anchor="mm")
+            draw_items(im, dr, spec, r.get("items", []), bx + 8, by + 41)
+            cy = by + (rowh - 6) // 2
+            dr.text((bx + bw - 150, cy), r["kda"], font=font(17), fill=TXT, anchor="mm")
             if r.get("worst"):
-                dr.text((bx + bw - 92, by + 22), "☠", font=font(18, False), fill=DIM,
+                dr.text((bx + bw - 92, cy), "☠", font=font(18, False), fill=DIM,
                         anchor="mm")
             if "score" in r:
-                scores.append((bx + bw - 38, by + 22, r["score"], 24))
+                scores.append((bx + bw - 38, cy, r["score"], 24))
             by += rowh
         by += 10
     end = by

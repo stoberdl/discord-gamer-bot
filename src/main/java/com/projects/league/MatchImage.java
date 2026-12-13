@@ -241,7 +241,7 @@ public final class MatchImage {
     spec.add("players", players);
     spec.add("tracked", trackedIds);
     spec.add("game", gameItems(parsed.game()));
-    spec.add("teams", teams(byId, tracked, scores));
+    spec.add("teams", teams(byId, tracked, scores, frames));
     return spec;
   }
 
@@ -399,7 +399,8 @@ public final class MatchImage {
   }
 
   private static JsonArray teams(final Map<Integer, JsonObject> byId,
-      final List<JsonObject> tracked, final Map<Integer, Integer> scores) {
+      final List<JsonObject> tracked, final Map<Integer, Integer> scores,
+      final JsonArray frames) {
     final JsonArray out = new JsonArray();
     final java.util.Set<Integer> trackedTeams = new java.util.HashSet<>();
     final java.util.Set<Integer> trackedIds = new java.util.HashSet<>();
@@ -436,6 +437,7 @@ public final class MatchImage {
         }
         r.addProperty("tracked", trackedIds.contains(pid));
         r.addProperty("worst", Integer.valueOf(pid).equals(worst));
+        r.add("items", items(p, frames));
         rows.add(r);
       }
       if (rows.isEmpty()) {
@@ -449,6 +451,50 @@ public final class MatchImage {
       t.addProperty("won", won);
       t.add("rows", rows);
       out.add(t);
+    }
+    return out;
+  }
+
+  
+  static JsonArray items(final JsonObject p, final JsonArray frames) {
+    final int pid = MatchCard.intOf(p, "participantId");
+    final Map<Integer, List<Long>> bought = new HashMap<>();    if (frames != null) {
+      for (final JsonElement fe : frames) {
+        final JsonArray events = fe.getAsJsonObject().getAsJsonArray("events");
+        if (events == null) {
+          continue;
+        }
+        for (final JsonElement ee : events) {
+          final JsonObject e = ee.getAsJsonObject();
+          if (MatchCard.intOf(e, "participantId") != pid) {
+            continue;
+          }
+          final String type = MatchCard.str(e, "type");
+          if ("ITEM_PURCHASED".equals(type)) {
+            bought.computeIfAbsent(MatchCard.intOf(e, "itemId"), k -> new ArrayList<>())
+                .add(e.get("timestamp").getAsLong());
+          } else if ("ITEM_UNDO".equals(type)) {
+            final List<Long> l = bought.get(MatchCard.intOf(e, "beforeId"));
+            if (l != null && !l.isEmpty()) {
+              l.remove(l.size() - 1);
+            }
+          }
+        }
+      }
+    }
+    final JsonArray out = new JsonArray();
+    for (int slot = 0; slot < 6; slot++) {
+      final int id = MatchCard.intOf(p, "item" + slot);
+      if (id <= 0) {
+        continue;
+      }
+      final JsonObject it = new JsonObject();
+      it.addProperty("id", id);
+      final List<Long> l = bought.get(id);
+      if (l != null && !l.isEmpty()) {
+        it.addProperty("t", MatchDigest.mmss(l.get(l.size() - 1)));
+      }
+      out.add(it);
     }
     return out;
   }
