@@ -192,6 +192,15 @@ def is_legendary(item):
             and "Boots" not in tags and "Consumable" not in tags and "Trinket" not in tags)
 
 
+def shows_time(item):
+    """Time goes under legendaries, boots and the support item (owner 2026-12-13: "put
+    timestamps on non components too like support item and boots")."""
+    if not item:
+        return False
+    return (is_legendary(item) or "Boots" in item.get("tags", [])
+            or "3867" in item.get("from", []))
+
+
 _item_icons = {}
 
 
@@ -632,7 +641,7 @@ SLOTS = 6
 
 
 def draw_items(im, dr, spec, items, x, y):
-    """Six slots: empty ones outlined, legendaries gold-rimmed with their completion time."""
+    """Six slots: empty ones outlined, legendaries gold-rimmed; legendaries, boots, support timed."""
     data = item_data(spec.get("version"))
     s, step = 48, 71
     for i in range(max(SLOTS, len(items))):
@@ -650,9 +659,8 @@ def draw_items(im, dr, spec, items, x, y):
         if legendary:
             dr.rectangle((ix - 2, y - 2, ix + s + 1, y + s + 1), outline=(232, 186, 62),
                          width=2)
-            if it.get("t"):
-                dr.text((ix + s / 2, y + s + 10), it["t"], font=font(15), fill=TXT,
-                        anchor="mm")
+        if shows_time(data.get(str(it["id"]))) and it.get("t"):
+            dr.text((ix + s / 2, y + s + 10), it["t"], font=font(15), fill=TXT, anchor="mm")
 
 
 def draw_board(im, dr, spec, y):
@@ -709,7 +717,7 @@ def draw_footer(dr, spec, y):
             dr.ellipse((x, cy - 9, x + 18, cy + 9), fill=c)
             dr.text((x + 30, cy), lab, font=f, fill=SOFT, anchor="lm")
             x += 30 + dr.textlength(lab, font=f) + 32
-    note = "Gold border + time = legendary completion. Blank time = unavailable."
+    note = "Gold border = legendary. Time = when bought (legendary, boots, support)."
     nf = font(16, "italic")
     nx = W - 28 - dr.textlength(note, font=nf)
     if nx > x + 20:

@@ -111,6 +111,34 @@ class MatchImageTest {
   }
 
   @Test
+  void supportUpgradeWithoutPurchaseTakesBountyDestroyTime() {
+    final JsonObject p = new JsonObject();
+    p.addProperty("participantId", 5);
+    p.addProperty("item0", 3871);    p.addProperty("item1", 3020);
+    final JsonArray events = new JsonArray();
+    events.add(event("ITEM_DESTROYED", 5, 3867, 884_112));
+    events.add(event("ITEM_PURCHASED", 5, 3020, 600_000));
+    events.add(event("ITEM_DESTROYED", 6, 3867, 100_000));
+    final JsonObject frame = new JsonObject();
+    frame.add("events", events);
+    final JsonArray frames = new JsonArray();
+    frames.add(frame);
+    final JsonArray items = MatchImage.items(p, frames);
+    assertEquals("14:44", items.get(0).getAsJsonObject().get("t").getAsString());
+    assertEquals("10:00", items.get(1).getAsJsonObject().get("t").getAsString());
+  }
+
+  private static JsonObject event(final String type, final int pid, final int item,
+      final long ts) {
+    final JsonObject e = new JsonObject();
+    e.addProperty("type", type);
+    e.addProperty("participantId", pid);
+    e.addProperty("itemId", item);
+    e.addProperty("timestamp", ts);
+    return e;
+  }
+
+  @Test
   void deathBulletsGetMapBadgesAndMarkdownIsStripped() {
     final JsonObject spec = MatchImage.spec(match(), timeline(), ANALYSIS, TRACKED, null);
     final JsonArray sections = spec.getAsJsonArray("players").get(0).getAsJsonObject()

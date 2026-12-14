@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -467,10 +468,16 @@ public final class MatchImage {
     return out;
   }
 
+  /** Bounty of Worlds, the support item's last free stage before the picked upgrade. */
+  static final int BOUNTY_OF_WORLDS = 3867;
+
+  /** Celestial Opposition, Dream Maker, Zaz'Zak's Realmspike, Solstice Sleigh, Bloodsong. */
+  static final Set<Integer> SUPPORT_UPGRADES = Set.of(3869, 3870, 3871, 3876, 3877);
+
   
   static JsonArray items(final JsonObject p, final JsonArray frames) {
     final int pid = MatchCard.intOf(p, "participantId");
-    final Map<Integer, List<Long>> bought = new HashMap<>();    if (frames != null) {
+    final Map<Integer, List<Long>> bought = new HashMap<>();    long bountyGone = -1;    if (frames != null) {
       for (final JsonElement fe : frames) {
         final JsonArray events = fe.getAsJsonObject().getAsJsonArray("events");
         if (events == null) {
@@ -485,6 +492,9 @@ public final class MatchImage {
           if ("ITEM_PURCHASED".equals(type)) {
             bought.computeIfAbsent(MatchCard.intOf(e, "itemId"), k -> new ArrayList<>())
                 .add(e.get("timestamp").getAsLong());
+          } else if ("ITEM_DESTROYED".equals(type)
+              && MatchCard.intOf(e, "itemId") == BOUNTY_OF_WORLDS) {
+            bountyGone = e.get("timestamp").getAsLong();
           } else if ("ITEM_UNDO".equals(type)) {
             final List<Long> l = bought.get(MatchCard.intOf(e, "beforeId"));
             if (l != null && !l.isEmpty()) {
@@ -505,6 +515,8 @@ public final class MatchImage {
       final List<Long> l = bought.get(id);
       if (l != null && !l.isEmpty()) {
         it.addProperty("t", MatchDigest.mmss(l.get(l.size() - 1)));
+      } else if (SUPPORT_UPGRADES.contains(id) && bountyGone >= 0) {
+        it.addProperty("t", MatchDigest.mmss(bountyGone));
       }
       out.add(it);
     }
