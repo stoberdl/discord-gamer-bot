@@ -732,24 +732,19 @@ def draw_footer(dr, spec, y):
             legend.append((player_color(spec, pid), f"{name} deaths"))
         legend += [((70, 140, 255), "Allied deaths"), ((235, 70, 70), "Enemy deaths")]
         for c, lab in legend:
-            lw = 30 + dr.textlength(lab, font=f)
-            if x > 40 and x + lw > W - 28:  # wrap instead of running off the edge (review F5)
-                x, cy = 40, cy + 32
             dr.ellipse((x, cy - 9, x + 18, cy + 9), fill=c)
             dr.text((x + 30, cy), lab, font=f, fill=SOFT, anchor="lm")
-            x += lw + 32
+            x += 30 + dr.textlength(lab, font=f) + 32
     note = "Gold border = legendary. Time = when bought."
     nf = font(16, "italic")
     nx = W - 28 - dr.textlength(note, font=nf)
     if nx > x + 20:
         dr.line((nx - 32, cy - 14, nx - 32, cy + 14), fill=(120, 136, 158), width=2)
         dr.text((W - 28, cy), note, font=nf, fill=SOFT, anchor="rm")
-    extra = cy - (y + 22)  # wrapped legend lines
     if spec.get("footer"):
-        dr.text((W - 20, y + 58 + extra), spec["footer"], font=font(13, False), fill=DIM,
-                anchor="rb")
-        return y + 62 + extra
-    return y + 50 + extra
+        dr.text((W - 20, y + 58), spec["footer"], font=font(13, False), fill=DIM, anchor="rb")
+        return y + 62
+    return y + 50
 
 
 def background(spec, h):
@@ -790,17 +785,14 @@ def build(spec):
         with_map = on_rift and i == 0
         pw = 630 if with_map else W - 44
         h = panel(dr, p.get("sections", []), game, 22, y, pw, col, measure=True) - y
-        bottom = y + h
         if with_map:
             ms = int(min(470, max(330, h + 40)))
             mx = 22 + pw + (W - 22 - pw - ms) // 2 + 10
-            my = max(y, y + h / 2 - ms / 2)
-            draw_map_panel(im, spec, mx, my, ms)
+            draw_map_panel(im, spec, mx, y + h / 2 - ms / 2, ms)
             dr = ImageDraw.Draw(im)
-            bottom = max(bottom, int(my + ms))
         dr.rounded_rectangle((22, y, 22 + pw, y + h), 12, fill=NAVY, outline=EDGE, width=2)
         panel(dr, p.get("sections", []), game, 22, y, pw, col)
-        y = bottom + 30
+        y += h + 30
     if not single and spec.get("game"):
         h = panel(dr, [], spec["game"], 22, y, W - 44, TRACK[0], measure=True) - y
         dr.rounded_rectangle((22, y, W - 22, y + h), 12, fill=NAVY, outline=EDGE, width=2)

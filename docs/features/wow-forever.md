@@ -4,9 +4,12 @@
 One live rendered image in #wow-forever listing the crew's WoW Forever characters, grouped by owner
 (plain names, never pings). Each character is a translucent class-coloured panel: race portrait +
 spec badge, level/spec/class, faction, last seen, HP/power/ilvl/armor/AP, STR/AGI/STA/INT, gear
+icons bordered by quality, one line per worn item set ("Defias Leather 2/5" plus the bonus text already active, from the equipment `set` block, deduped by set name), profession bars. Unseen characters are grey "not visible yet" tiles. Characters whose last login is over 14 days old are left off the card and embed (`WowForeverRoster.stale`, owner 2026-12-06), and an owner with only stale characters drops off; they are still fetched.
+Re-rendered every 30 min into the same pinned message. A scheduled cycle reposts it at the bottom instead once an hour has passed since the last repost AND about a screen of chat (780px est.) sits under it (`dueForRepost`) AND some character changed since the last move (level, xp, logout, gear, stats: `charState` fingerprint vs `moveState` in the state file, `changedSinceMove`; owner, 2026-11-20). No change = edit in place and log "no character change since last move"; a failed render on that move keeps the old image. `/wow` reposts it at the bottom on demand. Move-down pause: while `~/.gamer-bot/wow-movedown-paused-until` holds a future epoch-ms time (`pausedUntil`/`paused`), scheduled cycles only edit in place and log "move-down paused until ..."; `/wow` still works (owner, 2026-11-15: "pause the wow movedown for tge next 5 hours"). If the
 render fails, the old emoji/ansi embed is posted instead.
 
 ## Layout (2026-11-14)
+The image is wide, not one tall column (owner: "swap to a2 for main now", after Discord's fixed
 preview box kept shrinking the tall image as players joined). `wowRows` in render-card.js packs
 owner groups into rows of up to 4 cards (first fit, roster order), each group under its owner
 header, with divider lines between groups and rows. Card css width 2010px, rendered at 1.5x.
@@ -45,6 +48,7 @@ minute refresh returns the message to the roster too.
 
 ## Paths
 ### 30 min update (`WowForeverRoster.run(false)`)
+Find the channel (id 1514781278208000036, else a name containing "wow-forever"). For each character:
 fetch the profile. A 404 means "not visible yet" and the character stays in the list. Then fetch
 specializations, equipment, statistics and professions (a failed sub-call only blanks that part).
 Item and spec icon urls come from the static media API, cached per process. Render the image and
@@ -102,6 +106,7 @@ live post's own creation time (its snowflake id), so bot restarts no longer rese
   scripts/test-render-wow.js.
 
 ## Everything else from the API: talents, pets, career (2026-11-14)
+owner asked for "as much as possible" of what the Blizzard API has, laid out nicely.
 - `WowForeverExtras.java` builds one extra block per character, merged into its card JSON:
   `guild`, `xp` {cur, next} (next from the classic XP table, the API only gives current XP), `spi`,
   `stats2` (melee/ranged/spell crit, dodge, parry, block, defense, spell power, mana regen,
@@ -148,6 +153,7 @@ live post's own creation time (its snowflake id), so bot restarts no longer rese
   Expert cap: train Artisan (level 35)"), next profession achievement progress, and a recipe grid.
 
 ## Item prices (2026-11-25)
+owner: "can we use that [TSM] for the bot if asked about Item" / realm "RP PVP (a)" / "use this data [Blizzard live AH]. Set update time to this data ... include tsms average daily sold data and avg price, those don't need to be up to date" / formatting: lists, not sentences full of data.
 - Chat: `rules/wow-forever-prices.md` sets the reply format (tier code block or one line per item, one optional
   takeaway line, `-# ... updated` last line).
 - Tests: `src/test/java/com/projects/wow/WowPricesTest.java`, `WowPriceAlertsTest.java`.

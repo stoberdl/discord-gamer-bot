@@ -323,10 +323,6 @@ public final class DiscordBridge {
         if (asker == null || !asker.hasAccess(gc)) {
           return err("you cannot see channel " + link[1] + ", so neither can this tool");
         }
-        if (!asker.hasPermission(gc, net.dv8tion.jda.api.Permission.MESSAGE_HISTORY)) {
-          return err("[text kept private]" + link[1]
-              + ", so neither can this tool");
-        }
       } catch (final Exception e) {
         return err("could not check your access to channel " + link[1] + ": " + e.getMessage());
       }
