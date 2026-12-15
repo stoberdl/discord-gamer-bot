@@ -25,6 +25,13 @@ public final class PostGuard {
       EnumSet.of(MentionType.USER, MentionType.CHANNEL, MentionType.EMOJI,
           MentionType.SLASH_COMMAND);
 
+  /**
+   * Bot-wide default for every message R sends, owner turns included: everything resolves except
+   * @everyone and @here. Installed once in {@code Bot.main} via MessageRequest.setDefaultMentions.
+   */
+  public static final EnumSet<MentionType> DEFAULT_MENTIONS =
+      EnumSet.complementOf(EnumSet.of(MentionType.EVERYONE, MentionType.HERE));
+
   /** Live posts one non-owner turn may make through the bridge before it is told to stop. */
   public static final int MAX_POSTS_PER_TURN = 5;
 

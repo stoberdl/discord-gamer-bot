@@ -53,6 +53,9 @@ public final class Bot {
 
     validateSupabaseConfig();
 
+    net.dv8tion.jda.api.utils.messages.MessageRequest.setDefaultMentions(
+        com.projects.ai.PostGuard.DEFAULT_MENTIONS);
+
     try {
       jda =
           JDABuilder.createDefault(botToken)

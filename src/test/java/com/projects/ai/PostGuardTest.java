@@ -135,4 +135,17 @@ class PostGuardTest {
     assertEquals(false, new ClaudeCliRunner.ChatTurn("s", "x", java.util.List.of("1")).postedOnly());
     assertEquals(false, new ClaudeCliRunner.ChatTurn("s", "").postedOnly());
   }
+
+  @Test
+  void defaultMentionsNeverPingEveryoneOrHere() {
+    final var d = PostGuard.DEFAULT_MENTIONS;
+    org.junit.jupiter.api.Assertions.assertFalse(
+        d.contains(net.dv8tion.jda.api.entities.Message.MentionType.EVERYONE));
+    org.junit.jupiter.api.Assertions.assertFalse(
+        d.contains(net.dv8tion.jda.api.entities.Message.MentionType.HERE));
+    org.junit.jupiter.api.Assertions.assertTrue(
+        d.contains(net.dv8tion.jda.api.entities.Message.MentionType.USER));
+    org.junit.jupiter.api.Assertions.assertTrue(
+        d.contains(net.dv8tion.jda.api.entities.Message.MentionType.ROLE));
+  }
 }
