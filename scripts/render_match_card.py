@@ -17,6 +17,7 @@ import os
 import random
 import re
 import sys
+import time
 import urllib.request
 
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
@@ -78,19 +79,42 @@ def font(size, bold=True):
 
 # ── assets ──────────────────────────────────────────────────────────────────
 
+NET_TIMEOUT_S = 8
+NET_BUDGET_S = 60
+_net = {"dead": False, "spent": 0.0}
+
+
+def net_ok():
+    return not OFFLINE and not _net["dead"] and _net["spent"] < NET_BUDGET_S
+
+
+def net_open(req):
+    """urlopen with the shared budget; a timeout marks the network dead for this render."""
+    t0 = time.monotonic()
+    try:
+        return urllib.request.urlopen(req, timeout=min(NET_TIMEOUT_S,
+                                                       NET_BUDGET_S - _net["spent"]))
+    except Exception as e:
+        if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
+            _net["dead"] = True
+        raise
+    finally:
+        _net["spent"] += time.monotonic() - t0
+
+
 def fetch(url, name):
-    """Cached download; None on any failure (offline, 404, timeout)."""
+    """Cached download; None on any failure (offline, 404, timeout, budget spent)."""
     path = os.path.join(CACHE, name)
     if os.path.exists(path) and os.path.getsize(path) > 0:
         try:
             return Image.open(path).convert("RGBA")
         except OSError:
             pass
-    if OFFLINE:
+    if not net_ok():
         return None
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "gamer-bot-card/1.0"})
-        with urllib.request.urlopen(req, timeout=8) as r:
+        with net_open(req) as r:
             data = r.read()
         img = Image.open(io.BytesIO(data)).convert("RGBA")
         os.makedirs(CACHE, exist_ok=True)
@@ -112,10 +136,9 @@ def ddragon_versions(game_version):
     parts = (game_version or "").split(".")
     if len(parts) >= 2:
         out.append(f"{parts[0]}.{parts[1]}.1")
-    if not OFFLINE:
+    if net_ok():
         try:
-            with urllib.request.urlopen(
-                    "https://ddragon.leagueoflegends.com/api/versions.json", timeout=8) as r:
+            with net_open("https://ddragon.leagueoflegends.com/api/versions.json") as r:
                 latest = json.load(r)[0]
             if latest not in out:
                 out.append(latest)
@@ -165,10 +188,10 @@ def item_data(version):
             if os.path.exists(path) and os.path.getsize(path) > 0:
                 with open(path, encoding="utf-8") as fh:
                     data = json.load(fh)["data"]
-            elif not OFFLINE:
+            elif net_ok():
                 url = f"https://ddragon.leagueoflegends.com/cdn/{v}/data/en_US/item.json"
                 req = urllib.request.Request(url, headers={"User-Agent": "gamer-bot-card/1.0"})
-                with urllib.request.urlopen(req, timeout=8) as r:
+                with net_open(req) as r:
                     raw = r.read()
                 data = json.loads(raw)["data"]
                 os.makedirs(CACHE, exist_ok=True)
@@ -709,19 +732,24 @@ def draw_footer(dr, spec, y):
             legend.append((player_color(spec, pid), f"{name} deaths"))
         legend += [((70, 140, 255), "Allied deaths"), ((235, 70, 70), "Enemy deaths")]
         for c, lab in legend:
+            lw = 30 + dr.textlength(lab, font=f)
+            if x > 40 and x + lw > W - 28:  # wrap instead of running off the edge (review F5)
+                x, cy = 40, cy + 32
             dr.ellipse((x, cy - 9, x + 18, cy + 9), fill=c)
             dr.text((x + 30, cy), lab, font=f, fill=SOFT, anchor="lm")
-            x += 30 + dr.textlength(lab, font=f) + 32
+            x += lw + 32
     note = "Gold border = legendary. Time = when bought."
     nf = font(16, "italic")
     nx = W - 28 - dr.textlength(note, font=nf)
     if nx > x + 20:
         dr.line((nx - 32, cy - 14, nx - 32, cy + 14), fill=(120, 136, 158), width=2)
         dr.text((W - 28, cy), note, font=nf, fill=SOFT, anchor="rm")
+    extra = cy - (y + 22)  # wrapped legend lines
     if spec.get("footer"):
-        dr.text((W - 20, y + 58), spec["footer"], font=font(13, False), fill=DIM, anchor="rb")
-        return y + 62
-    return y + 50
+        dr.text((W - 20, y + 58 + extra), spec["footer"], font=font(13, False), fill=DIM,
+                anchor="rb")
+        return y + 62 + extra
+    return y + 50 + extra
 
 
 def background(spec, h):
@@ -762,14 +790,17 @@ def build(spec):
         with_map = on_rift and i == 0
         pw = 630 if with_map else W - 44
         h = panel(dr, p.get("sections", []), game, 22, y, pw, col, measure=True) - y
+        bottom = y + h
         if with_map:
             ms = int(min(470, max(330, h + 40)))
             mx = 22 + pw + (W - 22 - pw - ms) // 2 + 10
-            draw_map_panel(im, spec, mx, y + h / 2 - ms / 2, ms)
+            my = max(y, y + h / 2 - ms / 2)
+            draw_map_panel(im, spec, mx, my, ms)
             dr = ImageDraw.Draw(im)
+            bottom = max(bottom, int(my + ms))
         dr.rounded_rectangle((22, y, 22 + pw, y + h), 12, fill=NAVY, outline=EDGE, width=2)
         panel(dr, p.get("sections", []), game, 22, y, pw, col)
-        y += h + 30
+        y = bottom + 30
     if not single and spec.get("game"):
         h = panel(dr, [], spec["game"], 22, y, W - 44, TRACK[0], measure=True) - y
         dr.rounded_rectangle((22, y, W - 22, y + h), 12, fill=NAVY, outline=EDGE, width=2)

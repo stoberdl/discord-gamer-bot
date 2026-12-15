@@ -657,12 +657,14 @@ public class CommandListener extends ListenerAdapter {
           }
         }
         if (result.hasEmbeds()) {
-          event.getHook().sendMessageEmbeds(result.embeds()).queue();
+          // gif urls, embeds and the error echo are model/user text too (review a268008 F2)
+          event.getHook().sendMessageEmbeds(result.embeds())
+              .setAllowedMentions(SLASH_MENTIONS).queue();
           sentSomething = true;
         }
         if (result.hasGifs()) {
           for (final String gifUrl : result.gifUrls()) {
-            event.getHook().sendMessage(gifUrl).queue();
+            event.getHook().sendMessage(gifUrl).setAllowedMentions(SLASH_MENTIONS).queue();
           }
           sentSomething = true;
         }
@@ -684,7 +686,8 @@ public class CommandListener extends ListenerAdapter {
         }
       } catch (final Exception e) {
         logger.error("[slash-member9] failed for {}", requesterName, e);
-        event.getHook().sendMessage("rahtid - something broke: " + e.getMessage()).queue();
+        event.getHook().sendMessage("rahtid - something broke: " + e.getMessage())
+            .setAllowedMentions(SLASH_MENTIONS).queue();
       }
     });
   }

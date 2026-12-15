@@ -26,4 +26,13 @@ class DiscordBridgeLinkTest {
         "https://cdn.discordapp.com/attachments/918290851430400019/1570226621644800057/kino.png"));
     assertNull(DiscordBridge.parseMessageLink(null));
   }
+
+  @org.junit.jupiter.api.Test
+  void messageLinkImageNeedsReadHistoryNotJustView() throws Exception {
+    final String src = java.nio.file.Files.readString(java.nio.file.Path.of(
+        "[text kept private]"));
+    final String getImage = src.substring(src.indexOf("private static JsonObject getImage("));
+    org.junit.jupiter.api.Assertions.assertTrue(getImage.substring(0, getImage.indexOf("url = null;"))
+        .contains("Permission.MESSAGE_HISTORY"));
+  }
 }

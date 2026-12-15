@@ -148,6 +148,30 @@ class MatchImageTest {
   }
 
   @Test
+  void keptCopyOfARebuyComponentKeepsItsOwnBuyTime() {
+    final JsonObject p = new JsonObject();
+    p.addProperty("participantId", 4);
+    p.addProperty("item0", 1036);
+    p.addProperty("item1", 1028);    p.addProperty("item2", 1028);
+    final JsonArray events = new JsonArray();
+    events.add(event("ITEM_PURCHASED", 4, 1036, 60_000));
+    events.add(event("ITEM_PURCHASED", 4, 1028, 120_000));
+    events.add(event("ITEM_PURCHASED", 4, 1036, 480_000));
+    events.add(event("ITEM_DESTROYED", 4, 1036, 540_000));
+    events.add(event("ITEM_PURCHASED", 4, 1028, 600_000));
+    events.add(event("ITEM_PURCHASED", 4, 1028, 700_000));
+    events.add(event("ITEM_SOLD", 4, 1028, 710_000));
+    final JsonObject frame = new JsonObject();
+    frame.add("events", events);
+    final JsonArray frames = new JsonArray();
+    frames.add(frame);
+    final JsonArray items = MatchImage.items(p, frames);
+    assertEquals("1:00", items.get(0).getAsJsonObject().get("t").getAsString());
+    assertEquals("2:00", items.get(1).getAsJsonObject().get("t").getAsString());
+    assertEquals("10:00", items.get(2).getAsJsonObject().get("t").getAsString());
+  }
+
+  @Test
   void itemsSortByBuyTimeFirstToLast() {
     final JsonObject p = new JsonObject();
     p.addProperty("participantId", 3);
@@ -370,5 +394,19 @@ class MatchImageTest {
   @Test
   void rendererGetsRoomForSlowIconFetches() {
     org.junit.jupiter.api.Assertions.assertTrue(MatchImage.TIMEOUT_S >= 240);
+  }
+
+  @Test
+  void hangingDdragonCannotOutlastTheRenderTimeout() throws Exception {
+    Assumptions.assumeTrue(pillowAvailable(), "python3 + Pillow not installed");
+    final Process p = new ProcessBuilder("python3", "-c",
+        "import sys; sys.path.insert(0, 'scripts'); import render_match_card as r;"
+            + " r._net['dead'] = True;"
+            + " assert r.fetch('http://10.255.255.1/x.png', 'never_cached_zz.png') is None;"
+            + " print(r.NET_BUDGET_S)")
+        .redirectErrorStream(true).start();
+    final String out = new String(p.getInputStream().readAllBytes()).strip();
+    assertEquals(0, p.waitFor(), out);
+    assertTrue(Integer.parseInt(out) + 60 < MatchImage.TIMEOUT_S, out);
   }
 }

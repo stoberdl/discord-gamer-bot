@@ -177,14 +177,25 @@ final class WowRestedTracker {
 
   private static void load() {
     if (state != null) return;
-    try {
-      state = Files.exists(FILE)
-          ? JsonParser.parseString(Files.readString(FILE)).getAsJsonObject() : new JsonObject();
-    } catch (final IOException | RuntimeException e) {
-      logger.warn("WoW rested state unreadable: {}", e.toString());
-      state = new JsonObject();
-    }
+    state = readState(FILE);
     migrate(state);
+  }
+
+  
+  static JsonObject readState(final Path file) {
+    try {
+      return Files.exists(file)
+          ? JsonParser.parseString(Files.readString(file)).getAsJsonObject() : new JsonObject();
+    } catch (final IOException | RuntimeException e) {
+      final Path aside = file.resolveSibling(file.getFileName() + ".unreadable");
+      try {
+        Files.copy(file, aside, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        logger.warn("WoW rested state unreadable, kept a copy at {}: {}", aside, e.toString());
+      } catch (final IOException | RuntimeException copyFail) {
+        logger.warn("WoW rested state unreadable and not copied: {}", e.toString());
+      }
+      return new JsonObject();
+    }
   }
 
   /** The first version kept characters at the top level with no quest lists: move them. */
@@ -241,8 +252,7 @@ final class WowRestedTracker {
     public int questXp(final int questId) {
       try {
         final var r = WowForeverApi.staticData("/data/wow/quest/" + questId);
-        if (r.isEmpty()) return -1; // unknown quest: not cached, counts as 0 this time
-        final JsonObject q = r.get();
+        if (r.isEmpty()) return -1;        final JsonObject q = r.get();
         return q.has("rewards") && q.getAsJsonObject("rewards").has("experience")
             ? q.getAsJsonObject("rewards").get("experience").getAsInt() : 0;
       } catch (final IOException | RuntimeException e) {

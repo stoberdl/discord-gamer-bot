@@ -78,4 +78,18 @@ class SlashTannerResumeTest {
     assertTrue(CommandListener.SLASH_MENTIONS.contains(
         net.dv8tion.jda.api.entities.Message.MentionType.USER));
   }
+
+  @Test
+  void everyTannerReplySendCarriesTheMentionGuard() throws Exception {
+    final String src = java.nio.file.Files.readString(java.nio.file.Path.of(
+        "src/main/java/com/projects/listeners/CommandListener.java"));
+    for (final String send : new String[] {
+        "sendMessage(gifUrl)", "sendMessageEmbeds(result.embeds())",
+        "sendMessage(\"rahtid - something broke: \" + e.getMessage())"}) {
+      final int at = src.indexOf(send);
+      assertTrue(at > 0, send);
+      final String tail = src.substring(at, src.indexOf(".queue(", at));
+      assertTrue(tail.contains("setAllowedMentions(SLASH_MENTIONS)"), send);
+    }
+  }
 }

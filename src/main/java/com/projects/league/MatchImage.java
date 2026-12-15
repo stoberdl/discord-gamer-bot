@@ -477,7 +477,8 @@ public final class MatchImage {
   
   static JsonArray items(final JsonObject p, final JsonArray frames) {
     final int pid = MatchCard.intOf(p, "participantId");
-    final Map<Integer, List<Long>> bought = new HashMap<>();    long bountyGone = -1;    if (frames != null) {
+    final Map<Integer, List<Long>> bought = new HashMap<>();    final Map<Integer, List<Long>> held = new HashMap<>();
+    long bountyGone = -1;    if (frames != null) {
       for (final JsonElement fe : frames) {
         final JsonArray events = fe.getAsJsonObject().getAsJsonArray("events");
         if (events == null) {
@@ -490,33 +491,46 @@ public final class MatchImage {
           }
           final String type = MatchCard.str(e, "type");
           if ("ITEM_PURCHASED".equals(type)) {
-            bought.computeIfAbsent(MatchCard.intOf(e, "itemId"), k -> new ArrayList<>())
-                .add(e.get("timestamp").getAsLong());
-          } else if ("ITEM_DESTROYED".equals(type)
-              && MatchCard.intOf(e, "itemId") == BOUNTY_OF_WORLDS) {
-            bountyGone = e.get("timestamp").getAsLong();
-          } else if ("ITEM_UNDO".equals(type)) {
-            final List<Long> l = bought.get(MatchCard.intOf(e, "beforeId"));
-            if (l != null && !l.isEmpty()) {
-              l.remove(l.size() - 1);
+            final int id = MatchCard.intOf(e, "itemId");
+            final long ts = e.get("timestamp").getAsLong();
+            bought.computeIfAbsent(id, k -> new ArrayList<>()).add(ts);
+            held.computeIfAbsent(id, k -> new ArrayList<>()).add(ts);
+          } else if ("ITEM_DESTROYED".equals(type) || "ITEM_SOLD".equals(type)) {
+            final int id = MatchCard.intOf(e, "itemId");
+            if ("ITEM_DESTROYED".equals(type) && id == BOUNTY_OF_WORLDS) {
+              bountyGone = e.get("timestamp").getAsLong();
             }
+            popLast(held.get(id));
+          } else if ("ITEM_UNDO".equals(type)) {
+            final int id = MatchCard.intOf(e, "beforeId");
+            popLast(bought.get(id));
+            popLast(held.get(id));
           }
         }
       }
     }
     final List<long[]> order = new ArrayList<>();    final Map<Integer, JsonObject> bySlot = new HashMap<>();
+    // Slots holding each id. If the log shows more copies held than slots (a removal never got
+    // logged), the newest copies are the ones still owned.
+    final Map<Integer, Integer> slotsOf = new HashMap<>();
     for (int slot = 0; slot < 6; slot++) {
+      slotsOf.merge(MatchCard.intOf(p, "item" + slot), 1, Integer::sum);
+    }
+    final Map<Integer, Integer> nextCopy = new HashMap<>();    for (int slot = 0; slot < 6; slot++) {
       final int id = MatchCard.intOf(p, "item" + slot);
       if (id <= 0) {
         continue;
       }
       final JsonObject it = new JsonObject();
       it.addProperty("id", id);
+      final List<Long> h = held.get(id);
+      final int copy = nextCopy.merge(id, 1, Integer::sum) - 1
+          + (h == null ? 0 : Math.max(0, h.size() - slotsOf.get(id)));
       final List<Long> l = bought.get(id);
       long ms = Long.MAX_VALUE;
-      if (l != null && !l.isEmpty()) {
-        ms = l.get(l.size() - 1);
-      } else if (SUPPORT_UPGRADES.contains(id) && bountyGone >= 0) {
+      if (h != null && copy < h.size()) {
+        ms = h.get(copy);      } else if (l != null && !l.isEmpty()) {
+        ms = l.get(l.size() - 1);      } else if (SUPPORT_UPGRADES.contains(id) && bountyGone >= 0) {
         ms = bountyGone;
       }
       if (ms != Long.MAX_VALUE) {
@@ -531,6 +545,12 @@ public final class MatchImage {
       out.add(bySlot.get((int) o[1]));
     }
     return out;
+  }
+
+  private static void popLast(final List<Long> l) {
+    if (l != null && !l.isEmpty()) {
+      l.remove(l.size() - 1);
+    }
   }
 
   /** Strips Discord markdown and custom emoji tags; the renderer draws plain text. */

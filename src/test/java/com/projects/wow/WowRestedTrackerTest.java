@@ -100,10 +100,8 @@ class WowRestedTrackerTest {
     final Fake api = new Fake();
     api.done = Set.of(1);
     WowRestedTracker.poolAtLogout("y", 1000, 23, 4701, 0, api);
-    api.done = null; // API down: quest xp unknown, the gain all counts as kills this time
-    assertEquals(0, WowRestedTracker.poolAtLogout("y", 1000 + 8 * H, 23, 9701, 0, api));
-    api.done = Set.of(1, 2); // back up: quest 2 still diffs against the list from before
-    assertEquals(1470, WowRestedTracker.poolAtLogout("y", 1000 + 16 * H, 23, 9701, 0, api));
+    api.done = null;    assertEquals(0, WowRestedTracker.poolAtLogout("y", 1000 + 8 * H, 23, 9701, 0, api));
+    api.done = Set.of(1, 2);    assertEquals(1470, WowRestedTracker.poolAtLogout("y", 1000 + 16 * H, 23, 9701, 0, api));
   }
 
   @Test
@@ -157,5 +155,15 @@ class WowRestedTrackerTest {
     assertEquals(10L * (WowRestedTracker.LOG_KEEP + 4), last.get("pool").getAsLong());
     assertEquals(7, last.get("quest_xp").getAsLong());
     assertEquals(1, WowRestedTracker.appendLog(null, new WowRestedTracker.Snap(1, 0, 23, 0), 0).size());
+  }
+
+  @Test
+  void unreadableStateIsKeptAsideBeforeStartingEmpty(
+      @org.junit.jupiter.api.io.TempDir final java.nio.file.Path tmp) throws Exception {
+    final java.nio.file.Path f = tmp.resolve("wow_rested.json");
+    java.nio.file.Files.writeString(f, "{\"chars\": {\"purr\": tor");
+    org.junit.jupiter.api.Assertions.assertEquals(0, WowRestedTracker.readState(f).size());
+    org.junit.jupiter.api.Assertions.assertEquals("{\"chars\": {\"purr\": tor",
+        java.nio.file.Files.readString(tmp.resolve("wow_rested.json.unreadable")));
   }
 }

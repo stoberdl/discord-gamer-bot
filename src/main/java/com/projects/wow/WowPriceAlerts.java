@@ -159,8 +159,18 @@ public final class WowPriceAlerts {
         logger.warn("WoW price alerts: channel {} gone, dropping alert for {}", a.channelId(), a.name());
         continue;
       }
-      ch.sendMessage(message(a, WowPrices.byId(a.itemId()))).queue(ok -> { },
-          err -> logger.warn("WoW price alerts: send failed: {}", err.toString()));
+      ch.sendMessage(message(a, WowPrices.byId(a.itemId()))).queue(ok -> { }, err -> {
+        logger.warn("WoW price alerts: send failed, keeping alert: {}", err.toString());
+        restore(a);
+      });
+    }
+  }
+
+  
+  static synchronized void restore(final Alert a) {
+    if (!all().contains(a)) {
+      all().add(a);
+      save();
     }
   }
 
