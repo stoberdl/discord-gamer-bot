@@ -95,10 +95,13 @@ class MatchImageTest {
       }
     }
     assertNotNull(items);
+    // item0 3031 bought 7:00, undone, rebought 12:30; item1 3006 bought 5:00; trinket skipped.
+    // Sorted by buy time, so the 5:00 boots come first.
     assertEquals(2, items.size());
-    assertEquals(3031, items.get(0).getAsJsonObject().get("id").getAsInt());
-    assertEquals("12:30", items.get(0).getAsJsonObject().get("t").getAsString());
-    assertEquals("5:00", items.get(1).getAsJsonObject().get("t").getAsString());
+    assertEquals(3006, items.get(0).getAsJsonObject().get("id").getAsInt());
+    assertEquals("5:00", items.get(0).getAsJsonObject().get("t").getAsString());
+    assertEquals(3031, items.get(1).getAsJsonObject().get("id").getAsInt());
+    assertEquals("12:30", items.get(1).getAsJsonObject().get("t").getAsString());
   }
 
   @Test
@@ -124,8 +127,44 @@ class MatchImageTest {
     final JsonArray frames = new JsonArray();
     frames.add(frame);
     final JsonArray items = MatchImage.items(p, frames);
-    assertEquals("14:44", items.get(0).getAsJsonObject().get("t").getAsString());
-    assertEquals("10:00", items.get(1).getAsJsonObject().get("t").getAsString());
+    assertEquals("10:00", items.get(0).getAsJsonObject().get("t").getAsString());
+    assertEquals("14:44", items.get(1).getAsJsonObject().get("t").getAsString());
+  }
+
+  @Test
+  void componentsAndBootsKeepTheirBuyTime() {
+    final JsonObject p = new JsonObject();
+    p.addProperty("participantId", 2);
+    p.addProperty("item0", 1036);    p.addProperty("item1", 1001);    final JsonArray events = new JsonArray();
+    events.add(event("ITEM_PURCHASED", 2, 1036, 65_000));
+    events.add(event("ITEM_PURCHASED", 2, 1001, 420_500));
+    final JsonObject frame = new JsonObject();
+    frame.add("events", events);
+    final JsonArray frames = new JsonArray();
+    frames.add(frame);
+    final JsonArray items = MatchImage.items(p, frames);
+    assertEquals("1:05", items.get(0).getAsJsonObject().get("t").getAsString());
+    assertEquals("7:00", items.get(1).getAsJsonObject().get("t").getAsString());
+  }
+
+  @Test
+  void itemsSortByBuyTimeFirstToLast() {
+    final JsonObject p = new JsonObject();
+    p.addProperty("participantId", 3);
+    p.addProperty("item0", 3031);    p.addProperty("item1", 6698);    p.addProperty("item2", 1001);    p.addProperty("item3", 3071);    final JsonArray events = new JsonArray();
+    events.add(event("ITEM_PURCHASED", 3, 1001, 60_000));
+    events.add(event("ITEM_PURCHASED", 3, 3071, 900_000));
+    events.add(event("ITEM_PURCHASED", 3, 3031, 1_500_000));
+    final JsonObject frame = new JsonObject();
+    frame.add("events", events);
+    final JsonArray frames = new JsonArray();
+    frames.add(frame);
+    final JsonArray items = MatchImage.items(p, frames);
+    assertEquals(1001, items.get(0).getAsJsonObject().get("id").getAsInt());
+    assertEquals(3071, items.get(1).getAsJsonObject().get("id").getAsInt());
+    assertEquals(3031, items.get(2).getAsJsonObject().get("id").getAsInt());
+    assertEquals(6698, items.get(3).getAsJsonObject().get("id").getAsInt());
+    assertFalse(items.get(3).getAsJsonObject().has("t"));
   }
 
   private static JsonObject event(final String type, final int pid, final int item,

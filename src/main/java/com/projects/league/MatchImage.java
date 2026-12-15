@@ -504,7 +504,7 @@ public final class MatchImage {
         }
       }
     }
-    final JsonArray out = new JsonArray();
+    final List<long[]> order = new ArrayList<>();    final Map<Integer, JsonObject> bySlot = new HashMap<>();
     for (int slot = 0; slot < 6; slot++) {
       final int id = MatchCard.intOf(p, "item" + slot);
       if (id <= 0) {
@@ -513,12 +513,22 @@ public final class MatchImage {
       final JsonObject it = new JsonObject();
       it.addProperty("id", id);
       final List<Long> l = bought.get(id);
+      long ms = Long.MAX_VALUE;
       if (l != null && !l.isEmpty()) {
-        it.addProperty("t", MatchDigest.mmss(l.get(l.size() - 1)));
+        ms = l.get(l.size() - 1);
       } else if (SUPPORT_UPGRADES.contains(id) && bountyGone >= 0) {
-        it.addProperty("t", MatchDigest.mmss(bountyGone));
+        ms = bountyGone;
       }
-      out.add(it);
+      if (ms != Long.MAX_VALUE) {
+        it.addProperty("t", MatchDigest.mmss(ms));
+      }
+      order.add(new long[] {ms, slot});
+      bySlot.put(slot, it);
+    }
+    order.sort((a, b) -> a[0] != b[0] ? Long.compare(a[0], b[0]) : Long.compare(a[1], b[1]));
+    final JsonArray out = new JsonArray();
+    for (final long[] o : order) {
+      out.add(bySlot.get((int) o[1]));
     }
     return out;
   }
