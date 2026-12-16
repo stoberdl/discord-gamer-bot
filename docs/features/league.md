@@ -326,3 +326,5 @@ Deletes `matches/*` files whose **mtime** is older than 30 days. The tracker's c
 - Gaps:
   - Nothing covers `LeagueMatchTracker.poll`/`processMatch`, state load/save, LP delta, `collectRanks`, `handleBuildReaction`, `splitForDiscord`, `RiotApiClient`, `LeagueRank`, `DataDragon`, `LolalyticsClient` parsing, `LeagueTools` ops, `LeagueDataStore`, `LeagueOnDemand`, `gameFlow` with a timeline, the multi-player card (separate game embed), or the Python script.
 
+## League invite alert (`listeners/LeagueInviteAlert.java`)
+- `MessageListener.onMessageReceived` calls `LeagueInviteAlert.check` on every guild message.

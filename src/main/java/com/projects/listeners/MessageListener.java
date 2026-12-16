@@ -243,6 +243,8 @@ public final class MessageListener extends ListenerAdapter {
 
     final String messageContent = getEffectiveContent(event.getMessage());
 
+    LeagueInviteAlert.check(event.getMessage(), event.getMember());
+
     // Log all incoming guild messages for daily conversation records (include message ID for link lookups)
     ConversationLogger.logMessage(
         event.getAuthor().getName(), event.getAuthor().getId(), event.getMessageId(), messageContent);
