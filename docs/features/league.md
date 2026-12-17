@@ -14,6 +14,8 @@
 | `src/main/java/com/projects/league/MatchCard.java` | Parses Claude's `@@PLAYER`/`@@GAME` tagged output into JDA embeds. Also computes the GAME FLOW prompt block |
 | `src/main/java/com/projects/league/MatchImage.java` | Builds the JSON spec for the image card (header incl. game start date/time in Eastern, @14 tiles vs lane opponent, coaching sections with death badges, game story, board, death positions) and runs the renderer. `render` returns null on any failure |
 | `scripts/render_match_card.py` | Pillow renderer for the image card: one GIF where only the impact scores animate, styled like the ai_N emojis (same tier colours, gold sparkle 90-95, pearl shimmer 96+). Assets from ddragon/communitydragon, cached in `$TMPDIR/gamer-bot-ddragon`, placeholders when a download fails. Encoding: frame 0 is the full card on its own 256-colour palette (kmeans, dithered); every glow frame holds only the score patches on a private 255-colour local palette, transparent elsewhere, so the glow keeps its gradients without bloating the file. A card with no scores (Arena and other unscored modes) goes out as a single still frame |
+| `src/main/java/com/projects/league/ImpactScore.java` | dpm.lol-style 0-100 score (8 signals, role weights, sigmoid), coach adjustment (`adjusted`, ±`MAX_ADJUST` 15), score-emoji mapping, legacy text decorator |
+| `src/main/java/com/projects/league/ImpactScoreLog.java` | Permanent metrics log `logs/league/impact_scores.jsonl`: one line per scored player with base, coach adjust, final, reason, role, win, tracked flag. Once per match id |
 | `src/main/java/com/projects/league/LeagueRank.java` | Parses solo-queue rank, maps it to a monotonic "rung", computes the lobby average |
 | `src/main/java/com/projects/league/DataDragon.java` | TTL-cached current-patch item and champion catalogs from ddragon |
 | `src/main/java/com/projects/league/LolalyticsClient.java` | Scrapes lolalytics' internal `mega` JSON API for core items and early item sets |
@@ -153,6 +155,7 @@ Wiring outside the package:
 - Each signal = 0.5 × lobby percentile (ties count half) + 0.5 × lobby min-max position. A flat signal gives 0.5. Signals are weighted by `ROLE_WEIGHTS` (`:51-58`), falling back to `DEFAULT_WEIGHTS` for an empty or unknown position.
 - Penalty of 0.02 per solo death (no assists), capped at 0.06. Win adds 0.05, loss subtracts 0.05.
 - `sigmoid(raw) = 100/(1+e^(-5.5(raw-0.5)))`, rescaled so that `LO_RAW=-0.085` maps to 0 and `HI_RAW=0.92` maps to 100, then clamped and rounded (`:195-198`).
+- `ImpactScoreLog.record` (called in `processMatch` before posting) appends base, adjust, final and reason for all 10 players to `logs/league/impact_scores.jsonl`, skipping a match id already in the file.
 - `scoreTag` (`:337-340`) looks up `data/ai_score_emojis.json`, loaded lazily once (`:354-381`). If the lookup fails it returns `**N**`.
 - `decorate` (`:216-266`) is the **legacy text-fallback** decorator. It targets the old `**Summary**` / `**Name - Champ**` format, which the current prompt no longer produces. It appends ` - AI Score: <tag>` to bold header lines containing a tracked name, tags the first mention of each champion inside the Summary section (skipping champions picked by both teams), and adds a bottom line for unplaced players.
 

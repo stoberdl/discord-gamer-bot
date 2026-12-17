@@ -78,6 +78,65 @@ class ImpactScoreTest {
   }
 
   @Test
+  @DisplayName("coach adjustment is capped at +-15 and the final score stays 0-100")
+  void coachAdjustmentIsCapped() {
+    final List<ImpactScore.PlayerScore> base = List.of(
+        new ImpactScore.PlayerScore("a", "Ahri", 95),
+        new ImpactScore.PlayerScore("b", "Kog'Maw", 10),
+        new ImpactScore.PlayerScore("c", "Lux", 50));
+    final java.util.Map<String, ImpactScore.Adjust> adj = java.util.Map.of(
+        "ahri", new ImpactScore.Adjust(10, "won con"),
+        "kogmaw", new ImpactScore.Adjust(-40, "fed"));
+    final List<ImpactScore.PlayerScore> out = ImpactScore.adjusted(base, adj);
+    assertEquals(100, out.get(0).score());
+    assertEquals(0, out.get(1).score()); // -40 clamps to -15, 10-15 floors at 0
+    assertEquals(50, out.get(2).score()); // no adjustment: base kept
+    assertEquals(-ImpactScore.MAX_ADJUST, ImpactScore.clampAdjust(-40));
+    assertEquals("kogmaw", ImpactScore.champKey("Kog'Maw"));
+  }
+
+  @Test
+  @DisplayName("score log keeps base, adjustment and final once per match")
+  void scoreLogWritesOncePerMatch(@org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir)
+      throws Exception {
+    final java.nio.file.Path old = ImpactScoreLog.file;
+    ImpactScoreLog.file = dir.resolve("impact_scores.jsonl");
+    try {
+      final String match = matchJson().replace("{\"info\"",
+          "{\"metadata\":{\"matchId\":\"NA1_1\"},\"info\"");
+      final int base = ImpactScore.scoreAll(match, null).stream()
+          .filter(s -> s.champion().equals("C1")).findFirst().orElseThrow().score();
+      final java.util.Map<String, ImpactScore.Adjust> adj =
+          java.util.Map.of("c1", new ImpactScore.Adjust(-12, "lane thrown"));
+      ImpactScoreLog.record(match, null, adj, java.util.Set.of());
+      ImpactScoreLog.record(match, null, adj, java.util.Set.of()); // retry: no duplicates
+      final List<String> lines = java.nio.file.Files.readAllLines(ImpactScoreLog.file);
+      assertEquals(10, lines.size());
+      final com.google.gson.JsonObject c1 = lines.stream()
+          .map(l -> com.google.gson.JsonParser.parseString(l).getAsJsonObject())
+          .filter(o -> o.get("champion").getAsString().equals("C1")).findFirst().orElseThrow();
+      assertEquals(base, c1.get("base").getAsInt());
+      assertEquals(-12, c1.get("adjust").getAsInt());
+      assertEquals(Math.max(0, base - 12), c1.get("final").getAsInt());
+      assertEquals("lane thrown", c1.get("reason").getAsString());
+      assertEquals("TOP", c1.get("role").getAsString());
+      assertTrue(lines.stream().anyMatch(l -> l.contains("\"adjust\":0")));
+    } finally {
+      ImpactScoreLog.file = old;
+    }
+  }
+
+  @Test
+  @DisplayName("coach prompt lists every base score")
+  void coachPromptListsBaseScores() {
+    final String block = LeagueAnalyzer.impactBlock(matchJson(), null);
+    assertEquals(11, block.lines().count()); // header + 10 players
+    assertTrue(block.contains("P1 | C1 | TOP | "));
+    assertTrue(block.contains("| W | base "));
+    assertEquals("", LeagueAnalyzer.impactBlock(matchJson().replace("CLASSIC", "CHERRY"), null));
+  }
+
+  @Test
   @DisplayName("swiftplay scores like CLASSIC")
   void swiftplayGetsScores() {
     final String swift = matchJson().replace("CLASSIC", "SWIFTPLAY");

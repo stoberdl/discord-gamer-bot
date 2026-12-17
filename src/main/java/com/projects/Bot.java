@@ -96,7 +96,6 @@ public final class Bot {
       final com.projects.ai.RebuildResume.Pending resume = com.projects.ai.RebuildResume.take();
       RebuildSummaryReporter.report(jda);
       NightlyCompactionScheduler.start(jda);
-      com.projects.ai.BackgroundCodeReview.start(jda);
       com.projects.ai.PersonaRotation.start();
       com.projects.ai.PersonaMood.start();
       ReminderScheduler.start(jda);

@@ -42,7 +42,8 @@ public final class LeagueMatchTracker {
   private static final long INITIAL_DELAY_SEC = 30;
   private static final int MATCH_FETCH_COUNT = 5;
   private static final int MAX_SEEN_IDS = 200;
-  private static final int MIN_GAME_DURATION_SEC = 300;
+  private static final int MIN_GAME_DURATION_SEC = 300; // skip remakes (< 5 min)
+
   private static final Path STATE_FILE =
       Paths.get(AppPaths.PROJECT_DIR, "logs/league_match_state.json");
   private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -265,19 +266,22 @@ public final class LeagueMatchTracker {
       final String gameMode = info.has("gameMode") ? info.get("gameMode").getAsString() : "";
       if ("ARAM".equals(gameMode)) {
         logger.info("League tracker: skipping ARAM match {}", matchId);
-        return true;      }
+        return true; // not retryable, mark as seen
+      }
 
       final int queueId = info.has("queueId") ? info.get("queueId").getAsInt() : 0;
       final String gameType = info.has("gameType") ? info.get("gameType").getAsString() : "";
       if (isBotGame(queueId, gameType)) {
         logger.info("League tracker: skipping bot/AI match {} (queue {})", matchId, queueId);
-        return true;      }
+        return true; // not retryable, mark as seen
+      }
 
       // Filter: skip remakes (< 5 min) - mark as seen to skip next time
       final int duration = info.has("gameDuration") ? info.get("gameDuration").getAsInt() : 0;
       if (duration < MIN_GAME_DURATION_SEC) {
         logger.info("League tracker: skipping remake {} ({}s)", matchId, duration);
-        return true;      }
+        return true; // not retryable, mark as seen
+      }
 
       // Resolve tracked player display names from match participant data
       logger.debug("League tracker: resolving in-game names for match {}", matchId);
@@ -319,7 +323,8 @@ public final class LeagueMatchTracker {
 
       if (analysis == null || analysis.isBlank()) {
         logger.warn("League tracker: analysis returned empty for match {}", matchId);
-        return false;      }
+        return false; // Claude failed, retry next cycle
+      }
 
       // Check for the fallback gif (Claude CLI failure indicator)
       if (com.projects.ai.FallbackGif.isFallback(analysis)) {
@@ -331,6 +336,8 @@ public final class LeagueMatchTracker {
       final String resolved = com.projects.ai.PersonaEmojis.resolve(analysis);
       logger.debug("League tracker: collecting ranks for match {}", matchId);
       final RankInfo ranks = collectRanks(matchJson, trackedRiotIds);
+      ImpactScoreLog.record(matchData.get(), timeline.orElse(null),
+          MatchCard.parse(resolved).adjust(), ranks.byPuuid().keySet());
       final List<net.dv8tion.jda.api.entities.MessageEmbed> card = MatchCard.build(
           matchData.get(), timeline.orElse(null), resolved, ranks.byPuuid(), ranks.lobbyAvg());
       final byte[] gif = card.isEmpty() ? null : MatchImage.render(matchData.get(),
@@ -419,7 +426,8 @@ public final class LeagueMatchTracker {
   private record CachedRank(LeagueRank.Rank rank, long fetchedAt) {}
 
   private static final Map<String, CachedRank> RANK_CACHE = new ConcurrentHashMap<>();
-  private static final long RANK_TTL_MS = 2 * 60 * 60 * 1000L;
+  private static final long RANK_TTL_MS = 2 * 60 * 60 * 1000L; // 2h
+
   /** Tracked players' rank/LP keyed by PUUID, plus the lobby's average rank (null if unknown). */
   record RankInfo(Map<String, MatchCard.Tracked> byPuuid, String lobbyAvg) {}
 
@@ -578,7 +586,8 @@ public final class LeagueMatchTracker {
       case 710 -> "Ranked 5v5";
       case 1700 -> "Arena";
       case 900, 1900 -> "URF";
-      case 0, 3100 -> "Custom";      default -> {
+      case 0, 3100 -> "Custom"; // match-v5 reports customs as 0, spectator as 3100
+      default -> {
         if (gameMode == null || gameMode.isEmpty()) {
           yield "Summoner's Rift";
         }

@@ -69,6 +69,25 @@ class MatchCardTest {
   }
 
   @Test
+  void coachScoresBlockParsesAndMovesTheCardScore() {
+    final String analysis = ANALYSIS + "\n@@SCORES\n- Member5 | Qiyana | +6 | won her lane\n"
+        + "**Ghost** | Vel'Koz | -40 | fed\nnot a score line\n";
+    final MatchCard.Parsed parsed = MatchCard.parse(analysis);
+    assertEquals(MatchCard.parse(ANALYSIS).game(), parsed.game());
+    assertEquals(MatchCard.parse(ANALYSIS).players().size(), parsed.players().size());
+    assertEquals(2, parsed.adjust().size());
+    assertEquals(6, parsed.adjust().get("qiyana").delta());
+    assertEquals("won her lane", parsed.adjust().get("qiyana").reason());
+    assertEquals(-ImpactScore.MAX_ADJUST, parsed.adjust().get("velkoz").delta());
+
+    final int base = ImpactScore.scoreAll(match(), null).stream()
+        .filter(s -> s.champion().equals("Qiyana")).findFirst().orElseThrow().score();
+    final MessageEmbed e = MatchCard.build(match(), null, analysis,
+        Map.of("p2", new MatchCard.Tracked("Emerald II", "")), null).get(0);
+    assertTrue(e.getDescription().contains("**" + Math.min(100, base + 6) + "**"));
+  }
+
+  @Test
   void scoreOnlyCardHasStatsButNoCoaching() {
     final String bare = MatchCard.scoreOnlyAnalysis(List.of("Member5 (Qiyana)", "Ghost#NA1"));
     assertEquals("@@PLAYER Member5\n@@PLAYER Ghost\n", bare);

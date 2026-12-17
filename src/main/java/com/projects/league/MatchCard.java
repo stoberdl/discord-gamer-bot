@@ -30,6 +30,10 @@ public final class MatchCard {
 
   static final String PLAYER_MARK = "@@PLAYER";
   static final String GAME_MARK = "@@GAME";
+  /** Coach score adjustments: one "Name | Champion | +N | reason" line per player. */
+  static final String SCORES_MARK = "@@SCORES";
+  private static final java.util.regex.Pattern ADJUST_LINE = java.util.regex.Pattern.compile(
+      "^[-*\\s]*([^|]*?)\\s*\\|\\s*([^|]+?)\\s*\\|\\s*([+-]?\\d+)\\s*(?:\\|\\s*(.*))?$");
 
   private static final Color WIN = new Color(0x2ECC71);
   private static final Color LOSS = new Color(0xE74C3C);
@@ -46,7 +50,11 @@ public final class MatchCard {
 
   record PlayerBlock(String name, String strip, String intro, List<Section> sections) {}
 
-  record Parsed(List<PlayerBlock> players, String game) {}
+  /**
+   * @param adjust the coach's score nudges keyed by {@link ImpactScore#champKey}, already
+   *               clamped; empty when the analysis has no {@code @@SCORES} block
+   */
+  record Parsed(List<PlayerBlock> players, String game, Map<String, ImpactScore.Adjust> adjust) {}
 
   private MatchCard() {}
 
@@ -63,13 +71,16 @@ public final class MatchCard {
     String secName = null;
     StringBuilder secBody = new StringBuilder();
     boolean inGame = false;
+    boolean inScores = false;
+    final Map<String, ImpactScore.Adjust> adjust = new HashMap<>();
 
     for (final String raw : (analysis == null ? "" : analysis).split("\n", -1)) {
       final String line = raw.stripTrailing();
       final String t = line.strip().replace("**", "").startsWith("@@")
           ? line.strip().replace("**", "") : line.strip();
       if (t.regionMatches(true, 0, PLAYER_MARK, 0, PLAYER_MARK.length())
-          || t.regionMatches(true, 0, GAME_MARK, 0, GAME_MARK.length())) {
+          || t.regionMatches(true, 0, GAME_MARK, 0, GAME_MARK.length())
+          || t.regionMatches(true, 0, SCORES_MARK, 0, SCORES_MARK.length())) {
         if (name != null) {
           if (secName != null) {
             sections.add(new Section(secName, tidy(secBody.toString())));
@@ -83,8 +94,18 @@ public final class MatchCard {
         secName = null;
         secBody = new StringBuilder();
         inGame = t.regionMatches(true, 0, GAME_MARK, 0, GAME_MARK.length());
-        if (!inGame) {
+        inScores = t.regionMatches(true, 0, SCORES_MARK, 0, SCORES_MARK.length());
+        if (!inGame && !inScores) {
           name = t.substring(PLAYER_MARK.length()).replaceAll("^[\\s:\\-]+", "").strip();
+        }
+        continue;
+      }
+      if (inScores) {
+        final java.util.regex.Matcher m = ADJUST_LINE.matcher(t.replace("**", ""));
+        if (m.matches()) {
+          final String reason = m.group(4) == null ? "" : m.group(4).strip();
+          adjust.put(ImpactScore.champKey(m.group(2)), new ImpactScore.Adjust(
+              ImpactScore.clampAdjust(Integer.parseInt(m.group(3).replace("+", ""))), reason));
         }
         continue;
       }
@@ -95,7 +116,8 @@ public final class MatchCard {
         continue;
       }
       if (name == null) {
-        continue;      }
+        continue; // preamble before the first block
+      }
       if (t.startsWith("## ") || t.startsWith("### ")) {
         if (secName != null) {
           sections.add(new Section(secName, tidy(secBody.toString())));
@@ -121,7 +143,7 @@ public final class MatchCard {
       players.add(new PlayerBlock(name, strip, tidy(intro.toString()), sections));
     }
     players.removeIf(p -> p.name().isEmpty());
-    return new Parsed(players, tidy(game.toString()));
+    return new Parsed(players, tidy(game.toString()), adjust);
   }
 
   /**
@@ -166,7 +188,8 @@ public final class MatchCard {
           .getAsJsonObject().getAsJsonObject("info");
       final Map<Integer, JsonObject> byId = MatchDigest.participantsById(matchDataJson);
       final Map<String, Integer> scores = new HashMap<>();
-      for (final ImpactScore.PlayerScore s : ImpactScore.scoreAll(matchDataJson, timelineJson)) {
+      for (final ImpactScore.PlayerScore s : ImpactScore.adjusted(
+          ImpactScore.scoreAll(matchDataJson, timelineJson), parsed.adjust())) {
         scores.put(scoreKey(s.name(), s.champion()), s.score());
       }
 
@@ -435,7 +458,8 @@ public final class MatchCard {
       int peakBlueMin = 0;
       int peakRed = 0;
       int peakRedMin = 0;
-      final List<long[]> kills = new ArrayList<>();      for (final JsonElement fe : frames) {
+      final List<long[]> kills = new ArrayList<>(); // [ms, victim team]
+      for (final JsonElement fe : frames) {
         final JsonObject f = fe.getAsJsonObject();
         final int minute = (int) (f.get("timestamp").getAsLong() / 60000);
         int lead = 0;

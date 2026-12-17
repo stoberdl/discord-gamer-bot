@@ -85,7 +85,8 @@ public final class MatchImage {
       }
       final ProcessBuilder pb = new ProcessBuilder(cmd);
       pb.redirectErrorStream(true);
-      pb.redirectOutput(log);      final Process p = pb.start();
+      pb.redirectOutput(log); // to a file so a chatty child can never block us
+      final Process p = pb.start();
       if (!p.waitFor(TIMEOUT_S, TimeUnit.SECONDS)) {
         p.destroyForcibly();
         throw new IllegalStateException("renderer timed out after " + TIMEOUT_S + "s");
@@ -127,7 +128,8 @@ public final class MatchImage {
         : MatchDigest.timelineFrames(timelineJson);
 
     final Map<Integer, Integer> scores = new HashMap<>();
-    for (final ImpactScore.PlayerScore s : ImpactScore.scoreAll(matchDataJson, timelineJson)) {
+    for (final ImpactScore.PlayerScore s : ImpactScore.adjusted(
+        ImpactScore.scoreAll(matchDataJson, timelineJson), parsed.adjust())) {
       for (final JsonObject p : byId.values()) {
         if (MatchCard.str(p, "riotIdGameName").equals(s.name())
             && MatchCard.str(p, "championName").equals(s.champion())) {
@@ -162,7 +164,8 @@ public final class MatchImage {
     }
 
     // death list first: player sections number their badges from it
-    final Map<Integer, List<long[]>> deathsOf = new LinkedHashMap<>();    final JsonArray deaths = new JsonArray();
+    final Map<Integer, List<long[]>> deathsOf = new LinkedHashMap<>(); // pid -> [ms, x, y]
+    final JsonArray deaths = new JsonArray();
     if (frames != null) {
       for (final JsonElement fe : frames) {
         final JsonArray events = fe.getAsJsonObject().getAsJsonArray("events");
@@ -478,7 +481,8 @@ public final class MatchImage {
   static JsonArray items(final JsonObject p, final JsonArray frames) {
     final int pid = MatchCard.intOf(p, "participantId");
     final Map<Integer, List<Long>> bought = new HashMap<>();    final Map<Integer, List<Long>> held = new HashMap<>();
-    long bountyGone = -1;    if (frames != null) {
+    long bountyGone = -1; // when Bounty of Worlds turned into the picked support upgrade
+    if (frames != null) {
       for (final JsonElement fe : frames) {
         final JsonArray events = fe.getAsJsonObject().getAsJsonArray("events");
         if (events == null) {
@@ -509,14 +513,16 @@ public final class MatchImage {
         }
       }
     }
-    final List<long[]> order = new ArrayList<>();    final Map<Integer, JsonObject> bySlot = new HashMap<>();
+    final List<long[]> order = new ArrayList<>(); // {buy ms or MAX, slot}
+    final Map<Integer, JsonObject> bySlot = new HashMap<>();
     // Slots holding each id. If the log shows more copies held than slots (a removal never got
     // logged), the newest copies are the ones still owned.
     final Map<Integer, Integer> slotsOf = new HashMap<>();
     for (int slot = 0; slot < 6; slot++) {
       slotsOf.merge(MatchCard.intOf(p, "item" + slot), 1, Integer::sum);
     }
-    final Map<Integer, Integer> nextCopy = new HashMap<>();    for (int slot = 0; slot < 6; slot++) {
+    final Map<Integer, Integer> nextCopy = new HashMap<>(); // id -> held copy the next slot takes
+    for (int slot = 0; slot < 6; slot++) {
       final int id = MatchCard.intOf(p, "item" + slot);
       if (id <= 0) {
         continue;
@@ -529,8 +535,10 @@ public final class MatchImage {
       final List<Long> l = bought.get(id);
       long ms = Long.MAX_VALUE;
       if (h != null && copy < h.size()) {
-        ms = h.get(copy);      } else if (l != null && !l.isEmpty()) {
-        ms = l.get(l.size() - 1);      } else if (SUPPORT_UPGRADES.contains(id) && bountyGone >= 0) {
+        ms = h.get(copy); // two held copies each get their own buy time, oldest first
+      } else if (l != null && !l.isEmpty()) {
+        ms = l.get(l.size() - 1); // log lost track (undo restored components): latest buy
+      } else if (SUPPORT_UPGRADES.contains(id) && bountyGone >= 0) {
         ms = bountyGone;
       }
       if (ms != Long.MAX_VALUE) {

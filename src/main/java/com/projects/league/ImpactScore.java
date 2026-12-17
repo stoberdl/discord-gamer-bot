@@ -63,6 +63,43 @@ public final class ImpactScore {
   /** A player's computed score. */
   public record PlayerScore(String name, String champion, int score) {}
 
+  
+  static final int MAX_ADJUST = 15;
+
+  /** The coach's nudge for one player (already clamped to +-{@link #MAX_ADJUST}) and why. */
+  public record Adjust(int delta, String reason) {}
+
+  /** Adjustment-map key for a champion: lowercase letters and digits only. */
+  static String champKey(final String champion) {
+    return champion == null ? ""
+        : champion.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
+  }
+
+  /** Clamps a coach delta to +-{@link #MAX_ADJUST}. */
+  static int clampAdjust(final int delta) {
+    return Math.max(-MAX_ADJUST, Math.min(MAX_ADJUST, delta));
+  }
+
+  /** Base score plus the coach delta, kept inside 0-100. */
+  static int finalScore(final int base, final Adjust adjust) {
+    final int d = adjust == null ? 0 : clampAdjust(adjust.delta());
+    return Math.max(0, Math.min(100, base + d));
+  }
+
+  /**
+   * The scores a card shows: each base score with the coach's adjustment for that champion
+   * applied ({@link #finalScore}). Players the coach skipped keep their base score.
+   */
+  public static List<PlayerScore> adjusted(final List<PlayerScore> base,
+      final Map<String, Adjust> adjust) {
+    final List<PlayerScore> out = new ArrayList<>();
+    for (final PlayerScore s : base) {
+      out.add(new PlayerScore(s.name(), s.champion(),
+          finalScore(s.score(), adjust == null ? null : adjust.get(champKey(s.champion())))));
+    }
+    return out;
+  }
+
   private ImpactScore() {}
 
   /**
@@ -184,7 +221,8 @@ public final class ImpactScore {
         double comp = 0;
         double wsum = 0;
         for (int s = 0; s < w.length; s++) {
-          final boolean invert = s == 3;          final double v = signals.get(pid)[s];
+          final boolean invert = s == 3; // deaths: fewer is better
+          final double v = signals.get(pid)[s];
           comp += w[s] * (PCT_WEIGHT * percentile(signals, s, v, invert)
               + MAG_WEIGHT * minmax(sigMin[s], sigMax[s], v, invert));
           wsum += w[s];
@@ -247,7 +285,8 @@ public final class ImpactScore {
     final List<PlayerScore> unplaced = new ArrayList<>(headerScores);
     for (int i = 0; i < lines.length; i++) {
       if (!stripHeadingPrefix(lines[i]).startsWith("**")) {
-        continue;      }
+        continue; // only bold header lines (tolerating a stray leading # or ##)
+      }
       final String lower = lines[i].toLowerCase(java.util.Locale.US);
       for (final var it = unplaced.iterator(); it.hasNext(); ) {
         final PlayerScore s = it.next();
@@ -305,7 +344,8 @@ public final class ImpactScore {
       final java.util.regex.Pattern p = championPattern(e.getKey());
       for (int i = start; i < end; i++) {
         final java.util.regex.Matcher m = p.matcher(lines[i]);
-        if (m.find()) {          lines[i] = lines[i].substring(0, m.end()) + e.getValue()
+        if (m.find()) { // first mention only - repeated tags are just noise
+          lines[i] = lines[i].substring(0, m.end()) + e.getValue()
               + lines[i].substring(m.end());
           break;
         }

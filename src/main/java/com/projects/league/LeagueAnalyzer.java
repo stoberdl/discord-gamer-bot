@@ -59,6 +59,23 @@ public final class LeagueAnalyzer {
       + "TEAMS: the card labels the teams 'Your team' and 'Enemy', so in the @@GAME block "
       + "say 'your team' / 'the enemy' relative to the tracked players, NOT blue/red. Only "
       + "if tracked players were on BOTH teams, say blue/red. NEVER team 100/200.\n"
+      + "3. LAST, ONE block starting with a line that is exactly '@@SCORES'. The IMPACT SCORES "
+      + "list gives every player a deterministic 0-100 base score built from lobby-relative "
+      + "stats (kill participation, damage share, damage per gold, deaths, lane lead at 14, "
+      + "cs, vision, objective damage). Stats miss how a champ wins games, so you adjust it: "
+      + "one line per player, all of them, exactly 'Name | Champion | +N | reason' (N is a "
+      + "whole number from -" + ImpactScore.MAX_ADJUST + " to +" + ImpactScore.MAX_ADJUST
+      + ", 0 when the base already fits; reason plain, 12 words max). Judge each champ by "
+      + "its win condition and whether they delivered it: split pushers who drew 2-3 "
+      + "enemies or took towers, Thebausffs-style deaths that bought drakes or towers "
+      + "elsewhere (a trade, not feeding), tanks and engage who started or soaked won "
+      + "fights, enchanters who kept carries alive, junglers who controlled objectives, "
+      + "assassins who killed the carry, scaling carries who showed up late. Push down "
+      + "players whose numbers look fine but failed their job or fed (big damage with 17 "
+      + "deaths, a lane lead thrown away, a carry who never hit the carry). The base score "
+      + "stays the backbone: use the big numbers only when the stats clearly miss the "
+      + "story. Your @@GAME carried/inted bullets should match the adjusted scores. Never "
+      + "write scores anywhere outside this block.\n"
       + "No text outside the blocks. No '#' headings other than the '## ' section lines.\n\n"
       + "Mine the digest like a coach reviewing a VOD: 10/14min gold/xp/cs diffs and "
       + "whether the midgame followed from lane; WHERE and WHEN they died (zones in the "
@@ -75,8 +92,8 @@ public final class LeagueAnalyzer {
       + "League X/Twitter humor when it fits. Keep the jokes INSIDE the bullets. "
       + "NEVER use em dashes - use regular dashes or restructure.\n\n"
       + "LENGTH - HARD CAPS, count your words: each @@PLAYER block at most 115 words (stat "
-      + "[text kept private]"
-      + "[text kept private]"
+      + "strip not counted); the @@GAME block at most 90 words (@@SCORES not counted). "
+      + "Going over is a failure, under is fine. Cut adjectives and repetition, never a timestamp or number. Bullets, "
       + "never paragraphs.";
 
   private static final String BUILD_SYSTEM_PROMPT =
@@ -137,6 +154,10 @@ public final class LeagueAnalyzer {
     final String flow = MatchCard.gameFlow(matchDataJson, timelineJson);
     if (!flow.isEmpty()) {
       sb.append('\n').append(flow);
+    }
+    final String impact = impactBlock(matchDataJson, timelineJson);
+    if (!impact.isEmpty()) {
+      sb.append('\n').append(impact);
     }
     final String prompt = sb.toString();
     logger.info("[LEAGUE] prompt built ({} chars), sending to Opus (timeout {}s)",
@@ -203,9 +224,43 @@ public final class LeagueAnalyzer {
     final int count = Math.max(1, tracked.size());
     sb.append("Analyze this League match. Tracked: ").append(String.join(", ", tracked));
     sb.append("\nThere are ").append(count).append(" tracked player(s) in this match, ");
-    sb.append("so output ").append(count).append(" @@PLAYER block(s) and then one @@GAME ");
-    sb.append("block. HARD CAPS: 115 words per @@PLAYER block, 90 words for @@GAME - ");
+    sb.append("so output ").append(count).append(" @@PLAYER block(s), then one @@GAME ");
+    sb.append("block, then one @@SCORES block. HARD CAPS: 115 words per @@PLAYER block, 90 words for @@GAME - ");
     sb.append("bullets, scannable, never drop a key timestamp or number.\n");
+  }
+
+  /**
+   * The base impact scores for the coach to adjust: one "Name | Champion | ROLE | blue/red |
+   * W/L | base N" line per scored player. Empty for unscored modes.
+   */
+  static String impactBlock(final String matchDataJson, final String timelineJson) {
+    try {
+      final List<ImpactScore.PlayerScore> scores = ImpactScore.scoreAll(matchDataJson,
+          timelineJson);
+      if (scores.isEmpty()) {
+        return "";
+      }
+      final Map<Integer, JsonObject> byId = MatchDigest.participantsById(matchDataJson);
+      final StringBuilder sb = new StringBuilder("IMPACT SCORES (base, before your "
+          + "@@SCORES adjustment; Name | Champion | role | team | result | base):\n");
+      for (final ImpactScore.PlayerScore s : scores) {
+        for (final JsonObject p : byId.values()) {
+          if (MatchCard.str(p, "riotIdGameName").equals(s.name())
+              && MatchCard.str(p, "championName").equals(s.champion())) {
+            sb.append(s.name()).append(" | ").append(s.champion()).append(" | ")
+                .append(MatchCard.str(p, "teamPosition")).append(" | ")
+                .append(MatchDigest.teamName(MatchCard.intOf(p, "teamId"))).append(" | ")
+                .append(p.has("win") && p.get("win").getAsBoolean() ? "W" : "L")
+                .append(" | base ").append(s.score()).append('\n');
+            break;
+          }
+        }
+      }
+      return sb.toString();
+    } catch (final RuntimeException e) {
+      logger.warn("[LEAGUE] impact block failed", e);
+      return "";
+    }
   }
 
   private static void appendLengthBudget(final StringBuilder sb, final List<String> tracked) {
@@ -249,7 +304,8 @@ public final class LeagueAnalyzer {
             .append(MatchDigest.teamName(p.has("teamId") ? p.get("teamId").getAsInt() : 0))
             .append(")\n");
 
-        final List<String[]> purchases = new ArrayList<>();        final List<String> skills = new ArrayList<>();
+        final List<String[]> purchases = new ArrayList<>(); // [itemId, "mm:ss itemName"]
+        final List<String> skills = new ArrayList<>();
         final JsonArray frames = MatchDigest.timelineFrames(timelineJson);
         if (frames != null) {
           for (final JsonElement frameEl : frames) {
