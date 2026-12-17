@@ -57,6 +57,9 @@ public final class ImpactScore {
   private static final double[] DEFAULT_WEIGHTS =
       {.15, .18, .09, .18, .13, .08, .07, .12};
 
+  /** Game modes that get an impact score. */
+  static final Set<String> SCORED_MODES = Set.of("CLASSIC", "SWIFTPLAY");
+
   /** A player's computed score. */
   public record PlayerScore(String name, String champion, int score) {}
 
@@ -89,7 +92,7 @@ public final class ImpactScore {
     try {
       final JsonObject info = com.google.gson.JsonParser.parseString(matchDataJson)
           .getAsJsonObject().getAsJsonObject("info");
-      if (!"CLASSIC".equals(str(info, "gameMode"))) {
+      if (!SCORED_MODES.contains(str(info, "gameMode"))) {
         return List.of();
       }
       final Map<Integer, double[]> signals = new HashMap<>();

@@ -108,7 +108,8 @@ class MatchImageTest {
   void itemWithNoPurchaseEventHasNoTime() {
     final JsonObject p = new JsonObject();
     p.addProperty("participantId", 1);
-    p.addProperty("item0", 3042);    final JsonArray items = MatchImage.items(p, new JsonArray());
+    p.addProperty("item0", 3042); // muramana: transforms, never bought
+    final JsonArray items = MatchImage.items(p, new JsonArray());
     assertEquals(1, items.size());
     assertFalse(items.get(0).getAsJsonObject().has("t"));
   }
@@ -117,7 +118,8 @@ class MatchImageTest {
   void supportUpgradeWithoutPurchaseTakesBountyDestroyTime() {
     final JsonObject p = new JsonObject();
     p.addProperty("participantId", 5);
-    p.addProperty("item0", 3871);    p.addProperty("item1", 3020);
+    p.addProperty("item0", 3871); // zaz'zak: no purchase event, only bounty destroyed
+    p.addProperty("item1", 3020);
     final JsonArray events = new JsonArray();
     events.add(event("ITEM_DESTROYED", 5, 3867, 884_112));
     events.add(event("ITEM_PURCHASED", 5, 3020, 600_000));
@@ -135,7 +137,9 @@ class MatchImageTest {
   void componentsAndBootsKeepTheirBuyTime() {
     final JsonObject p = new JsonObject();
     p.addProperty("participantId", 2);
-    p.addProperty("item0", 1036);    p.addProperty("item1", 1001);    final JsonArray events = new JsonArray();
+    p.addProperty("item0", 1036); // long sword, a component
+    p.addProperty("item1", 1001); // plain boots
+    final JsonArray events = new JsonArray();
     events.add(event("ITEM_PURCHASED", 2, 1036, 65_000));
     events.add(event("ITEM_PURCHASED", 2, 1001, 420_500));
     final JsonObject frame = new JsonObject();
@@ -152,7 +156,8 @@ class MatchImageTest {
     final JsonObject p = new JsonObject();
     p.addProperty("participantId", 4);
     p.addProperty("item0", 1036);
-    p.addProperty("item1", 1028);    p.addProperty("item2", 1028);
+    p.addProperty("item1", 1028); // ruby crystal, two held
+    p.addProperty("item2", 1028);
     final JsonArray events = new JsonArray();
     events.add(event("ITEM_PURCHASED", 4, 1036, 60_000));
     events.add(event("ITEM_PURCHASED", 4, 1028, 120_000));
@@ -175,7 +180,11 @@ class MatchImageTest {
   void itemsSortByBuyTimeFirstToLast() {
     final JsonObject p = new JsonObject();
     p.addProperty("participantId", 3);
-    p.addProperty("item0", 3031);    p.addProperty("item1", 6698);    p.addProperty("item2", 1001);    p.addProperty("item3", 3071);    final JsonArray events = new JsonArray();
+    p.addProperty("item0", 3031); // bought last
+    p.addProperty("item1", 6698); // no purchase logged, goes after the timed ones
+    p.addProperty("item2", 1001); // bought first
+    p.addProperty("item3", 3071); // bought second
+    final JsonArray events = new JsonArray();
     events.add(event("ITEM_PURCHASED", 3, 1001, 60_000));
     events.add(event("ITEM_PURCHASED", 3, 3071, 900_000));
     events.add(event("ITEM_PURCHASED", 3, 3031, 1_500_000));
@@ -259,6 +268,17 @@ class MatchImageTest {
           .getElementsByTagName("LocalColorTable").item(0);
       assertTrue(lct != null, "glow frame should have its own local palette");
     }
+  }
+
+  @Test
+  void scoreOnlyCardRendersWithoutCoaching() throws Exception {
+    Assumptions.assumeTrue(pillowAvailable(), "python3 + Pillow not installed");
+    final JsonObject spec = MatchImage.spec(match(), timeline(),
+        MatchCard.scoreOnlyAnalysis(List.of("Member5 (Qiyana)")), TRACKED, null);
+    assertEquals(0, spec.getAsJsonArray("players").get(0).getAsJsonObject()
+        .getAsJsonArray("sections").size());
+    final byte[] gif = MatchImage.runScript(spec, true);
+    assertEquals("GIF8", new String(gif, 0, 4, java.nio.charset.StandardCharsets.US_ASCII));
   }
 
   @Test
@@ -373,7 +393,8 @@ class MatchImageTest {
           events.add(e);
         }
       }
-      if (m == 7) {        final JsonObject u = new JsonObject();
+      if (m == 7) { // undo the 7:00 infinity edge right after buying it
+        final JsonObject u = new JsonObject();
         u.addProperty("type", "ITEM_UNDO");
         u.addProperty("timestamp", 425_000L);
         u.addProperty("participantId", 2);

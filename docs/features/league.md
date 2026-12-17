@@ -13,6 +13,7 @@
 | `src/main/java/com/projects/league/MatchDigest.java` | Turns raw match + timeline JSON into a compact text digest (player table, lane diffs, jungle pathing, event log, plates, map zones) |
 | `src/main/java/com/projects/league/MatchCard.java` | Parses Claude's `@@PLAYER`/`@@GAME` tagged output into JDA embeds. Also computes the GAME FLOW prompt block |
 | `src/main/java/com/projects/league/MatchImage.java` | Builds the JSON spec for the image card (header incl. game start date/time in Eastern, @14 tiles vs lane opponent, coaching sections with death badges, game story, board, death positions) and runs the renderer. `render` returns null on any failure |
+| `scripts/render_match_card.py` | Pillow renderer for the image card: one GIF where only the impact scores animate, styled like the ai_N emojis (same tier colours, gold sparkle 90-95, pearl shimmer 96+). Assets from ddragon/communitydragon, cached in `$TMPDIR/gamer-bot-ddragon`, placeholders when a download fails. Encoding: frame 0 is the full card on its own 256-colour palette (kmeans, dithered); every glow frame holds only the score patches on a private 255-colour local palette, transparent elsewhere, so the glow keeps its gradients without bloating the file. A card with no scores (Arena and other unscored modes) goes out as a single still frame |
 | `src/main/java/com/projects/league/LeagueRank.java` | Parses solo-queue rank, maps it to a monotonic "rung", computes the lobby average |
 | `src/main/java/com/projects/league/DataDragon.java` | TTL-cached current-patch item and champion catalogs from ddragon |
 | `src/main/java/com/projects/league/LolalyticsClient.java` | Scrapes lolalytics' internal `mega` JSON API for core items and early item sets |
@@ -122,6 +123,7 @@ Wiring outside the package:
    - The first `-# ` line before any section is the strip. Other pre-section lines become the intro.
    - `## ` or `### ` starts a section.
    - Inside `@@GAME`, lines starting with `#` are dropped, except `-#` lines.
+   - A player block with an empty name is removed. A block with no sections is kept (score-only swiftplay cards).
    - Zero players makes `build` return an empty list, which sends the tracker to the text fallback.
 2. `ImpactScore.scoreAll` (section 4.8) gives scores keyed by `name\0champion`.
 3. Per player block, `findParticipant` (`:390-407`) tries an exact (case-insensitive) `riotIdGameName` match, then substring containment either way. It searches tracked participants first, then everyone. If nothing matches, it renders a blurple embed titled with the block name and **no stats** (`:226-227`).

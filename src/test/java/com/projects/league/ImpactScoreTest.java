@@ -78,6 +78,14 @@ class ImpactScoreTest {
   }
 
   @Test
+  @DisplayName("swiftplay scores like CLASSIC")
+  void swiftplayGetsScores() {
+    final String swift = matchJson().replace("CLASSIC", "SWIFTPLAY");
+    assertEquals(ImpactScore.scoreAll(matchJson(), null),
+        ImpactScore.scoreAll(swift, null));
+  }
+
+  @Test
   @DisplayName("decorate appends AI Score emoji to the player's coaching header")
   void decorateHeaders() {
     ImpactScore.setEmojiTagsForTest(java.util.Map.of(

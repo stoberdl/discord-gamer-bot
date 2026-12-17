@@ -120,8 +120,24 @@ public final class MatchCard {
       }
       players.add(new PlayerBlock(name, strip, tidy(intro.toString()), sections));
     }
-    players.removeIf(p -> p.name().isEmpty() || p.sections().isEmpty());
+    players.removeIf(p -> p.name().isEmpty());
     return new Parsed(players, tidy(game.toString()));
+  }
+
+  /**
+   * Bare player blocks for a no-coaching card: one {@code @@PLAYER} line per tracked player,
+   * names given as "Name" or "Name (Champion)".
+   */
+  static String scoreOnlyAnalysis(final List<String> trackedNames) {
+    final StringBuilder sb = new StringBuilder();
+    for (final String n : trackedNames) {
+      final String name = n.replaceFirst("\\s*\\([^)]*\\)\\s*$", "").replaceFirst("#.*$", "")
+          .strip();
+      if (!name.isEmpty()) {
+        sb.append(PLAYER_MARK).append(' ').append(name).append('\n');
+      }
+    }
+    return sb.toString();
   }
 
   /** Trims and collapses blank-line runs. */

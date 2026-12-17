@@ -771,6 +771,7 @@ def build(spec):
     players = spec.get("players", [])
     on_rift = spec.get("map") == 11
     single = len(players) == 1
+    drew_map = False
     for i, p in enumerate(players):
         col = player_color(spec, p.get("pid")) or TRACK[0]
         y, s = draw_header(im, dr, spec, p, y, col)
@@ -782,7 +783,11 @@ def build(spec):
                 y += 25
             y += 10
         game = spec.get("game", []) if single else []
+        if not p.get("sections") and not game:
+            y += 10
+            continue
         with_map = on_rift and i == 0
+        drew_map = drew_map or with_map
         pw = 630 if with_map else W - 44
         h = panel(dr, p.get("sections", []), game, 22, y, pw, col, measure=True) - y
         if with_map:
@@ -793,6 +798,11 @@ def build(spec):
         dr.rounded_rectangle((22, y, 22 + pw, y + h), 12, fill=NAVY, outline=EDGE, width=2)
         panel(dr, p.get("sections", []), game, 22, y, pw, col)
         y += h + 30
+    if on_rift and not drew_map:
+        ms = 470
+        draw_map_panel(im, spec, (W - ms) // 2, y, ms)
+        dr = ImageDraw.Draw(im)
+        y += ms + 30
     if not single and spec.get("game"):
         h = panel(dr, [], spec["game"], 22, y, W - 44, TRACK[0], measure=True) - y
         dr.rounded_rectangle((22, y, W - 22, y + h), 12, fill=NAVY, outline=EDGE, width=2)

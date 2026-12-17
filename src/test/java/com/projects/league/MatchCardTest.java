@@ -69,6 +69,20 @@ class MatchCardTest {
   }
 
   @Test
+  void scoreOnlyCardHasStatsButNoCoaching() {
+    final String bare = MatchCard.scoreOnlyAnalysis(List.of("Member5 (Qiyana)", "Ghost#NA1"));
+    assertEquals("@@PLAYER Member5\n@@PLAYER Ghost\n", bare);
+    final List<MessageEmbed> embeds = MatchCard.build(match(), null, bare,
+        Map.of("p2", new MatchCard.Tracked("Emerald II", "")), null);
+    final MessageEmbed e = embeds.get(0);
+    assertEquals("Member5 · Qiyana · Jungle · Emerald II", e.getTitle());
+    assertTrue(e.getDescription().contains("**5/4/2**"));
+    assertTrue(e.getFields().stream().noneMatch(f -> "🎯 Fix".equals(f.getName())));
+    assertTrue(LeagueMatchTracker.isScoreOnly("SWIFTPLAY"));
+    assertFalse(LeagueMatchTracker.isScoreOnly("CLASSIC"));
+  }
+
+  @Test
   void untaggedAnalysisRendersNothingSoTrackerFallsBack() {
     assertTrue(MatchCard.build(match(), null, "**Summary**\nold format",
         Map.of("p2", new MatchCard.Tracked("Emerald II", " +21 LP")), "Emerald II").isEmpty());

@@ -308,9 +308,14 @@ public final class LeagueMatchTracker {
         }
       }
 
-      logger.info("League tracker: starting analysis for match {}", matchId);
-      final String analysis = LeagueAnalyzer.analyze(
-          matchData.get(), timeline.orElse(null), trackedNames);
+      final boolean scoreOnly = isScoreOnly(gameMode);
+      if (scoreOnly) {
+        logger.info("League tracker: {} is {}, score card only (no coaching)", matchId, gameMode);
+      } else {
+        logger.info("League tracker: starting analysis for match {}", matchId);
+      }
+      final String analysis = scoreOnly ? MatchCard.scoreOnlyAnalysis(trackedNames)
+          : LeagueAnalyzer.analyze(matchData.get(), timeline.orElse(null), trackedNames);
 
       if (analysis == null || analysis.isBlank()) {
         logger.warn("League tracker: analysis returned empty for match {}", matchId);
@@ -354,6 +359,11 @@ public final class LeagueMatchTracker {
       logger.error("League tracker: error processing match {}", matchId, e);
       return false;
     }
+  }
+
+  /** Modes that get the score card without the Opus coaching pass. */
+  static boolean isScoreOnly(final String gameMode) {
+    return "SWIFTPLAY".equals(gameMode);
   }
 
   /** Bot / co-op vs AI queue IDs (legacy + current 870/880/890). */
