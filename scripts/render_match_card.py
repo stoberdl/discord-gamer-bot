@@ -816,6 +816,11 @@ def encode(base, scores, frames):
     owner (100000000000000001), 2026-11-08 12:08 EST: "can we keep the animation of the impact
     score but reduce compression on the gifs in whatever way we can"
     """
+    if not scores:
+        buf = io.BytesIO()
+        base.quantize(colors=256, method=Image.Quantize.MEDIANCUT, kmeans=2,
+                      dither=Image.Dither.FLOYDSTEINBERG).save(buf, format="GIF")
+        return buf.getvalue()
     rendered = []
     boxes = []
     for k in range(frames):

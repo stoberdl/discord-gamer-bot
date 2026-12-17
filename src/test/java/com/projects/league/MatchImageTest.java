@@ -392,6 +392,20 @@ class MatchImageTest {
   }
 
   @Test
+  void cardWithNoScoresEncodesAsStillGif() throws Exception {
+    Assumptions.assumeTrue(pillowAvailable(), "python3 + Pillow not installed");
+    final Process p = new ProcessBuilder("python3", "-c",
+        "import sys; sys.path.insert(0, 'scripts'); import render_match_card as r;"
+            + " from PIL import Image;"
+            + " d = r.encode(Image.new('RGB', (40, 30), (10, 20, 30)), [], 4);"
+            + " assert d[:3] == b'GIF'; print('ok')")
+        .redirectErrorStream(true).start();
+    final String out = new String(p.getInputStream().readAllBytes()).strip();
+    assertEquals(0, p.waitFor(), out);
+    assertTrue(out.endsWith("ok"), out);
+  }
+
+  @Test
   void rendererGetsRoomForSlowIconFetches() {
     org.junit.jupiter.api.Assertions.assertTrue(MatchImage.TIMEOUT_S >= 240);
   }
