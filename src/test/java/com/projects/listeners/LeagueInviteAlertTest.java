@@ -93,4 +93,10 @@ class LeagueInviteAlertTest {
     assertEquals(List.of(tear), LeagueInviteAlert.recipients(sto, "ranked flex"));
     assertEquals(List.of(sto), LeagueInviteAlert.recipients(tear, "ranked flex"));
   }
+
+  @Test
+  void ownerGetsTwoDms() {
+    assertEquals(2, LeagueInviteAlert.dmCount(LeagueInviteAlert.ALERT_USER_ID));
+    assertEquals(1, LeagueInviteAlert.dmCount(LeagueInviteAlert.RIFT_ALERT_USER_ID));
+  }
 }
