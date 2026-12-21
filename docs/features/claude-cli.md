@@ -22,6 +22,7 @@ usage is exhausted. It also covers the long-lived OAuth credential the CLI runs 
 | Tests: `src/test/java/com/projects/ai/ClaudeCliConcurrencyTest.java` | Global permits > 1 / default 4; user queue wait default 900 s; timeout message wording |
 | `.../ai/ClaudeCommandSizeLoggingTest.java` | `logCommandSizes` INFO / WARN (>=100 KB) / ERROR (>=128 KB, names E2BIG) |
 | `.../ai/ChatToolsRestrictionTest.java` | `buildCommand` emits `--tools` with MCP entries stripped |
+| `.../ai/OpusModelTest.java` | `OPUS_MODEL == "claude-opus-5-6"`; `codingModel()` is opus or downgraded sonnet |
 | `.../ai/DirectCodingModeTest.java` | `AI_CODING_SESSIONS` flag parsing; chat `SYSTEM_PROMPT` contains direct-edit, rebuild, git-safety and file-access sections |
 | `.../ai/PersonaInjectionTest.java` | Single `--append-system-prompt` carrying persona + context + typing anchor, in that order; `--system-prompt` precedes it |
 | `.../botconfig/AiConfigCodingGateTest.java` | Non-owner gets no Edit/Write/Agent; FULL users get Bash; strangers don't; `builtinTools` |

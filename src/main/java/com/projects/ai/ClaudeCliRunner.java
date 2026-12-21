@@ -47,8 +47,9 @@ public final class ClaudeCliRunner {
    * The opus model id every opus request resolves to. One constant so a model bump is a one-line
    * change instead of six literals drifting apart.
    *
+   *
    */
-  public static final String OPUS_MODEL = "claude-opus-5-5";
+  public static final String OPUS_MODEL = "claude-opus-5-6";
 
   /** At/above this session usage %, opus model requests are downgraded to sonnet. */
   private static final int USAGE_DOWNGRADE_THRESHOLD = 70;

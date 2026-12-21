@@ -8,8 +8,8 @@ import org.junit.jupiter.api.Test;
 class OpusModelTest {
 
   @Test
-  void opusModelIsOpusFiveFive() {
-    assertEquals("claude-opus-5-5", ClaudeCliRunner.OPUS_MODEL);
+  void opusModelIsOpusFiveSix() {
+    assertEquals("claude-opus-5-6", ClaudeCliRunner.OPUS_MODEL);
   }
 
   @Test
