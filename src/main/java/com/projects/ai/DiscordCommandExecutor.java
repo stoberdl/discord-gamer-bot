@@ -63,6 +63,7 @@ public final class DiscordCommandExecutor {
 
   private DiscordCommandExecutor() {}
 
+  // Backward-compatible overload for rename calls
   public static Result parseAndExecute(final String rawResponse, final JDA jda,
       final String channelId) {
     return parseAndExecute(rawResponse, jda, channelId, null, null);

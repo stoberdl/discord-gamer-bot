@@ -24,7 +24,6 @@ import java.util.Objects;
 import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.dv8tion.jda.api.JDA;
@@ -43,7 +42,6 @@ public final class MessageListener extends ListenerAdapter {
   private static final Pattern R_PATTERN = Pattern.compile("^[rR](?:\\s+(in|at)\\s+([\\w:.,\\s]{1,50}))?$");
   private static final int MAX_DISCORD_LENGTH = 2000;
   private static final int MAX_CHUNKS = 5;
-  private static final long LURKER_COOLDOWN_MS = 20 * 60 * 1000L;  private static final int LURKER_CONTEXT_MESSAGES = 5;
   // Secondary context for @-mention chat: the @-message is primary context; we
   // attach only the last few messages (text + attachment URLs, no image downloads)
   // as background. Anything older is fetched on demand via the Discord tools.
@@ -52,7 +50,6 @@ public final class MessageListener extends ListenerAdapter {
   // background message - link-heavy posts blew past the old 500 and lost the very URL being
   // asked about.
   private static final int REPLY_TARGET_CHARS = 1500;
-  private final AtomicLong lastLurkerTime = new AtomicLong(0);
   private final Map<String, Boolean> processedMessages = new ConcurrentHashMap<>();
 
   private static final List<String> NORMAL_RESPONSES = Arrays.asList(
@@ -267,15 +264,6 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    final long now = System.currentTimeMillis();
-    final long last = lastLurkerTime.get();
-    final long msSinceLast = now - last;
-    if (msSinceLast >= LURKER_COOLDOWN_MS && lastLurkerTime.compareAndSet(last, now)
-        && random.nextInt(100) < 1) {
-      logger.info("[text kept private]", event.getChannel().getName());
-      Thread.startVirtualThread(() -> handleLurkerResponse(event));
-    }
-
 
     // A 👍 reply to a ready check = "I'm ready": readied directly, or R rescues a detached check.
     if (event.isFromGuild() && event.getMessage().getReferencedMessage() != null
@@ -455,148 +443,6 @@ public final class MessageListener extends ListenerAdapter {
     RebuildSummaryReporter.recordRebuildRequest(event.getChannel().getId(), userId, "");
     event.getMessage().addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("🔧"))
         .queue(ok -> System.exit(42), err -> System.exit(42));
-  }
-
-  private void handleLurkerResponse(final MessageReceivedEvent event) {
-    try {
-      final String triggerContent = event.getMessage().getContentRaw().trim();
-      if (triggerContent.matches(".*https?://\\S+.*")) {
-        try { Thread.sleep(3000); } catch (final InterruptedException ie) {
-          Thread.currentThread().interrupt();
-          return;
-        }
-      }
-
-      final List<Message> history = event.getChannel().getHistory()
-          .retrievePast(LURKER_CONTEXT_MESSAGES).complete();
-      if (history == null || history.isEmpty()) {
-        return;
-      }
-
-      final List<Message> chronological = new ArrayList<>(history);
-      Collections.reverse(chronological);
-
-      final StringBuilder context = new StringBuilder(nowHeader() + "Recent messages:\n");
-      File tempImage = null;
-      String priorityContent = null;
-
-      for (final Message msg : chronological) {
-        final String author = msg.getAuthor().isBot() ? "R (bot)" : msg.getAuthor().getName();
-        final String text = msg.getContentRaw().trim();
-
-        if (tempImage == null) {
-          final Message.Attachment img = msg.getAttachments().stream()
-              .filter(MessageListener::isImageAttachment)
-              .findFirst().orElse(null);
-          if (img != null) {
-            tempImage = downloadAttachment(img);
-            if (tempImage != null) {
-              priorityContent = author + " sent an image";
-            }
-          }
-        }
-
-        if (priorityContent == null && !text.isEmpty()) {
-          if (text.contains("x.com/") || text.contains("twitter.com/")) {
-            priorityContent = author + " shared a tweet: " + text;
-          } else if (text.matches(".*https?://\\S+.*")) {
-            priorityContent = author + " shared a link: " + text;
-          }
-        }
-
-        if (!msg.getEmbeds().isEmpty()) {
-          final net.dv8tion.jda.api.entities.MessageEmbed embed = msg.getEmbeds().get(0);
-          final StringBuilder embedInfo = new StringBuilder();
-          if (embed.getAuthor() != null && embed.getAuthor().getName() != null) {
-            embedInfo.append(embed.getAuthor().getName()).append(": ");
-          }
-          if (embed.getTitle() != null) {
-            embedInfo.append(embed.getTitle());
-          }
-          if (embed.getDescription() != null) {
-            final String desc = embed.getDescription().length() > 300
-                ? embed.getDescription().substring(0, 300) + "..." : embed.getDescription();
-            if (embedInfo.length() > 0) embedInfo.append(" - ");
-            embedInfo.append(desc);
-          }
-          if (embedInfo.length() > 0) {
-            context.append("  [Embed: ").append(embedInfo).append("]\n");
-            priorityContent = author + " shared: " + embedInfo;
-          }
-          if (tempImage == null) {
-            String embedImageUrl = null;
-            if (embed.getImage() != null && embed.getImage().getUrl() != null) {
-              embedImageUrl = embed.getImage().getUrl();
-            } else if (embed.getThumbnail() != null && embed.getThumbnail().getUrl() != null) {
-              embedImageUrl = embed.getThumbnail().getUrl();
-            }
-            if (embedImageUrl != null) {
-              tempImage = downloadImageUrl(embedImageUrl);
-            }
-          }
-        }
-
-        if (!text.isEmpty()) {
-          final String truncated = text.length() > 200 ? text.substring(0, 200) + "..." : text;
-          context.append("- ").append(author).append(": ").append(truncated).append("\n");
-        }
-      }
-
-      if (priorityContent != null) {
-        context.append("\nPRIORITY - respond to this: ").append(priorityContent);
-      }
-
-      final String prompt;
-      if (tempImage != null) {
-        prompt = context + "\n" + tempImage.getAbsolutePath();
-      } else {
-        prompt = context.toString();
-      }
-
-      final String masterLog = loadMasterLog();
-      final String fullContext = masterLog != null ? masterLog + "\n\n" + context : null;
-
-      logger.info("[LURKER] AI invoked in #{}", event.getChannel().getName());
-      final var typingStop = new java.util.concurrent.atomic.AtomicBoolean(false);
-      Thread.startVirtualThread(() -> {
-        while (!typingStop.get()) {
-          event.getChannel().sendTyping().queue();
-          try { Thread.sleep(8000); } catch (InterruptedException e) { break; }
-        }
-      });
-      try {
-        com.projects.ai.ClaudeCallLog.mark(com.projects.ai.ClaudeCallLog.PROGRAMMATIC,
-            "lurker", event.getChannel().getId(), null);
-        final String response = ClaudeCliRunner.runLurker(prompt, fullContext);
-        if (response == null || response.isEmpty() || response.startsWith("Yuh already")) {
-          logger.info("[text kept private]", event.getChannel().getName());
-          return;
-        }
-        logger.info("[LURKER] AI responded in #{} - \"{}\"", event.getChannel().getName(), response.length() > 80 ? response.substring(0, 80) + "..." : response);
-
-        ConversationLogger.logResponse("[lurker] " + response);
-
-        final var result = DiscordCommandExecutor.parseAndExecute(
-            response, event.getJDA(), event.getChannel().getId());
-
-        if (result.hasGifs()) {
-          for (final String gifUrl : result.gifUrls()) {
-            event.getChannel().sendMessage(gifUrl).queue();
-          }
-        }
-        if (result.hasText() && !result.text().isBlank()) {
-          event.getChannel().sendMessage(result.text()).setSuppressEmbeds(true).queue();
-        }
-      } finally {
-        typingStop.set(true);
-      }
-
-      if (tempImage != null && tempImage.exists()) {
-        tempImage.delete();
-      }
-    } catch (final Exception e) {
-      logger.debug("Lurker response failed: {}", e.getMessage());
-    }
   }
 
   private void handleBotMention(final MessageReceivedEvent event) {
@@ -1284,28 +1130,6 @@ public final class MessageListener extends ListenerAdapter {
       return tmp;
     } catch (final Exception e) {
       logger.warn("Failed to download image attachment: {}", e.getMessage());
-      return null;
-    }
-  }
-
-  
-  private File downloadImageUrl(final String url) {
-    try {
-      final String lower = url.toLowerCase();
-      final String ext = lower.contains(".png") ? ".png"
-          : lower.contains(".gif") ? ".gif"
-          : lower.contains(".webp") ? ".webp" : ".jpg";
-      final File tmp = File.createTempFile("r_embed_", ext);
-      final java.net.http.HttpClient client = java.net.http.HttpClient.newHttpClient();
-      final java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder()
-          .uri(java.net.URI.create(url))
-          .header("User-Agent", "Mozilla/5.0 (compatible; DiscordBot)")
-          .build();
-      client.send(req, java.net.http.HttpResponse.BodyHandlers.ofFile(tmp.toPath()));
-      logger.info("Downloaded embed image to {}", tmp.getAbsolutePath());
-      return tmp;
-    } catch (final Exception e) {
-      logger.warn("[text kept private]", url, e.getMessage());
       return null;
     }
   }

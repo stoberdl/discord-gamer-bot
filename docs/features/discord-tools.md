@@ -49,6 +49,7 @@ internals (`ReadyCheckManager`) are in [ready-check.md](ready-check.md). Reminde
 
 **Bridge (live tools):**
 - Server start: `Bot.java:85` `DiscordBridge.start(jda)` after `awaitReady()`. `ChannelRenameQueue.init` is at `Bot.java:87`.
+- Token per chat turn: `ClaudeCliRunner.java:586-597` (only `executeChatTurnInternal`. One-shot `execute` calls such as rename and compaction get no token).
 - `scripts/discord <sub>`: called by name from Claude's Bash because `PATH` gets `PROJECT_DIR/scripts` prepended (`ClaudeCliRunner.java:595-596`).
 - MCP tool `mcp__discord`: loaded via `--mcp-config mcp.json` on JSON-output (chat) turns only (`ClaudeCliRunner.java:1580-1587`).
 
@@ -227,6 +228,7 @@ executor returns at once and adds no status text.
 
 ### 4.8 `set_ready_check` (`:1861-2032`)
 
+1. Requester null → `[set_ready_check needs a requesting user]`, so the reroll and rename paths can never
    start one. Target channel = `channel_id` or src. Missing → `[…channel not found]`.
 2. **Existing active check in that channel** (`ReadyCheckManager.findActiveReadyCheckInChannel`):
    ensures the user is in it, marks them ready, updates the embed, and notifies if all are ready. Returns null.

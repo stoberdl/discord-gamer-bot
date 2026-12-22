@@ -120,6 +120,7 @@ No files under `data/` are used. All persistence goes to Supabase.
 ### 5. Text-trigger routing (ready-check branches only)
 
 The ready-check spellings run inside `MessageListener.onMessageReceived` (`:225`), after these earlier gates (all owned by [chat-routing.md](chat-routing.md)):
+- bot authors, dedupe, DMs, logging, OpSec delete, the bot-chain kill phrase
 - coding threads, `re`, `ree*`, `!daily-test`, `!rename-channels`
 
 Then:

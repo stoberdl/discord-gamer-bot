@@ -55,7 +55,10 @@ public final class PostGuard {
     }
   }
 
-  
+  /**
+   * Null when the requester may post in {@code target}, else a short reason. {@code requester} is
+   * null on paths with no member (DMs, rerolls): those may only post where they are.
+   */
   public static String sendDenied(final MessageChannel target, final String sourceChannelId,
       final Member requester, final boolean owner) {
     if (target == null) {

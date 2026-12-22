@@ -36,6 +36,7 @@ if the turn changed code.
 | `logs/master_log.md` | Long-term memory. Never inlined; only referenced by `loadMasterLog()`. |
 
 Neighbouring docs: [ready-check.md](ready-check.md) (the `r` ready-check branch, `handleRMessage`
+and below), [claude-cli.md](claude-cli.md) (`runChatTurn`, `run`, models, tool lists,
 usage/limits), [discord-tools.md](discord-tools.md) (`DiscordCommandExecutor.parseAndExecute`, CMDs,
 `host-rebuild.sh`), [schedulers.md](schedulers.md) (`StartupMessageQueue`, `ChannelRenameQueue`).
 
@@ -301,9 +302,7 @@ check this/that/it, confirm, is this/that/it right/true/correct/accurate/legit/r
 
 3. Exceptions are logged at ERROR. The user sees nothing.
 
-### 4.12 Lurker
-
-
+### 4.12 Lurker (removed)
 
 ### 4.13 `!rename-channels` (owner text command)
 
@@ -369,6 +368,7 @@ still gets answered later, and the reply to it fails or posts unthreaded. Ready-
 
 `ClaudeCallLog.mark` sets a ThreadLocal on the calling thread. The runner's `emit` logs `[CLAUDE-CALL] type= trigger=
 origin= channel= user= model= session= ts=` at INFO, which is mirrored to the logs channel, and the runner clears
+it. Origins set in this feature: `mention`, `queued-mention`, `rename-channels`. Unmarked
 calls appear as `PROGRAMMATIC/unattributed`.
 
 ## 5. State & persistence
@@ -401,6 +401,7 @@ pre-restart R message falls through the ladder: the session lookup at row 7 fail
   only). `markQueued`/`QueueEmoji` uses blocking `.complete()` calls; from `processQueuedMention`'s exhausted branch
   that happens on the caller's thread.
 - Typing indicator: refreshed every 8 s by a sibling virtual thread until `typingStop`.
+- TTLs: pending ask 5 min, channel session 2 h, chain idle 30 min, opener restart 2 min, sponsor 15 min.
 - Concurrent turns in one channel each resolve the same channel session and run `--resume` on it in parallel;
   whichever finishes last wins `putChannelSession`. Serialisation, if any, lives in the runner
   ([claude-cli.md](claude-cli.md)).
@@ -412,6 +413,7 @@ pre-restart R message falls through the ladder: the session lookup at row 7 fail
 
 - **JDA**: history retrieval, message fetches, emoji create/list (needs Manage Emojis), message delete (needs Manage
   Messages for op-sec), reactions, typing.
+- **claude CLI** via `ClaudeCliRunner.runChatTurn` / `run` ([claude-cli.md](claude-cli.md)).
 - **CcquotaTracker / ClaudeUsageMonitor / ClaudeSessionLimitManager** for usage gating.
 - **git** on PATH (ChatRebuildTrigger).
 
@@ -462,6 +464,7 @@ pre-restart R message falls through the ladder: the session lookup at row 7 fail
 
 **Gaps:** nothing exercises `onMessageReceived` routing order, `handleBotMention` prompt assembly (reply target,
 forward block, image fallback), `handleAiChat` (resume precedence, the `%%ASK` path, tripwire, chunking,
+`seedReactions`), `processQueuedMention` behaviour, `handleDmReply`/`DmReplyStore`, `ConversationLogger`
 `MessageDeleteListener`. There are no OpSecFilter negative tests for "N <words> lane/way" phrasing (see below).
 
 ## Live posts and optional final reply (2026-10-28)

@@ -14,6 +14,7 @@ usage is exhausted. It also covers the long-lived OAuth credential the CLI runs 
 
 | File | Role |
 |---|---|
+| `src/main/java/com/projects/ai/ClaudeCliRunner.java` | All one-shot CLI paths: command builder, locks, process lifecycle, output parsing, the chat `SYSTEM_PROMPT`, coding prompt/tools, persona one-shot, `stopAllRunning`, arg-size logging |
 | `src/main/java/com/projects/ai/ClaudeSessionLimitManager.java` | Parses CLI stderr for "usage limit" / "Session limit resets" lines, sets Discord custom status, exposes `wasLimitedRecently()` |
 | `src/main/java/com/projects/ai/ClaudeCallLog.java` | ThreadLocal call attribution (`mark` by callers, `emit` by runner) -> `[CLAUDE-CALL]` audit log line |
 | `src/main/java/com/projects/ai/FallbackGif.java` | The "Claude failed" response: a `send_gif` CMD carrying `"fallback":true`; `isFallback()` is how callers detect a failed CLI call |
@@ -101,8 +102,7 @@ Callers then detect failure with `FallbackGif.isFallback(text)` and, if `wasLimi
 - MCP tools are not restricted by `--tools`: every chat turn loads both MCP servers from `mcp.json`. `mcp__discord` capability is scoped server-side by the bridge token's `fullTools` flag.
 - The chat `SYSTEM_PROMPT` tells the model to edit code itself and emit `%%CMD{"action":"rebuild"}%%` (`:847-864`); whether it actually can is decided only by the tool tier above.
 
-### 4.6 Lurker (`runLurker` `:1319-1464`)
-
+### 4.6 Lurker (removed)
 
 ### 4.7 Persona one-shot (`runAsPersona` `:1484-1551`)
 
@@ -163,7 +163,9 @@ Status of the known history items:
 
 | Item | Status in current code |
 |---|---|
+| `--allowedTools` is variadic and eats a following positional prompt | Handled in `buildCommand` (prompt goes via stdin, `:1675`), `runCodingTurn` (`--system-prompt` after it, `:299-306`) and `ClaudeStreamSession` (`:190-195`). |
 | master_log dumps hit the 128 KB single-arg E2BIG limit | Fixed at the source: `MessageListener.loadMasterLog` (`:1921-1937`) returns a short reference, not the file (the file is now ~640 KB). `logCommandSizes` warns/errors before exec. Context still travels as one argv entry (`--append-system-prompt`), so a huge server context or recent-messages slice could still hit it. |
+| `--system-prompt` does not suppress CLAUDE.md autoload; use `--setting-sources user` | Acknowledged in comments (`:310-314`, `:1633-1636`) and accepted: CLAUDE.md is no longer appended manually, but it **is** still auto-loaded into every call (chat, background), because `--setting-sources` is never passed. The `loadClaudeMd` fallback re-appends it when no persona resolves, which double-loads it. |
 
 Pinned by quoted user requests:
 

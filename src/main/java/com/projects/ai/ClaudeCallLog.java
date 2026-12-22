@@ -58,7 +58,13 @@ public final class ClaudeCallLog {
     CURRENT.remove();
   }
 
-  
+  /**
+   * Writes one audit line for a Claude invocation that is about to run.
+   *
+   * @param callType  which CLI path is being used (chat, coding, execute)
+   * @param model     model id/alias passed to the CLI
+   * @param sessionId resumed session id, or null for a new session
+   */
   public static void emit(final String callType, final String model, final String sessionId) {
     final Context ctx = CURRENT.get() != null ? CURRENT.get() : UNKNOWN;
     logger.info(
