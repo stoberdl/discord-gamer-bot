@@ -3,14 +3,19 @@ package com.projects.listeners;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Activity;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.MessageActivity;
+import net.dv8tion.jda.api.entities.User;
 import org.junit.jupiter.api.Test;
 
 class LeagueInviteAlertTest {
@@ -95,8 +100,16 @@ class LeagueInviteAlertTest {
   }
 
   @Test
-  void ownerGetsTwoDms() {
-    assertEquals(2, LeagueInviteAlert.dmCount(LeagueInviteAlert.ALERT_USER_ID));
-    assertEquals(1, LeagueInviteAlert.dmCount(LeagueInviteAlert.RIFT_ALERT_USER_ID));
+  void eachRecipientGetsOneDm() {
+    final Message msg = withActivity(app(LeagueInviteAlert.LEAGUE_APP_ID, "x"));
+    final User poster = mock(User.class);
+    when(poster.getId()).thenReturn("1");
+    when(poster.getName()).thenReturn("member4");
+    when(msg.getAuthor()).thenReturn(poster);
+    when(msg.getJumpUrl()).thenReturn("https://discord.com/channels/1/2/3");
+    final JDA jda = mock(JDA.class, RETURNS_DEEP_STUBS);
+    when(msg.getJDA()).thenReturn(jda);
+    LeagueInviteAlert.check(msg, null);
+    verify(jda, times(1)).retrieveUserById(LeagueInviteAlert.ALERT_USER_ID);
   }
 }

@@ -23,11 +23,6 @@ public final class LeagueInviteAlert {
 
   private LeagueInviteAlert() {}
 
-  
-  static int dmCount(final String userId) {
-    return ALERT_USER_ID.equals(userId) ? 2 : 1;
-  }
-
   /**
    * True when the message is a League invite card: it carries a message activity (join/spectate
    * invite) and the application is League, or (application missing) the poster is playing League.
@@ -106,13 +101,11 @@ public final class LeagueInviteAlert {
       final String poster = author != null ? author.getEffectiveName() : message.getAuthor().getName();
       final String text = alertText(poster, message.getJumpUrl());
       for (final String userId : recipients(message.getAuthor().getId(), leagueModeText(author))) {
-        for (int i = 0; i < dmCount(userId); i++) {
-          message.getJDA().retrieveUserById(userId)
-              .flatMap(u -> u.openPrivateChannel())
-              .flatMap(ch -> ch.sendMessage(text))
-              .queue(ok -> logger.info("League invite alert to {} for {}", userId, message.getId()),
-                  err -> logger.warn("League invite alert to {} failed: {}", userId, err.getMessage()));
-        }
+        message.getJDA().retrieveUserById(userId)
+            .flatMap(u -> u.openPrivateChannel())
+            .flatMap(ch -> ch.sendMessage(text))
+            .queue(ok -> logger.info("League invite alert to {} for {}", userId, message.getId()),
+                err -> logger.warn("League invite alert to {} failed: {}", userId, err.getMessage()));
       }
     } catch (final RuntimeException e) {
       logger.warn("League invite check failed: {}", e.getMessage());

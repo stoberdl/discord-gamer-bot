@@ -178,6 +178,7 @@ One message per embed, 1.2 s apart. In the success callback, the last message ge
    - The return value of `handleBuildReaction` is ignored. A ⚔️ on any other bot message does nothing.
 2. If there is no `pendingBuilds` entry, it returns false. If `buildInFlight` already holds the message, it returns true (double-click guard, `:705-708`).
 3. A virtual thread does the work, with a nested virtual thread sending typing every 8 s until done (`:712-723`).
+4. Loads the match with `LeagueDataStore.loadMatchData(matchId)` from any summoner dir. If it isn't there (cleaned up or never saved), it re-fetches the match + timeline from Riot (`:727-739`). If there is no match data: "couldn't pull that match back up, riot api is being a flair" and return. **The mapping is kept**, so the user can retry.
 5. Names come from `resolveInGameNames`, falling back to raw Riot IDs (`:747-750`).
 6. `LeagueAnalyzer.analyzeBuild` (`:184-217`) builds the prompt from:
    - `MatchDigest.roster` (header + player table).
@@ -185,6 +186,7 @@ One message per embed, 1.2 s apart. In the success callback, the last message ge
    - `fetchLolalyticsBuilds` (`:357-393`) for each tracked player's champion and `teamPosition`.
    - A hard 2000-char budget instruction.
    It then calls `runWaiting(..., "opus", null, null, 180, BUILD_SYSTEM_PROMPT)`. This prompt says "blue team / red side", unlike the macro prompt.
+7. A null, blank or fallback result posts "build analysis stuff itself, hit the ⚔️ again to retry", **keeping the mapping** (`:753-758`). On success the mapping is removed and saved (consumed: one deep dive per match, `:759-762`). The output is split into 2000-char chunks; the first replies to the card without pinging (`:763-780`).
 8. The `finally` block stops typing and clears in-flight (`:784-787`). A `RuntimeException` is only logged, with no user message.
 
 ### 4.12 lolalytics (`LolalyticsClient.fetchBuild`, `:63-146`)
@@ -236,6 +238,7 @@ Deletes `matches/*` files whose **mtime** is older than 30 days. The tracker's c
 - `load_local_matches(dir, name)` (`:99-114`) globs `matches/*.json`, unwraps `matchData` (`:35-39`), and skips games shorter than 300 s.
 - `extract_player_game` (`:42-96`) matches `riotIdGameName` (falling back to `summonerName`) case-insensitively. It pulls KDA, damage, damage % and damage rank in the lobby, cs/min, wards, control wards, gold, duration, team dragons/barons/heralds, role and first-blood involvement. Missing keys raise `KeyError`; that file is skipped with a stderr line.
 - `analyze_games` (`:117-185`) prints W/L, champion pool, wins-vs-losses deltas, death buckets, objective buckets, damage-rank buckets and misc.
+- `__main__` hardcodes `base = /home/bot/Gamer-Bot/logs/league` (`:195`).
 - It makes no network calls. Its docstring describes combining it with `discord lol match` temp files. It does **not** filter by queue: every saved game is included, ARAM ones from `league_fetch` too.
 
 ## 5. State & persistence
@@ -333,3 +336,4 @@ Deletes `matches/*` files whose **mtime** is older than 30 days. The tracker's c
 
 ## League invite alert (`listeners/LeagueInviteAlert.java`)
 - `MessageListener.onMessageReceived` calls `LeagueInviteAlert.check` on every guild message.
+- A message counts as a League invite when it carries a Discord message activity (the "Join" card) whose application is League (id `401163367219200041` or name contains "League of Legends"). If the card has no application, the poster's own presence playing League counts.
