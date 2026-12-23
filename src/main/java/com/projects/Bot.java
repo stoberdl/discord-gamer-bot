@@ -76,6 +76,7 @@ public final class Bot {
               .addEventListeners(new ApexCommandListener())
               .addEventListeners(new RivalsCommandListener())
               .addEventListeners(new com.projects.gameserver.EnshroudedControls())
+              .addEventListeners(new com.projects.food.FoodLog())
               .build();
 
       jda.awaitReady();

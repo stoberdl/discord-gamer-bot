@@ -126,6 +126,11 @@ public final class MessageListener extends ListenerAdapter {
    * by the startup catch-up for DM replies that arrived while the bot was down.
    */
   public static boolean relayDmReply(final net.dv8tion.jda.api.JDA jda, final Message dm) {
+    // The owner's food photos are private: never relayed to a channel (docs/features/food-log.md).
+    if (com.projects.food.FoodLog.wants(dm)) {
+      com.projects.food.FoodLog.handle(dm);
+      return true;
+    }
     final com.projects.ai.DmReplyStore.Origin origin =
         com.projects.ai.DmReplyStore.take(dm.getAuthor().getId());
     if (origin == null) {
