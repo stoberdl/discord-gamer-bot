@@ -68,6 +68,23 @@ class ReadyCheckOverrideTest {
     }
 
     @Test
+    @DisplayName("League channel adds member4 to the usual three, and only there")
+    void leagueChannelAddsMember4() {
+        final String league = "1495574721331200020";
+        final String viral = "100000000000000021";
+        for (final String starter : List.of(OWNER_ID, SIXTEAR_ID, MEMBER3_ID)) {
+            assertEquals(
+                    List.of(OWNER_ID, SIXTEAR_ID, MEMBER3_ID, viral),
+                    ReadyCheckOverride.getOverride(league, starter).getUserIds());
+            assertFalse(ReadyCheckOverride.getOverride(OVERRIDE_CHANNEL, starter)
+                    .getUserIds().contains(viral));
+            assertNull(ReadyCheckOverride.getOverride(TEST_CHANNEL, starter));
+        }
+        assertNull(ReadyCheckOverride.getOverride(league, viral));
+        assertNull(ReadyCheckOverride.getOverride(league, RANDOM_USER));
+    }
+
+    @Test
     @DisplayName("Override is user-based")
     void overrideIsUserBased() {
         ReadyCheckManager.SavedReadyCheck result =
