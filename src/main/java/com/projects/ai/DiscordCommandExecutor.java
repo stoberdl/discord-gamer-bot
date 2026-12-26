@@ -257,7 +257,7 @@ public final class DiscordCommandExecutor {
               requestingUser, owner);
 
           // === PERSONA ===
-          case "set_persona" -> resultText = executeSetPersona(cmd);
+          case "set_persona" -> resultText = executeSetPersona(cmd, owner);
           case "list_personas" -> resultText = executeListPersonas();
 
           // === FLAIR WORD LIST ===
@@ -1763,8 +1763,13 @@ public final class DiscordCommandExecutor {
    * global limit that survives restarts instead of one per conversation.
    */
   static String executeSetPersona(final JsonObject cmd) {
+    return executeSetPersona(cmd, false);
+  }
+
+  
+  static String executeSetPersona(final JsonObject cmd, final boolean owner) {
     final boolean hasPin = cmd.has("pin") && !cmd.get("pin").isJsonNull();
-    final boolean pinning = hasPin && cmd.get("pin").getAsBoolean();
+    final boolean pinning = hasPin ? cmd.get("pin").getAsBoolean() : owner;
     if (hasPin && !pinning) {
       final String wasPinned = PersonaRotation.pinnedPersona();
       if (wasPinned == null) {

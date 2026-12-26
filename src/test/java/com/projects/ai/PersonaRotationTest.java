@@ -436,6 +436,22 @@ class PersonaRotationTest {
     simulateRestart();
     assertFalse(PersonaRotation.footerEnabled(), "the choice did not survive a restart");
     PersonaRotation.setFooterEnabled(true);
-    PersonaStore.bind("sess-f", name);    assertTrue(PersonaStore.appendPersonaFooter("an answer", "sess-f").contains("-# persona: "));
+    PersonaStore.bind("sess-f", name); // a restart drops session pins along with everything else
+    assertTrue(PersonaStore.appendPersonaFooter("an answer", "sess-f").contains("-# persona: "));
+  }
+
+  
+  @Test
+  void theOwnersSwapHoldsUntilTheyChangeIt() {
+    final List<String> roster = PersonaStore.available();
+    assumeTrue(roster.size() >= 2);
+    DiscordCommandExecutor.executeSetPersona(nameCmd(roster.get(0)), true);
+    PersonaRotation.rotate();
+    simulateRestart();
+    assertEquals(roster.get(0), PersonaRotation.activePersona());
+    // No cooldown and no "pinned" refusal for the person who chose it.
+    DiscordCommandExecutor.executeSetPersona(nameCmd(roster.get(1)), true);
+    assertEquals(roster.get(1), PersonaRotation.activePersona());
+    assertTrue(DiscordCommandExecutor.executeSetPersona(nameCmd(roster.get(0)), false).contains("pinned"));
   }
 }

@@ -50,6 +50,19 @@ public final class PersonaAvatar {
   private static volatile Instant blockedUntil = Instant.EPOCH;
   private static volatile boolean stateLoaded;
 
+  /**
+   * Personas whose picture somebody chose by hand: nothing automatic may replace it.
+   *
+   */
+  private static final java.util.Set<String> LOCKED =
+      java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+  
+  static boolean isLocked(final String personaName) {
+    loadState();
+    return LOCKED.contains(personaName);
+  }
+
   private PersonaAvatar() {}
 
   
@@ -60,7 +73,8 @@ public final class PersonaAvatar {
     loadState();
     final File image = imageFor(personaName);
     if (personaName.equals(current) && !imageChangedSince(image, lastChange)) {
-      pending = null;      return;
+      pending = null; // already wearing this face: the continuing-conversation case, costs nothing
+      return;
     }
     if (image == null) {
       return;
@@ -80,7 +94,8 @@ public final class PersonaAvatar {
     }
     pending = null;
     if (!IN_FLIGHT.compareAndSet(false, true)) {
-      return;    }
+      return; // another swap is mid-flight; this turn keeps whatever is up
+    }
     Thread.startVirtualThread(() -> {
       try {
         apply(personaName, image);
@@ -178,7 +193,10 @@ public final class PersonaAvatar {
       if (o.has("changedAt") && !o.get("changedAt").isJsonNull()) {
         lastChange = Instant.parse(o.get("changedAt").getAsString());
       }
-      logger.info("[PFP] bot is wearing {} (set {})", current, lastChange);
+      if (o.has("locked")) {
+        o.getAsJsonArray("locked").forEach(e -> LOCKED.add(e.getAsString()));
+      }
+      logger.info("[PFP] bot is wearing {} (set {}), chosen by hand: {}", current, lastChange, LOCKED);
     } catch (final Exception e) {
       logger.warn("Could not read {}: {}", STATE, e.getMessage());
     }
@@ -188,6 +206,9 @@ public final class PersonaAvatar {
     final JsonObject o = new JsonObject();
     o.addProperty("persona", current);
     o.addProperty("changedAt", lastChange.toString());
+    final var locked = new com.google.gson.JsonArray();
+    LOCKED.stream().sorted().forEach(locked::add);
+    o.add("locked", locked);
     try {
       Files.createDirectories(STATE.getParent());
       Files.writeString(STATE, o.toString(), StandardCharsets.UTF_8);
@@ -208,7 +229,7 @@ public final class PersonaAvatar {
   }
 
   
-  static boolean adoptLive(final File picture) {
+  public static boolean adoptLive(final File picture) {
     return adoptLive(picture, PersonaRotation.activePersona(), DIR);
   }
 
@@ -234,6 +255,7 @@ public final class PersonaAvatar {
       current = persona;
       lastChange = Instant.now().plusSeconds(1);
       pending = null;
+      LOCKED.add(persona);
       saveState();
       return true;
     } catch (final Exception e) {
@@ -249,6 +271,7 @@ public final class PersonaAvatar {
   /** Test hook: reset the in-memory view without touching Discord. */
   static synchronized void resetForTest(final String wearing, final Instant changedAt) {
     stateLoaded = true;
+    LOCKED.clear();
     current = wearing;
     lastChange = changedAt;
     blockedUntil = Instant.EPOCH;

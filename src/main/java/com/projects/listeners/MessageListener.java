@@ -1142,6 +1142,9 @@ public final class MessageListener extends ListenerAdapter {
             return;
           }
           com.projects.ReadyCheckManager.setManualAvatar(raw);
+          if (AiConfig.canCode(event.getAuthor().getId())) {
+            com.projects.ai.PersonaAvatar.adoptLive(raw);
+          }
           event.getChannel().sendMessage("done").queue();
         } catch (final Exception e) {
           logger.warn("Manual avatar set failed", e);

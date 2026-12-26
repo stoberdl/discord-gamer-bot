@@ -180,6 +180,10 @@ class PersonaAvatarTest {
       final java.io.File saved = dir.resolve("riddim.png").toFile();
       org.junit.jupiter.api.Assertions.assertTrue(saved.isFile());
       org.junit.jupiter.api.Assertions.assertEquals("riddim", PersonaAvatar.currentForTest());
+      org.junit.jupiter.api.Assertions.assertTrue(PersonaAvatar.isLocked("riddim"), "1 AM may not replace it");
+      org.junit.jupiter.api.Assertions.assertFalse(PersonaAvatar.isLocked("peon"));
+      org.junit.jupiter.api.Assertions.assertTrue(
+          java.nio.file.Files.readString(state).contains("\"locked\":[\"riddim\"]"), "survives a restart");
       org.junit.jupiter.api.Assertions.assertFalse(
           PersonaAvatar.imageChangedSince(saved, java.time.Instant.now().plusSeconds(1)));
       org.junit.jupiter.api.Assertions.assertFalse(PersonaAvatar.adoptLive(pic, null, dir));

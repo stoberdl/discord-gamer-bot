@@ -50,6 +50,10 @@ public final class PersonaRefine {
     } catch (final Exception e) {
       logger.warn("Persona refine failed for {}: {}", persona, e.getMessage());
     }
+    if (PersonaAvatar.isLocked(persona)) {
+      logger.info("Persona avatar for {} was chosen by hand - left alone", persona);
+      return;
+    }
     try {
       refreshAvatar(persona);
     } catch (final Exception e) {
