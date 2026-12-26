@@ -78,7 +78,12 @@ public final class ChatStreamPool {
    * rerun either one-shot - the turn may already have acted.
    */
   record Outcome(String sessionId, JsonObject envelope, boolean interrupted, boolean timedOut,
-      boolean died, boolean error) {
+      boolean died, boolean error, List<AnswerGate.ToolUse> tools) {
+    Outcome(final String sessionId, final JsonObject envelope, final boolean interrupted,
+        final boolean timedOut, final boolean died, final boolean error) {
+      this(sessionId, envelope, interrupted, timedOut, died, error, List.of());
+    }
+
     Outcome(final String sessionId, final JsonObject envelope, final boolean interrupted,
         final boolean timedOut) {
       this(sessionId, envelope, interrupted, timedOut, false, false);
@@ -196,7 +201,13 @@ public final class ChatStreamPool {
       final AtomicReference<String> subtype = new AtomicReference<>();
       final java.util.concurrent.atomic.AtomicBoolean isError =
           new java.util.concurrent.atomic.AtomicBoolean();
+      final List<AnswerGate.ToolUse> used = new java.util.concurrent.CopyOnWriteArrayList<>();
       final ClaudeStreamSession.Listener listener = new ClaudeStreamSession.Listener() {
+        @Override
+        public void onToolUse(final String name, final JsonObject input) {
+          used.add(new AnswerGate.ToolUse(name, String.valueOf(input)));
+        }
+
         @Override
         public void onResultEnvelope(final JsonObject result) {
           envelope.set(result);
@@ -249,7 +260,7 @@ public final class ChatStreamPool {
             new Outcome(sid, envelope.get(), false, false).resultText());
         return new Outcome(sid, envelope.get(), false, false, false, true);
       }
-      return new Outcome(sid, envelope.get(), interrupted, false);
+      return new Outcome(sid, envelope.get(), interrupted, false, false, false, List.copyOf(used));
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
       close(live.session.sessionId(), live);

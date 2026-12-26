@@ -466,3 +466,23 @@ An adversarial review (reviewers + refuters) of the whole feature found 22 survi
 - **`r` after Maybe** = ready (maybe cleared). **Pass by a stranger** is ignored.
 - Tests: `ReadyCheckManagerTest$ReviewFixes`, `ReadyCheckSchedulerTimingTest`,
   `SupabaseMetaRoundTripTest`, `ReadyCheckRescueTest`, `ReadyCheckActionScopeTest`, `QueuedReadyTimeTest`.
+
+## Audit fixes (2026-12-25)
+
+Where this section disagrees with older text above, this section is right.
+
+- **Times are read whole or not at all.** `ReadyCheckTimeParser` rejects any text it can't account
+  for ("4 days", "5 or 10", "3 games") instead of keeping the first number. `1.5 hours`, `.5h`,
+  `10ish`, `10!` work. `parseTargetTime(text, now)` reads `930pm`, `9p`, `9 tonight`, `9ish`, `noon`,
+  `midnight`, `1730`; a bare hour means whichever of am/pm comes next.
+- **`ReadyCheckIntentDetector.classifyTime`** sorts `r in/at <text>` into TIME (schedule it),
+  UNREADABLE (ask for the time, change nothing) and NOT_A_TIME (`r at what lvl...` goes to chat).
+  There is no "couldn't read it, so mark ready" fallback any more.
+- **`normalizeReady`**: `r!`, `r !!!`, `r.`, `r now`, `r ready`, `r up` all mean `r`. `r?` doesn't.
+- **Giving a time replaces an earlier Ready, Maybe or Pass** (`ReadyCheckScheduler.clearPick`), and
+  only after the time parsed. A leftover Maybe used to complete the check at once and a leftover Pass
+  held it open for good. This closes known issue 12 and the `unmarkUserPassed` half of 11.
+- **`set_ready_check` with a check already running** honours `time` (closes known issue 20). An
+  unreadable time, or one over 24 h away, is an error the model has to fix.
+- `r` only answers a check in its own channel.
+- The chat model is told about a running check (`ReadyCheckManager.statusLine`).

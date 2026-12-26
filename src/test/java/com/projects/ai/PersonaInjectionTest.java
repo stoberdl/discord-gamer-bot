@@ -51,7 +51,7 @@ class PersonaInjectionTest {
         "the pre-send checklist never reached the model");
     assertTrue(appended.lastIndexOf("PRE-SEND CHECK") > appended.indexOf(CONTEXT_MARKER),
         "checklist is buried before the conversation context, where the voice already collapses");
-    assertTrue(appended.endsWith("does not finish it."),
+    assertTrue(appended.endsWith("beats a wrong or missing one in character."),
         "something now sits after the anchor, so the anchor is no longer the last thing read");
     assertTrue(cmd.indexOf("--system-prompt") < cmd.indexOf("--append-system-prompt"),
         "persona no longer follows the tool/system boilerplate");

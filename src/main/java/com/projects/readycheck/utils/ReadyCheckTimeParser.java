@@ -3,7 +3,6 @@ package com.projects.readycheck.utils;
 import com.projects.readycheck.exceptions.InvalidTimeFormatException;
 import java.time.LocalTime;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 
 public final class ReadyCheckTimeParser {
   private static final ZoneId SYSTEM_TIMEZONE = ZoneId.systemDefault();
@@ -11,7 +10,7 @@ public final class ReadyCheckTimeParser {
   private ReadyCheckTimeParser() {}
 
   private static final java.util.regex.Pattern DURATION_PART = java.util.regex.Pattern.compile(
-      "(\\d+)\\s*(hours|hour|hrs|hr|h|minutes|minute|mins|min|m)?(?![a-z])");
+      "(\\d++(?:\\.\\d++)?|\\.\\d++)\\s*(hours|hour|hrs|hr|h|minutes|minute|mins|min|m)?(?![a-z])");
 
   public static long parseTimeInputAsMinutes(final String timeInput) throws InvalidTimeFormatException {
     String input = timeInput.trim().toLowerCase();
@@ -25,19 +24,28 @@ public final class ReadyCheckTimeParser {
         .replaceAll("\\bhalf\\s+(an?\\s+)?(hour|hr)\\b", "30 min")
         .replaceAll("\\ban?\\s+(?=(hour|hr|min|minute)\\b)", "1 ")
         .replaceAll("\\band\\b|[,+&]", " ")
+        .replaceAll("[!.?\\s]+$", "")
+        .replaceAll("(?<=[\\da-z])\\s*ish$", "")
         .trim();
 
     final java.util.regex.Matcher m = DURATION_PART.matcher(input);
     long total = 0;
     int end = 0;
     boolean any = false;
+    boolean hoursSeen = false;
+    boolean minutesSeen = false;
     while (m.find()) {
       if (!input.substring(end, m.start()).isBlank()) {
         throw badDuration();
       }
-      final long n = Long.parseLong(m.group(1));
-      final String unit = m.group(2) == null ? "m" : m.group(2);
-      total += unit.startsWith("h") ? n * 60 : n;
+      final double n = Double.parseDouble(m.group(1));
+      final boolean hours = m.group(2) != null && m.group(2).startsWith("h");
+      if (minutesSeen || (hours && hoursSeen) || (m.group(2) == null && m.group(1).contains("."))) {
+        throw badDuration();
+      }
+      hoursSeen |= hours;
+      minutesSeen |= !hours;
+      total += Math.round(hours ? n * 60 : n);
       end = m.end();
       any = true;
     }
@@ -60,12 +68,44 @@ public final class ReadyCheckTimeParser {
   }
 
   public static LocalTime parseTargetTime(final String timeInput, final ZoneId timezone) {
-    final String input = timeInput.trim().toLowerCase();
-    final LocalTime now = LocalTime.now(timezone);
+    return parseTargetTime(timeInput, LocalTime.now(timezone));
+  }
 
-    if (containsAmPm(input)) {
-      return parseExplicitAmPm(input);
+  /** "9", "930pm", "9 tonight", "9ish", "noon", "17:30"... Throws on anything it can't read. */
+  static LocalTime parseTargetTime(final String timeInput, final LocalTime now) {
+    String input = timeInput.trim().toLowerCase()
+        .replaceAll("[!.?\\s]+$", "")
+        .replaceFirst("^(?:around|about|like)\\s+", "");
+    final boolean tonight = input.matches(".*\\d.*\\btonight$");
+    input = input.replaceFirst("\\s*\\btonight$", "").replaceFirst("(?<=\\d)\\s*ish$", "").trim();
+
+    if (input.equals("noon")) {
+      return LocalTime.NOON;
     }
+    if (input.equals("midnight")) {
+      return LocalTime.MIDNIGHT;
+    }
+    final java.util.regex.Matcher ampm = AM_PM.matcher(input);
+    if (ampm.matches()) {
+      final int hour = Integer.parseInt(ampm.group(1));
+      final int minute = ampm.group(2) == null ? 0 : Integer.parseInt(ampm.group(2));
+      validateHour(hour);
+      validateMinutes(minute);
+      return LocalTime.of(hour % 12 + (ampm.group(3).equals("p") ? 12 : 0), minute);
+    }
+    final LocalTime time = parseWithoutAmPm(input, now);
+    if (!tonight) {
+      return time;
+    }
+    // "9 tonight" is 9 PM and "1 tonight" is 1 AM, whatever time it is now.
+    final int h = time.getHour() % 12;
+    return time.withHour(h >= 5 ? h + 12 : h);
+  }
+
+  private static final java.util.regex.Pattern AM_PM = java.util.regex.Pattern.compile(
+      "(\\d{1,2}?)(?::?(\\d{2}))?\\s*([ap])\\.?(?:m\\.?)?");
+
+  private static LocalTime parseWithoutAmPm(final String input, final LocalTime now) {
 
     if (input.contains(":") && is24HourFormat(input)) {
       return parse24HourFormat(input);
@@ -80,10 +120,6 @@ public final class ReadyCheckTimeParser {
     }
 
     return parseWithSmartDetection(input, now);
-  }
-
-  private static boolean containsAmPm(final String input) {
-    return input.contains("pm") || input.contains("am");
   }
 
   private static LocalTime parseTimeWithColon(final String input, final LocalTime now) {
@@ -151,47 +187,13 @@ public final class ReadyCheckTimeParser {
 
     validateMinutes(minute);
 
+    if (hour == 0 || (hour >= 13 && hour <= 23)) {
+      return LocalTime.of(hour, minute);
+    }
     if (hour >= 1 && hour <= 12) {
       return smartAmPmDetection(hour, minute, now);
     }
     throw new IllegalArgumentException("Invalid hour in time format");
-  }
-
-  private static LocalTime parseExplicitAmPm(final String input) {
-    final String normalizedInput = input.toUpperCase().replaceAll("\\s+", "");
-
-    if (isHourOnlyAmPm(normalizedInput)) {
-      return parseHourOnlyAmPm(normalizedInput);
-    }
-
-    return parseTimeWithAmPm(normalizedInput);
-  }
-
-  private static boolean isHourOnlyAmPm(final String normalizedInput) {
-    return normalizedInput.matches("\\d+(PM|AM)");
-  }
-
-  private static LocalTime parseHourOnlyAmPm(final String normalizedInput) {
-    final int hour = Integer.parseInt(normalizedInput.replaceAll("\\D", ""));
-    final boolean isPM = normalizedInput.contains("PM");
-
-    validateAmPmHour(hour);
-
-    if (isPM) {
-      return LocalTime.of(hour == 12 ? 12 : hour + 12, 0);
-    } else {
-      return LocalTime.of(hour == 12 ? 0 : hour, 0);
-    }
-  }
-
-  private static LocalTime parseTimeWithAmPm(final String normalizedInput) {
-    return LocalTime.parse(normalizedInput, DateTimeFormatter.ofPattern("h:mma"));
-  }
-
-  private static void validateAmPmHour(final int hour) {
-    if (hour < 1 || hour > 12) {
-      throw new IllegalArgumentException("Hour must be between 1 and 12");
-    }
   }
 
   private static boolean is24HourFormat(final String input) {
@@ -230,29 +232,19 @@ public final class ReadyCheckTimeParser {
     return smartAmPmDetection(hour, 0, now);
   }
 
+  /**
+   * No am/pm given: whichever of the two comes up next. The old rules sent "r at 1" typed at
+   * 22:30 to 1 PM the next day and "r at 12:30" typed at 23:50 to 12:30 PM.
+   */
   private static LocalTime smartAmPmDetection(
       final int hour, final int minute, final LocalTime now) {
-    final LocalTime amTime = LocalTime.of(hour == 12 ? 0 : hour, minute);
-    final LocalTime pmTime = LocalTime.of(hour == 12 ? 12 : hour + 12, minute);
-
-    final int currentHour = now.getHour();
-
-    if (isLateNightOrEarlyMorning(currentHour)) {
-      return amTime.isAfter(now) ? amTime : pmTime;
-    }
-
-    if (isMorning(currentHour)) {
-      return amTime.isAfter(now) ? amTime : pmTime;
-    }
-
-    return pmTime.isAfter(now) ? pmTime : amTime;
+    final LocalTime am = LocalTime.of(hour % 12, minute);
+    final LocalTime pm = am.plusHours(12);
+    return secondsUntil(now, am) <= secondsUntil(now, pm) ? am : pm;
   }
 
-  private static boolean isLateNightOrEarlyMorning(final int currentHour) {
-    return currentHour >= 22 || currentHour <= 5;
-  }
-
-  private static boolean isMorning(final int currentHour) {
-    return currentHour <= 11;
+  /** Seconds from {@code now} to the next {@code time}; a time equal to now is tomorrow's. */
+  private static int secondsUntil(final LocalTime now, final LocalTime time) {
+    return Math.floorMod(time.toSecondOfDay() - now.toSecondOfDay() - 1, 24 * 60 * 60);
   }
 }

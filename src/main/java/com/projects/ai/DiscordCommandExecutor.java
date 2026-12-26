@@ -545,7 +545,8 @@ public final class DiscordCommandExecutor {
         : cmd.has("text") ? cmd.get("text").getAsString() : "";
     final String filePath = cmd.has("file_path") ? cmd.get("file_path").getAsString() : null;
     if (raw.isBlank() && filePath == null) return "[send_to_channel needs 'message' or 'file_path']";
-    final String message = suppressUrlEmbeds(FlairWordList.applySubstitution(raw));
+    final String message = suppressUrlEmbeds(
+        ReplyFormat.clean(FlairWordList.applySubstitution(raw)));
     if (message.length() > 2000) {
       return "[message is " + message.length() + " chars, max 2000 - send several]";
     }
@@ -1922,13 +1923,25 @@ public final class DiscordCommandExecutor {
     final boolean autoReady = rescuePick == null
         || rescuePick == com.projects.listeners.ReadyCheckRescue.Action.READY;
 
+    // Read the time before touching anything: an unreadable one used to mean "ready now".
+    final Long timerMinutes;
+    try {
+      timerMinutes = readyTimerMinutes(cmd, requester.getId(), OffsetDateTime.now());
+    } catch (final RuntimeException e) {
+      return "[set_ready_check: can't read the time '" + cmd.get("time").getAsString()
+          + "', nothing was set. Use ISO 8601 with an offset, at most 24 hours ahead, or ask them]";
+    }
+
     // If a check is already running in this channel, join it instead of posting a
     // duplicate - mirrors what typing 'r' does.
     final String existing =
         com.projects.ReadyCheckManager.findActiveReadyCheckInChannel(guildId, targetChannelId);
     if (existing != null) {
       com.projects.ReadyCheckManager.ensureUserInReadyCheck(existing, requester.getId());
-      if (autoReady) {
+      if (timerMinutes != null) {
+        com.projects.ReadyCheckManager.scheduleReadyAt(
+            existing, String.valueOf(timerMinutes), requester.getId(), jda);
+      } else if (autoReady) {
         com.projects.ReadyCheckManager.markUserReady(existing, requester.getId());
       }
       com.projects.ReadyCheckManager.updateReadyCheckEmbed(existing, jda);
@@ -1955,12 +1968,15 @@ public final class DiscordCommandExecutor {
       }
       targets = membersWithRole(guild, role, requester);
     } else {
+      final com.projects.ReadyCheckManager.SavedReadyCheck channelList =
+          com.projects.readycheck.ReadyCheckOverride.getOverride(targetChannelId, requester.getId());
       final List<com.projects.ReadyCheckManager.SavedReadyCheck> saved =
           com.projects.ReadyCheckManager.getSavedReadyChecks(guildId);
-      if (saved.isEmpty()) {
+      if (channelList == null && saved.isEmpty()) {
         return "[set_ready_check: no saved ready check configured - set one up with /ready first]";
       }
-      final com.projects.ReadyCheckManager.SavedReadyCheck cfg = saved.get(saved.size() - 1);
+      final com.projects.ReadyCheckManager.SavedReadyCheck cfg =
+          channelList != null ? channelList : saved.get(saved.size() - 1);
       if (cfg.isUserBased()) {
         targets = membersFromIds(guild, cfg.getUserIds(), requester);
       } else {
@@ -1989,7 +2005,6 @@ public final class DiscordCommandExecutor {
         com.projects.ReadyCheckManager.getActiveReadyCheck(rcId).getReadyUsers()
             .remove(requester.getId());
       }
-      final Long timerMinutes = readyTimerMinutes(cmd, requester.getId(), OffsetDateTime.now());
       if (timerMinutes != null) {
         com.projects.ReadyCheckManager.scheduleReadyAt(
             rcId, String.valueOf(timerMinutes), requester.getId(), jda);
@@ -2087,13 +2102,12 @@ public final class DiscordCommandExecutor {
     if (!cmd.has("time") || cmd.get("time").getAsString().isBlank()) {
       return null;
     }
-    try {
-      final long secs = java.time.Duration.between(now, resolveReadyCheckTime(cmd, userId)).getSeconds();
-      final long minutes = Math.round(secs / 60.0);
-      return minutes >= 1 ? minutes : null;
-    } catch (final Exception e) {
-      return null;
+    final long secs = java.time.Duration.between(now, resolveReadyCheckTime(cmd, userId)).getSeconds();
+    final long minutes = Math.round(secs / 60.0);
+    if (minutes > 1440) {
+      throw new IllegalArgumentException("more than 24 hours ahead");
     }
+    return minutes >= 1 ? minutes : null;
   }
 
   private static OffsetDateTime resolveReadyCheckTime(final JsonObject cmd, final String userId) {

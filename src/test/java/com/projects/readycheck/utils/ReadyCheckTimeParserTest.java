@@ -50,7 +50,8 @@ class ReadyCheckTimeParserTest {
   @org.junit.jupiter.params.provider.CsvSource({
       "an hour 37 minutes,97", "1 hour 37 minutes,97", "1h37m,97", "1 hr and 37 min,97",
       "1:37,97", "half an hour,30", "a min,1", "5 minutes,5", "2 hours,120", "90,90",
-      "An Hour,60", "'1 hour, 5 mins',65"})
+      "An Hour,60", "'1 hour, 5 mins',65", "1.5 hours,90", "2.5 hrs,150", ".5h,30", "10ish,10",
+      "10!,10", "1h30,90"})
   void parsesNaturalDurations(String input, long expected) throws InvalidTimeFormatException {
     assertEquals(expected, ReadyCheckTimeParser.parseTimeInputAsMinutes(input));
   }
@@ -96,5 +97,35 @@ class ReadyCheckTimeParserTest {
     LocalTime result = ReadyCheckTimeParser.parseTargetTime("7");
     // Could be 7am or 7pm depending on current time
     assertTrue(result.equals(LocalTime.of(7, 0)) || result.equals(LocalTime.of(19, 0)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"4 days", "2 weeks", "3 games", "30s", "10, 15", "5 or 10", "30 min 1 hour",
+      "25 hours", "1.5", "5-10"})
+  void neverGuessesADuration(String input) {
+    assertThrows(InvalidTimeFormatException.class,
+        () -> ReadyCheckTimeParser.parseTimeInputAsMinutes(input));
+  }
+
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({
+      // typed at, input, expected
+      "22:30,1,01:00", "23:50,12:30,00:30", "23:00,2,02:00", "22:30,11,23:00", "14:00,9,21:00",
+      "10:00,9,21:00", "10:00,11,11:00", "03:00,9,09:00", "20:00,8,08:00", "20:01,8,08:00",
+      "14:00,515,17:15", "11:00,1238,12:38", "14:00,1730,17:30", "14:00,0030,00:30",
+      "10:00,9 tonight,21:00", "10:00,11 tonight,23:00", "20:00,1 tonight,01:00",
+      "20:00,12 tonight,00:00", "10:00,930pm,21:30", "10:00,9p,21:00", "10:00,9:30 PM,21:30",
+      "10:00,12am,00:00", "10:00,1230pm,12:30", "14:00,9ish,21:00", "14:00,around 9,21:00",
+      "14:00,noon,12:00", "14:00,midnight,00:00", "14:00,9!,21:00"})
+  void readsClockTimesTheWayPeopleTypeThem(LocalTime now, String input, LocalTime expected) {
+    assertEquals(expected, ReadyCheckTimeParser.parseTargetTime(input, now));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"work", "the gym", "9 or 10", "13pm", "25", "9:75", "tomorrow", "9 tomorrow",
+      "2500", ""})
+  void unreadableClockTimesThrow(String input) {
+    assertThrows(RuntimeException.class,
+        () -> ReadyCheckTimeParser.parseTargetTime(input, LocalTime.of(14, 0)));
   }
 }

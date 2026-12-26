@@ -918,4 +918,39 @@ class ReadyCheckManagerTest {
         }
     }
 
+
+    /** A leftover Maybe completed the check early; a leftover Pass held it open for good. */
+    @Test
+    void givingATimeReplacesMaybeAndPass() {
+        for (final boolean clock : new boolean[] {false, true}) {
+            for (final boolean maybe : new boolean[] {false, true}) {
+                final String id = ReadyCheckManager.createUserReadyCheck("g-time", "c", "init", List.of());
+                if (maybe) {
+                    ReadyCheckManager.markUserMaybe(id, "late");
+                } else {
+                    ReadyCheckManager.markUserPassed(id, "late");
+                }
+                if (clock) {
+                    final var in2h = java.time.LocalTime.now(
+                            com.projects.readycheck.utils.UserTimezone.getTimezone("late")).plusHours(2);
+                    ReadyCheckManager.scheduleReadyAtSmart(id, String.format("%02d:%02d",
+                            in2h.getHour(), in2h.getMinute()), "late", null);
+                } else {
+                    ReadyCheckManager.scheduleReadyAt(id, "30", "late", null);
+                }
+                final var rc = ReadyCheckManager.getActiveReadyCheck(id);
+                assertFalse(rc.getMaybeUsers().contains("late"));
+                assertFalse(rc.getPassedUsers().contains("late"));
+                assertTrue(rc.getScheduledUsers().containsKey("late"));
+                assertFalse(ReadyCheckManager.checkIfAllReady(id));
+                assertThrows(RuntimeException.class,
+                        () -> ReadyCheckManager.scheduleReadyAtSmart(id, "9 or 10", "late", null));
+                assertTrue(rc.getScheduledUsers().containsKey("late"), "a bad time must change nothing");
+                assertTrue(ReadyCheckManager.statusLine("g-time", "c", null).contains("late: ready in "));
+                rc.getScheduledUsers().get("late").cancel();
+                ReadyCheckManager.getActiveReadyChecks().remove(id);
+            }
+        }
+        assertNull(ReadyCheckManager.statusLine("g-time", "c", null));
+    }
 }

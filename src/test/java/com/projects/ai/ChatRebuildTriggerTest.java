@@ -128,4 +128,15 @@ class ChatRebuildTriggerTest {
     assertTrue(ChatRebuildTrigger.REPLY_GRACE_SECONDS > 0,
         "exit must wait long enough for the queued reply to land");
   }
+
+  
+  @org.junit.jupiter.api.Test
+  void restartWaitsForRunningAnswersButNotForever() {
+    final java.util.concurrent.atomic.AtomicInteger polls = new java.util.concurrent.atomic.AtomicInteger();
+    org.junit.jupiter.api.Assertions.assertTrue(ChatRebuildTrigger.awaitIdle(
+        () -> polls.incrementAndGet() < 5 ? 1 : 0, 5_000, 5, 10));
+    org.junit.jupiter.api.Assertions.assertTrue(polls.get() >= 6);
+    org.junit.jupiter.api.Assertions.assertFalse(ChatRebuildTrigger.awaitIdle(() -> 1, 60, 5, 10));
+    org.junit.jupiter.api.Assertions.assertEquals(0, ClaudeCliRunner.activeChatTurns());
+  }
 }

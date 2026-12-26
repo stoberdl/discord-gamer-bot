@@ -115,7 +115,8 @@ public final class TaskStatus {
 
   private static void schedule() {
     if (!PENDING.compareAndSet(false, true)) {
-      return;    }
+      return; // an apply is already queued; it will read the latest state
+    }
     final long wait = Math.max(0, lastApplied + MIN_GAP_MS - System.currentTimeMillis());
     SCHED.schedule(TaskStatus::apply, wait, TimeUnit.MILLISECONDS);
   }
@@ -199,7 +200,7 @@ public final class TaskStatus {
         ? input.get("command").getAsString() : "";
     final String sub = input.has("sub") ? input.get("sub").getAsString() : "";
     return switch (tool) {
-      case "WebSearch", "mcp__duckduckgo__duckduckgo_web_search" -> "🔎 searching the web";
+      case "WebSearch" -> "🔎 searching the web";
       case "WebFetch" -> "🌐 reading a web page";
       case "Read", "Grep", "Glob" -> "📂 reading files";
       case "Edit", "Write", "NotebookEdit" -> "✏️ editing code";

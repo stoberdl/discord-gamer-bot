@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
@@ -28,6 +27,13 @@ public final class PersonaRefine {
   private static final Path AVATARS = PERSONAS.resolve("avatars");
   private static final List<String> REQUIRED =
       List.of("## Voice", "## Typing", "## Sample lines", "## Scenes", "Under information load");
+  
+  static final int MAX_CHARS = 8000;
+  /** Nights of changelog kept; the refine prompt reads the whole journal. */
+  static final int JOURNAL_NIGHTS = 7;
+  /** Audit notes ("closed 9 of 38 on 11-09", "34 in the logs") belong in the journal. */
+  private static final Pattern AUDIT_NOTE = Pattern.compile(
+      "(?i)\\bin (?:the )?logs\\b|\\b(?:opened|closed|ran) \\d+ (?:of|times)\\b|\\bon 1[0-2]-\\d\\d\\b");
   private static final Pattern IMAGE_LINE = Pattern.compile("(?m)^IMAGE: *(\\S+)\\s*$");
 
   private static final String SYSTEM_PROMPT =
@@ -71,10 +77,11 @@ public final class PersonaRefine {
       return;
     }
     if (out != null && !out.isBlank() && !after.equals(before)) {
-      Files.createDirectories(JOURNAL_DIR);
-      Files.writeString(JOURNAL_DIR.resolve(persona + ".md"),
-          "## " + LocalDate.now(EST) + "\n\n" + out.strip().replace("—", " - ") + "\n\n",
-          StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+      final Path journal = JOURNAL_DIR.resolve(persona + ".md");
+      final String old = Files.exists(journal)
+          ? Files.readString(journal, StandardCharsets.UTF_8) : "";
+      Files.writeString(journal, lastNights(old + "## " + LocalDate.now(EST) + "\n\n"
+          + out.strip().replace("—", " - ") + "\n\n", JOURNAL_NIGHTS), StandardCharsets.UTF_8);
       logger.info("Persona {} refined ({} -> {} chars)", persona, before.length(), after.length());
     }
   }
@@ -92,16 +99,65 @@ public final class PersonaRefine {
     if (after.indexOf('—') >= 0) {
       return "em dash";
     }
-    if (after.length() < before.length() * 0.7 || after.length() > before.length() * 1.3) {
+    if (auditNotes(after) > auditNotes(before)) {
+      return "audit notes (dates, counts) written into the persona";
+    }
+    final boolean oversized = before.length() > MAX_CHARS;
+    if (after.length() > MAX_CHARS && (!oversized || after.length() >= before.length())) {
+      return "over the " + MAX_CHARS + " char cap: " + before.length() + " to " + after.length();
+    }
+    // An oversized file is allowed to come down to the cap in one night.
+    final double floor = oversized ? Math.min(MAX_CHARS, before.length()) * 0.7 : before.length() * 0.7;
+    if (after.length() < floor || after.length() > before.length() * 1.3) {
       return "size swung from " + before.length() + " to " + after.length();
     }
     return null;
   }
 
+  private static long auditNotes(final String text) {
+    return AUDIT_NOTE.matcher(text).results().count();
+  }
+
+  /** The last {@code nights} "## yyyy-mm-dd" entries of the journal. */
+  static String lastNights(final String journal, final int nights) {
+    final String[] entries = journal.split("(?m)^(?=## \\d{4}-\\d\\d-\\d\\d)");
+    final int from = Math.max(0, entries.length - nights);
+    return String.join("", java.util.Arrays.copyOfRange(entries, from, entries.length));
+  }
+
   static String refinePrompt(final String persona) {
     return """
-[text kept private]
-""".formatted(persona);
+        You are refining personas/%1$s.md, the character the bot plays. Read personas/README.md \
+        first: it is the format spec and it is enforced by tests. Then read the persona file and \
+        data/persona_refinements/%1$s.md if it exists (what earlier nights already changed, build \
+        on it, do not undo it).
+
+        Then study how the bot has ACTUALLY been talking as this character. Grep across ALL of \
+        logs/conversations/*.md for the bot's replies (lines after "**R (bot)**"; this character's \
+        replies carry its custom emojis, e.g. ":%1$s_" or "<:%1$s_"). Look at the whole history and \
+        at the last few days in particular. Count the phrases, openers, swears, structures and \
+        closers that keep coming back (use Grep -c across the files to get real counts). Anything \
+        worn out is a problem: the file is teaching it.
+
+        Then Edit the persona file. Tonight is a small change for variety, not a rewrite:
+        - Swap out up to six sample lines and up to two scenes: the worn ones first. Every line you \
+        add replaces one you remove.
+        - A phrase that is overused gets removed from the file. Do not add a rule, a date, a count \
+        or a note about it: those go in your changelog only. That is what bloated this file before.
+        - Check the temperature against the source. If the replies have gone composed (measured \
+        explanations, polished comebacks, explaining his own jokes), pick new lines that give him \
+        back his real fuse. A fuse is for nonsense, never for a real question.
+        - The file is about how he talks and nothing else. Never add anything about refusing, \
+        answering less, skipping sources, not searching, or getting shorter when asked again.
+        - Do not make up current facts in a scene (prices, release dates, patch numbers).
+        - Keep every required section and the worked informational scene between 450 and 1000 \
+        characters. The whole file stays at or under %2$d characters, and near its current size if \
+        it is already under that. If it is over, cut it down: merge rules, drop examples. No em \
+        dashes anywhere.
+
+        When done, reply with a short plain changelog: the overused things you found with their \
+        counts, and what you changed. Under 150 words.
+        """.formatted(persona, MAX_CHARS);
   }
 
   private static void refreshAvatar(final String persona) throws IOException {

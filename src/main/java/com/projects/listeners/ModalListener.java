@@ -33,7 +33,7 @@ public final class ModalListener extends ListenerAdapter {
     final String timeInput = Objects.requireNonNull(event.getValue("time")).getAsString();
 
     try {
-      ReadyCheckManager.unmarkUserPassed(readyCheckId, userId);
+      // Clears an earlier Pass/Maybe itself, and only once the time has been read.
       final String formattedTime = ReadyCheckManager.scheduleReadyAtSmart(readyCheckId, timeInput, userId, event.getJDA());
       ReadyCheckManager.updateReadyCheckEmbed(readyCheckId, event.getJDA());
       

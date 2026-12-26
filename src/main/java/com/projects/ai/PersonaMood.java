@@ -167,7 +167,8 @@ public final class PersonaMood {
       final String body = Files.readString(file, StandardCharsets.UTF_8)
           .replaceFirst("(?m)^Mood: .*\\n+", "").strip();
       return body.isEmpty() ? "" : "# Your mood today\n\nThis sits on top of everything above "
-          + "[text kept private]" + body;
+          + "for today only. Same character, different day. It colours the wording and nothing else: "
+          + "a tired or angry mood still looks everything up and answers in full.\n\n" + body;
     } catch (final IOException e) {
       logger.warn("Could not read mood overlay {}: {}", file, e.getMessage());
       return "";

@@ -58,18 +58,70 @@ public final class ReadyCheckIntentDetector {
     if (!m.find()) {
       return null;
     }
-    final long n = Long.parseLong(m.group(1));
-    final String unit = m.group(2) == null ? "" : m.group(2).toLowerCase();
-    long minutes = unit.startsWith("h") ? n * 60 : n;
-    try {
-      minutes = ReadyCheckTimeParser.parseTimeInputAsMinutes(
-          message.trim().substring(m.start(1)));
-    } catch (final com.projects.readycheck.exceptions.InvalidTimeFormatException ignored) {
+    // "R in 1 hour 37 minutes" must be 97, not 60. Trailing chatter ("25 for either") is cut off
+    // only when it starts with a word that can't be part of the time. "r in 4 days" and "r in 5 or
+    // 10" used to keep the first number and ready people in 4 and 5 minutes; they are null now, so
+    // the caller asks for a time it can read.
+    final String rest = message.trim().substring(m.start(1));
+    final Matcher chatter = TRAILING_CHATTER.matcher(rest);
+    for (final String candidate : chatter.find()
+        ? new String[] {rest, rest.substring(0, chatter.start())} : new String[] {rest}) {
+      try {
+        return (int) ReadyCheckTimeParser.parseTimeInputAsMinutes(candidate);
+      } catch (final com.projects.readycheck.exceptions.InvalidTimeFormatException ignored) {
+        // try without the chatter, else give up
+      }
     }
-    if (minutes < 1 || minutes > 1440) {
+    return null;
+  }
+
+  private static final Pattern TRAILING_CHATTER = Pattern.compile(
+      "(?i)[\\s,.!?-]+(?:for|if|with|w|after|then|but|cuz|because|so|lol|lmao|pls|please|guys|boys"
+      + "|yall|y'all|everyone|gotta|need|just|finishing|eating|brb|unless|max|tops|i|im|i'm|got|have"
+      + "|my|the|lemme|let|wait|on)\\b.*$");
+
+  /** "r!", "r !!!!", "r.", "r now", "r ready": the same as a bare "r". */
+  private static final Pattern BARE_READY = Pattern.compile(
+      "(?i)^r(?:\\s+(?:now|ready|rdy|up))?[\\s!.]*$");
+
+  /**
+   * Spells every "I'm ready" message as "r"; anything else comes back trimmed but unchanged.
+   *
+   */
+  public static String normalizeReady(final String message) {
+    if (message == null) {
       return null;
     }
-    return (int) minutes;
+    final String trimmed = message.trim();
+    return BARE_READY.matcher(trimmed).matches() ? "r" : trimmed;
+  }
+
+  /** What to do with the value of "r in X" / "r at X". */
+  public enum TimeKind { TIME, UNREADABLE, NOT_A_TIME }
+
+  private static final Pattern VAGUE_TIME = Pattern.compile(
+      "(?i)^(?:an?|one|two|three|five|ten|fifteen|twenty|thirty|forty|half|couple|few|bit|sec|min"
+      + "|minute|hour|noon|midnight|tonight|tomorrow|later)\\b.*");
+
+  /**
+   * TIME: go ahead. UNREADABLE: meant as a time, so ask again and touch nothing (it used to start
+   * a check and mark the sender ready on the spot). NOT_A_TIME: "r at what lvl do u get..." is a
+   * question, so it goes to chat.
+   */
+  public static TimeKind classifyTime(final String timeType, final String value) {
+    try {
+      if ("in".equals(timeType)) {
+        ReadyCheckTimeParser.parseTimeInputAsMinutes(value);
+      } else {
+        ReadyCheckTimeParser.parseTargetTime(value);
+      }
+      return TimeKind.TIME;
+    } catch (final Exception e) {
+      final String v = value.trim();
+      final boolean startsLikeTime = Character.isDigit(v.isEmpty() ? ' ' : v.charAt(0))
+          || VAGUE_TIME.matcher(v).matches();
+      return startsLikeTime ? TimeKind.UNREADABLE : TimeKind.NOT_A_TIME;
+    }
   }
 
   /** True if the text carries a standalone timezone abbreviation (est, cst, ...). */
@@ -134,6 +186,16 @@ public final class ReadyCheckIntentDetector {
     final String cleaned = stripTimezoneToken(timeText);
     final ZonedDateTime nowInZone = now.withZoneSameInstant(zone);
 
+    final String lower = cleaned.toLowerCase().trim();
+    if (lower.startsWith("in ")) {
+      // Same strict duration reader as "r in X"; "in 4 days" throws instead of meaning 4 minutes.
+      try {
+        return nowInZone.plusMinutes(ReadyCheckTimeParser.parseTimeInputAsMinutes(
+            lower.substring(3))).toOffsetDateTime();
+      } catch (final com.projects.readycheck.exceptions.InvalidTimeFormatException e) {
+        throw new IllegalArgumentException(e.getMessage(), e);
+      }
+    }
     final Matcher rel = RELATIVE_PATTERN.matcher(cleaned);
     if (rel.find()) {
       final long n = Long.parseLong(rel.group(1));
@@ -142,7 +204,7 @@ public final class ReadyCheckIntentDetector {
       return target.toOffsetDateTime();
     }
 
-    final LocalTime target = ReadyCheckTimeParser.parseTargetTime(cleaned, zone);
+    final LocalTime target = ReadyCheckTimeParser.parseTargetTime(cleaned, nowInZone.toLocalTime());
     ZonedDateTime candidate = nowInZone.with(target);
     if (!candidate.isAfter(nowInZone)) {
       candidate = candidate.plusDays(1);

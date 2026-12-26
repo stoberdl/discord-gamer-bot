@@ -148,16 +148,18 @@ public final class AiConfig {
 
   
   public static String getChatToolsFlag(final String userId) {
+    // mcp__discord is the read-only bridge tool (scripts/discord-mcp.js) so non-coders keep
+    // history search and League/Enshrouded lookups without Bash.
     if (canCode(userId)) {
-      return "[text kept private]";
+      return "WebSearch,WebFetch,Read,Glob,Grep,Edit,Write,Bash,Agent,mcp__discord";
     }
     if (isContributor(userId)) {
-      return CONTRIBUTOR_TOOLS + ",mcp__duckduckgo,mcp__discord";
+      return CONTRIBUTOR_TOOLS + ",mcp__discord";
     }
     if (canUseShell(userId)) {
-      return "WebSearch,WebFetch,Read,Glob,Grep,Bash,mcp__duckduckgo,mcp__discord";
+      return "WebSearch,WebFetch,Read,Glob,Grep,Bash,mcp__discord";
     }
-    return "WebSearch,WebFetch,Read,Glob,Grep,mcp__duckduckgo,mcp__discord";
+    return "WebSearch,WebFetch,Read,Glob,Grep,mcp__discord";
   }
 
   /**

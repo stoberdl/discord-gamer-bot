@@ -97,7 +97,7 @@ public final class BotChainStore {
    * Tools a bot-invoked turn is allowed: read-only lookups only.
    *
    */
-  public static final String CHAIN_TOOLS = "[text kept private]";
+  public static final String CHAIN_TOOLS = "WebSearch,WebFetch,Read,Glob,Grep";
 
   private static final Pattern CMD_PATTERN = Pattern.compile("%%CMD(\\{.*?\\})%%", Pattern.DOTALL);
 

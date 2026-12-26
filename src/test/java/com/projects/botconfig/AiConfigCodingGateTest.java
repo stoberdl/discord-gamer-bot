@@ -58,7 +58,7 @@ class AiConfigCodingGateTest {
 
   @Test
   void builtinToolsDropsMcpAndNone() {
-    assertEquals("WebSearch,Read", AiConfig.builtinTools("WebSearch,Read,mcp__duckduckgo"));
+    assertEquals("WebSearch,Read", AiConfig.builtinTools("WebSearch,Read,mcp__discord"));
     assertEquals("", AiConfig.builtinTools("none"));
   }
 }

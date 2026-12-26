@@ -232,6 +232,29 @@ public final class ReadyCheckManager {
                 .orElse(null);
     }
 
+    /** Who is ready in this channel's running check, for the chat model. Null when there is none. */
+    public static String statusLine(final String guildId, final String channelId, final JDA jda) {
+        final String id = findActiveReadyCheckInChannel(guildId, channelId);
+        final ReadyCheck check = id == null ? null : activeReadyChecks.get(id);
+        if (check == null) return null;
+        final Set<String> everyone = new java.util.LinkedHashSet<>(check.getTargetUsers());
+        everyone.add(check.getInitiatorId());
+        final List<String> parts = new ArrayList<>();
+        for (final String userId : everyone) {
+            final var user = jda == null ? null : jda.getUserById(userId);
+            final ScheduledUser timer = check.getScheduledUsers().get(userId);
+            final String state = check.getReadyUsers().contains(userId) ? "ready"
+                    : check.getPassedUsers().contains(userId) ? "passed"
+                    : check.getMaybeUsers().contains(userId) ? "maybe"
+                    : timer != null ? "ready in " + Math.max(1, Math.round(
+                            (timer.readyTimestamp() - System.currentTimeMillis()) / 60_000.0)) + " min"
+                    : "no answer";
+            parts.add((user == null ? userId : user.getName()) + ": " + state);
+        }
+        return "READY CHECK RUNNING in this channel (starts once everyone is ready or maybe; a pass"
+                + " holds it open): " + String.join(", ", parts);
+    }
+
     public static String findExistingReadyCheck(
             final String guildId, final SavedReadyCheck savedCheck, final String initiatorId) {
         return activeReadyChecks.values().stream()
@@ -482,7 +505,9 @@ public final class ReadyCheckManager {
             final boolean matchesEmbed = messageId.equals(check.getMessageId());
             final boolean matchesCompletion = messageId.equals(check.getCompletionMessageId());
             if (matchesEmbed || matchesCompletion) {
-                markEnded(check);                try {
+                markEnded(check); // cancels scheduled user futures too
+                // Remove from Supabase
+                try {
                     SupabasePersistence.deleteActiveReadyCheck(check.getId());
                 } catch (final Exception e) {
                     logger.warn("Failed to delete ready check {} from Supabase on message delete: {}",
@@ -527,7 +552,8 @@ public final class ReadyCheckManager {
             if (recoveredChecks == null) {
                 if (attempt < RECOVERY_LOAD_ATTEMPTS) {
                     logger.warn("Could not load saved ready checks (attempt {}), retrying in 5 s", attempt);
-                    outstanding.set(-1);                    ReadyCheckScheduler.getScheduler().schedule(() -> recover(attempt + 1),
+                    outstanding.set(-1); // the retry owns completion now
+                    ReadyCheckScheduler.getScheduler().schedule(() -> recover(attempt + 1),
                             5, TimeUnit.SECONDS);
                 } else {
                     logger.error("Could not load saved ready checks after {} attempts", attempt);
@@ -605,7 +631,8 @@ public final class ReadyCheckManager {
                 }
                 try {
                     r.run();
-                } catch (final Throwable e) {                    logger.warn("Queued ready-check action failed: {}", e.toString());
+                } catch (final Throwable e) { // an Error must not kill the drain and wedge the queue
+                    logger.warn("Queued ready-check action failed: {}", e.toString());
                 }
             }
         });
@@ -692,7 +719,8 @@ public final class ReadyCheckManager {
     private static boolean runningUnderTests() {
         try {
             Class.forName("org.junit.jupiter.api.Test");
-            return true;        } catch (final ClassNotFoundException e) {
+            return true; // test-scoped dependency: absent from the deployed jar
+        } catch (final ClassNotFoundException e) {
             return false;
         }
     }

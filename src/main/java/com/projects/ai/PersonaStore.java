@@ -131,7 +131,7 @@ public final class PersonaStore {
       return "";
     }
     final String shared = read(DIR.resolve(SHARED + ".md"));
-    final String character = read(DIR.resolve(personaName + ".md"));
+    final String character = trimToCap(read(DIR.resolve(personaName + ".md")));
     if (character.isEmpty()) {
       logger.warn("Persona '{}' not found in {}", personaName, DIR);
       return shared;
@@ -143,6 +143,22 @@ public final class PersonaStore {
     }
     final String emojis = PersonaEmojis.promptBlock(personaName);
     return emojis.isEmpty() ? base : base + "\n\n" + emojis + "\n";
+  }
+
+  
+  static String trimToCap(final String body) {
+    final int scenes = body.indexOf("## Scenes");
+    if (body.length() <= PersonaRefine.MAX_CHARS || scenes < 0) {
+      return body;
+    }
+    final List<String> blocks = new ArrayList<>(List.of(body.substring(scenes).split("\n\n")));
+    int size = body.length();
+    while (size > PersonaRefine.MAX_CHARS && blocks.size() > 2) {
+      size -= blocks.remove(1).length() + 2;
+    }
+    logger.warn("Persona file is {} chars, cap {}: sending {}", body.length(),
+        PersonaRefine.MAX_CHARS, size);
+    return body.substring(0, scenes) + String.join("\n\n", blocks);
   }
 
   
@@ -249,7 +265,7 @@ public final class PersonaStore {
     if (personaName == null || personaName.isEmpty()) {
       return "";
     }
-    final String body = read(DIR.resolve(personaName + ".md"));
+    final String body = trimToCap(read(DIR.resolve(personaName + ".md")));
     final String typing = section(body, "## Typing");
     if (typing.isEmpty()) {
       return "";
@@ -265,7 +281,7 @@ public final class PersonaStore {
     // of the character next to the model's own turn, which is the only place recency helps.
     final String samples = section(body, "## Sample lines");
     if (!samples.isEmpty()) {
-      anchor.append("[text kept private]").append(samples);
+      anchor.append("\n\nThis is how it sounds, unprompted:\n\n").append(samples);
     }
     final String example = lastScene(body);
     if (!example.isEmpty()) {
@@ -275,7 +291,8 @@ public final class PersonaStore {
     anchor.append("\n\nLast check, on the message you are about to send: is there one thing in it "
         + "that only this character would have written? Change the name at the top to \"Bot\" and "
         + "read it again. If nothing about it now looks wrong, it is not finished, and a face on "
-        + "[text kept private]");
+        + "the end does not finish it. That is about wording only: a right answer in a plain voice "
+        + "beats a wrong or missing one in character.");
     return anchor.toString();
   }
 
@@ -293,6 +310,9 @@ public final class PersonaStore {
     final StringBuilder sb = new StringBuilder(
         "PRE-SEND CHECK. Run the message you have drafted against every line of this before it "
         + "goes out. A line that fails is a rewrite, not a note for next time.\n\n"
+        + "0. IS IT RIGHT, AND IS IT AN ANSWER. If it states a fact from outside this chat, you "
+        + "opened a page for it this turn. If it says no, can't, or not found, you have really tried "
+        + "several different ways. If either fails, stop checking the voice and go do the work.\n"
         + "1. NAME THE TELL. Point at the exact clause in what you just wrote that only " + name
         + " would have written. If you cannot point at one, the message is not finished. A custom "
         + "face on the end is not a tell, and a dry closing quip is not a tell either, because "

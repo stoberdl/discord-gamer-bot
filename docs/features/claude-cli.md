@@ -20,6 +20,7 @@ usage is exhausted. It also covers the long-lived OAuth credential the CLI runs 
 | `src/main/java/com/projects/ai/FallbackGif.java` | The "Claude failed" response: a `send_gif` CMD carrying `"fallback":true`; `isFallback()` is how callers detect a failed CLI call |
 | `src/main/java/com/projects/ai/UserTokenStore.java` | `logs/user_tokens.json` per-user tokens/cost totals; written by coding usage only |
 | `src/main/java/com/projects/botconfig/AiConfig.java` | Env-driven tiers: `AI_TOOLS_FULL/READ/NONE`, `AI_OPUS_GUILD`, `AI_CODING_SESSIONS`; `canCode`, `canUseShell`, `getChatToolsFlag`, `builtinTools` |
+| `mcp.json` | MCP servers for chat turns: `discord` (`node scripts/discord-mcp.js`) |
 | Tests: `src/test/java/com/projects/ai/ClaudeCliConcurrencyTest.java` | Global permits > 1 / default 4; user queue wait default 900 s; timeout message wording |
 | `.../ai/ClaudeCommandSizeLoggingTest.java` | `logCommandSizes` INFO / WARN (>=100 KB) / ERROR (>=128 KB, names E2BIG) |
 | `.../ai/ChatToolsRestrictionTest.java` | `buildCommand` emits `--tools` with MCP entries stripped |
@@ -96,6 +97,9 @@ Callers then detect failure with `FallbackGif.isFallback(text)` and, if `wasLimi
 
 - `canUseShell(u)` (`:57-59`): in `AI_TOOLS_FULL`.
 - `getChatToolsFlag(u)` (`:118-130`), the one chat uses:
+  - canCode: `WebSearch,WebFetch,Read,Glob,Grep,Edit,Write,Bash,Agent,mcp__discord`
+  - canUseShell: `WebSearch,WebFetch,Read,Glob,Grep,Bash,mcp__discord`
+  - everyone else: `WebSearch,WebFetch,Read,Glob,Grep,mcp__discord`
 - Bot-invoked turns use `BotChainStore.chainTools` instead (read-only, + Bash only if the last human in the channel `canUseShell`).
 - `getAllowedToolsFlag` (`:99-110`) is unused except in a test; `AI_TOOLS_READ` and default return the same list; `AI_TOOLS_NONE` is parsed (`:13`) but never consulted.
 - `--tools` is what actually restricts the tool set; `--allowedTools` alone is a no-op under `--dangerously-skip-permissions` (comment `ClaudeCliRunner.java:1666-1669`).
@@ -154,6 +158,7 @@ Regexes in order (`:83-113`): `usage limit reached|<epoch>` -> formatted `h:mma 
 
 ## 7. External dependencies
 
+- MCP servers (chat only): `node scripts/discord-mcp.js`.
 - Env vars: `CLAUDE_CLI_CONCURRENCY` (4), `CLAUDE_USER_QUEUE_WAIT_SECONDS` (900), `AI_TOOLS_FULL`, `AI_TOOLS_READ`, `AI_TOOLS_NONE` (unused), `AI_OPUS_GUILD`, `AI_CODING_SESSIONS`, `CLAUDE_CODE_OAUTH_TOKEN` (from claude-auth.env), `PROJECT_DIR` (via `AppPaths`), child env `DISCORD_BRIDGE_URL`/`DISCORD_BRIDGE_TOKEN`/`PATH`.
 - `AiConfig` reads env once at class load; editing `.env` needs a JVM restart (`ree` re-sources it, host-rebuild.sh:60-70).
 
@@ -306,3 +311,25 @@ compacting and sets the Discord status to "🗜️ compacting memory"; `status:n
   scan is heuristic (file-write, process, network, reflection and env APIs are blocked by regex), a background process started in the sandbox could write after
   the vet, no rebuild cooldown, and the home fence only covers dirs that existed at startup.
   Reminders need no code (bridge `set_reminder`).
+
+## Answer gate (`ai/AnswerGate`, `ai/ReplyFormat`, 2026-12-25)
+
+Rules that matter are enforced in code, not only asked for in the prompt. `gatedChatTurn` wraps every
+normal chat turn (not side jobs with their own system prompt, not `[rebuild...` turns, not peer-bot
+turns). It collects the turn's tool calls and holds the reply until `AnswerGate.check` passes it:
+
+| Problem | Fires when |
+|---|---|
+| `SNIPPETS_ONLY` | same, but there was a search and no page was opened |
+| `NOT_RECHECKED` | the person said it's wrong and nothing was looked up |
+| `NEVER_TRIED` | "I can't" with no tool call |
+| `CLAIMED_NOT_DONE` | "done" with no tool call and no `%%CMD` |
+
+posted with a small `-# ⚠️` line, never silently. A short follow-up may rest on a page opened in the
+same session in the last 15 minutes. Wordle, image requests and secrets are exempt. Log tag: `[GATE]`.
+
+Limits: it checks that work happened, not that the answer is true. Posts made live through the
+`discord` helper during the turn are formatted but not gated.
+
+`ReplyFormat.clean` runs on every reply: no em dashes, no code block around data (real code, commands
+and the WoW price ladder keep theirs), and no second "In character:" draft.

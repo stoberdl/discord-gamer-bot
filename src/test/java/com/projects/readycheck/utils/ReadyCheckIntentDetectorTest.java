@@ -150,4 +150,45 @@ class ReadyCheckIntentDetectorTest {
     assertFalse(ReadyCheckIntentDetector.hasTimezoneToken("the game ended at 5:15pm"));
     assertFalse(ReadyCheckIntentDetector.hasTimezoneToken("my alarm is set for 6am"));
   }
+
+  /** Everything here made the bot ready someone at the wrong moment, or ignore them. */
+  @Test
+  void relativeReadyNeverKeepsHalfATime() {
+    for (final String t : new String[] {"r in 4 days", "r in 2 weeks", "r in 3 games", "r in 5 or 10",
+        "r in 30s", "r in 5-10"}) {
+      assertNull(ReadyCheckIntentDetector.relativeReadyMinutes(t), t);
+    }
+    assertEquals(90, ReadyCheckIntentDetector.relativeReadyMinutes("r in 1.5 hours"));
+    assertEquals(10, ReadyCheckIntentDetector.relativeReadyMinutes("r in 10!"));
+    assertEquals(20, ReadyCheckIntentDetector.relativeReadyMinutes("r in 20 min gotta eat"));
+    assertEquals(20, ReadyCheckIntentDetector.relativeReadyMinutes("r in 20, finishing a game"));
+  }
+
+  @Test
+  void shoutedReadyIsReady() {
+    for (final String t : new String[] {"r", "R", "r!", "r!!!!!!!!!!", "r !!!!!!!!!", "r.", "R now",
+        "r ready", "r up!"}) {
+      assertEquals("r", ReadyCheckIntentDetector.normalizeReady(t), t);
+    }
+    for (final String t : new String[] {"r ?", "r?", "r now ping them again", "r in 10", "rr", "really",
+        "r u there"}) {
+      assertEquals(t, ReadyCheckIntentDetector.normalizeReady(t), t);
+    }
+    assertNull(ReadyCheckIntentDetector.normalizeReady(null));
+  }
+
+  @Test
+  void unreadableTimesAskAndQuestionsGoToChat() {
+    final var time = ReadyCheckIntentDetector.TimeKind.TIME;
+    final var unreadable = ReadyCheckIntentDetector.TimeKind.UNREADABLE;
+    final var chat = ReadyCheckIntentDetector.TimeKind.NOT_A_TIME;
+    assertEquals(time, ReadyCheckIntentDetector.classifyTime("at", "9 tonight"));
+    assertEquals(time, ReadyCheckIntentDetector.classifyTime("in", "1h30m"));
+    assertEquals(unreadable, ReadyCheckIntentDetector.classifyTime("at", "9 or 10"));
+    assertEquals(unreadable, ReadyCheckIntentDetector.classifyTime("in", "4 days"));
+    assertEquals(unreadable, ReadyCheckIntentDetector.classifyTime("in", "a bit"));
+    assertEquals(unreadable, ReadyCheckIntentDetector.classifyTime("at", "tomorrow"));
+    assertEquals(chat, ReadyCheckIntentDetector.classifyTime("at", "what lvl do u get talents"));
+    assertEquals(chat, ReadyCheckIntentDetector.classifyTime("in", "depth explanation"));
+  }
 }

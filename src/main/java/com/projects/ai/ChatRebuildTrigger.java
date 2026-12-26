@@ -120,7 +120,56 @@ public final class ChatRebuildTrigger {
         "chat edit: " + (summary == null ? "" : summary));
     logger.info("[CHAT-REBUILD] direct edit finished, requesting rebuild (exit 42) -> channel {}",
         channelId);
-    System.exit(42);
+    exitWhenIdle(userId);
+  }
+
+  
+  static final long MAX_DRAIN_MS = TimeUnit.MINUTES.toMillis(10);
+
+  private static final java.util.concurrent.atomic.AtomicBoolean EXITING =
+      new java.util.concurrent.atomic.AtomicBoolean();
+
+  
+  public static void exitWhenIdle(final String userId) {
+    if (!EXITING.compareAndSet(false, true)) {
+      logger.info("[CHAT-REBUILD] restart already waiting, request from {} joins it", userId);
+      return;
+    }
+    Thread.ofPlatform().name("rebuild-drain").start(() -> {
+      if (!awaitIdle(ClaudeCliRunner::activeChatTurns, MAX_DRAIN_MS, 1000,
+          REPLY_GRACE_SECONDS * 1000)) {
+        logger.warn("[CHAT-REBUILD] still {} answer(s) running after {} min, restarting anyway",
+            ClaudeCliRunner.activeChatTurns(), MAX_DRAIN_MS / 60_000);
+      }
+      System.exit(42);
+    });
+  }
+
+  /**
+   * True once {@code active} has been 0 for {@code quietMs} (time for the last reply to post),
+   * false when {@code maxMs} ran out first.
+   */
+  static boolean awaitIdle(final java.util.function.IntSupplier active, final long maxMs,
+      final long pollMs, final long quietMs) {
+    final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(maxMs);
+    long quietSince = -1;
+    while (System.nanoTime() < deadline) {
+      final long now = System.nanoTime();
+      if (active.getAsInt() > 0) {
+        quietSince = -1;
+      } else if (quietSince < 0) {
+        quietSince = now;
+      } else if (now - quietSince >= TimeUnit.MILLISECONDS.toNanos(quietMs)) {
+        return true;
+      }
+      try {
+        Thread.sleep(pollMs);
+      } catch (final InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return false;
+      }
+    }
+    return false;
   }
 
   /** Runs a git command in the project dir; trimmed stdout, or null on failure. */

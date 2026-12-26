@@ -363,8 +363,12 @@ class PersonaStoreTest {
       assertTrue(anchor.contains(last), name + " anchor does not carry its final scene");
       assertTrue(anchor.indexOf(last) > anchor.indexOf("And this is the shape"),
           name + " anchor puts the example before its own heading");
-      assertTrue(anchor.endsWith("does not finish it."),
-          name + "[text kept private]");
+      assertTrue(anchor.contains("does not finish it."),
+          name + " anchor has no Bot-swap check");
+      assertTrue(anchor.contains("0. IS IT RIGHT, AND IS IT AN ANSWER"),
+          name + " anchor checks the voice without checking the answer first");
+      assertTrue(anchor.endsWith("beats a wrong or missing one in character."),
+          name + " anchor must close on accuracy over voice");
       assertTrue(anchor.indexOf("Last check, on the message") > anchor.indexOf(last),
           name + " anchor runs the last check before the example it is checking against");
     }
@@ -518,5 +522,17 @@ class PersonaStoreTest {
       assertFalse(anchor.contains(STEER_PREFIX),
           name + " steered toward a tell its file never defines");
     }
+  }
+
+  
+  @Test
+  void personaFilesStayInsideTheCapAndNeverTeachRefusing() throws IOException {
+    for (final String name : List.of("peon", "riddim")) {
+      final String body = Files.readString(DIR.resolve(name + ".md"));
+      assertTrue(body.length() <= PersonaRefine.MAX_CHARS, name + " is " + body.length());
+      assertFalse(body.contains("refusal"), name);
+      assertFalse(body.contains("in the logs"), name);
+    }
+    assertTrue(Files.readString(DIR.resolve("_shared.md")).contains("Right first, then funny"));
   }
 }

@@ -45,6 +45,38 @@ class PersonaRefineTest {
     assertNotNull(PersonaRefine.validate(GOOD, GOOD.substring(0, GOOD.length() / 2)));
   }
 
+  /** 9 KB to 45 KB in two months happened 5% a night, inside the old "30% per night" check. */
+  @Test
+  void sizeCapIsAbsoluteAndOversizedFilesMayOnlyShrink() {
+    final String big = GOOD + "x".repeat(PersonaRefine.MAX_CHARS - GOOD.length());
+    assertNull(PersonaRefine.validate(big, big.replaceFirst("xx", "yy")));
+    assertNotNull(PersonaRefine.validate(big, big + "x"));
+    final String huge = GOOD + "x".repeat(45_000);
+    assertNotNull(PersonaRefine.validate(huge, huge));
+    assertNotNull(PersonaRefine.validate(huge, huge + "x"));
+    assertNull(PersonaRefine.validate(huge, big));
+    assertNotNull(PersonaRefine.validate(huge, GOOD));
+  }
+
+  @Test
+  void auditNotesStayOutOfThePersona() {
+    assertNotNull(PersonaRefine.validate(GOOD, GOOD + "poke is worn, 39 in the logs\n"));
+    assertNotNull(PersonaRefine.validate(GOOD, GOOD + "SEE? opened 4 of 28 on 11-09\n"));
+    assertNull(PersonaRefine.validate(GOOD, GOOD + "went 2-14 again\n"));
+  }
+
+  @Test
+  void journalKeepsOnlyTheLastNights() {
+    final StringBuilder j = new StringBuilder();
+    for (int d = 10; d < 22; d++) {
+      j.append("## 2026-12-").append(d).append("\n\nchanged ## things\n\n");
+    }
+    final String kept = PersonaRefine.lastNights(j.toString(), 7);
+    assertTrue(kept.startsWith("## 2026-12-15"));
+    assertTrue(kept.contains("## 2026-12-21"));
+    assertEquals("", PersonaRefine.lastNights("", 7));
+  }
+
   @Test
   void onlyTrustsImagesInsideItsOwnTempDir() throws Exception {
     final Path img = Files.writeString(tmp.resolve("face.png"), "x");
@@ -63,6 +95,8 @@ class PersonaRefineTest {
     assertTrue(p.contains("logs/conversations/*.md"));
     assertTrue(p.contains("personas/README.md"));
     assertTrue(p.contains("give him back his real fuse"));
+    assertTrue(p.contains("at or under 8000 characters"));
+    assertTrue(p.contains("Never add anything about refusing"));
     assertFalse(p.contains("—"));
     assertTrue(PersonaRefine.avatarPrompt("doakes", tmp).contains(tmp.toAbsolutePath().toString()));
   }

@@ -45,7 +45,7 @@ public final class MessageListener extends ListenerAdapter {
   // Secondary context for @-mention chat: the @-message is primary context; we
   // attach only the last few messages (text + attachment URLs, no image downloads)
   // as background. Anything older is fetched on demand via the Discord tools.
-  private static final int SECONDARY_CONTEXT_MESSAGES = 5;
+  private static final int SECONDARY_CONTEXT_MESSAGES = 10;
   // A reply target is the actual subject of the request, so it gets far more room than a
   // background message - link-heavy posts blew past the old 500 and lost the very URL being
   // asked about.
@@ -350,12 +350,14 @@ public final class MessageListener extends ListenerAdapter {
       handleRMessage(event, "in", String.valueOf(relativeMinutes));
       return;
     }
+    final String readyText =
+        com.projects.readycheck.utils.ReadyCheckIntentDetector.normalizeReady(messageContent);
 
     // "r <text>" quick chat trigger — a lightweight @ ("r how are you?", "r find me samoyed
     // images"), plus the model-forcing variants rh/ro/rs. Ready-check forms (bare "r", "r in X",
     // "r at X") keep their original meaning, hence the R_PATTERN guard.
     final RTrigger rTrigger = parseRTrigger(messageContent);
-    if (rTrigger != null && !R_PATTERN.matcher(messageContent).matches()) {
+    if (rTrigger != null && !R_PATTERN.matcher(readyText).matches()) {
       handleBotMention(event, rTrigger.text(), rTrigger.model());
       return;
     }
@@ -365,7 +367,7 @@ public final class MessageListener extends ListenerAdapter {
       return;
     }
 
-    final Matcher matcher = R_PATTERN.matcher(messageContent);
+    final Matcher matcher = R_PATTERN.matcher(readyText);
     if (matcher.matches()) {
       final String timeType = matcher.group(1);
       final String timeValue = matcher.group(2);
@@ -379,12 +381,22 @@ public final class MessageListener extends ListenerAdapter {
             com.projects.readycheck.utils.ReadyCheckIntentDetector.detectionDirective(messageContent, zone));
         return;
       }
-      if ("in".equals(timeType) && timeValue != null) {
-        try {
-          com.projects.readycheck.utils.ReadyCheckTimeParser.parseTimeInputAsMinutes(timeValue);
-        } catch (final com.projects.readycheck.exceptions.InvalidTimeFormatException e) {
-          event.getMessage().reply(e.getMessage()).queue();
-          return;
+      if (timeValue != null) {
+        switch (com.projects.readycheck.utils.ReadyCheckIntentDetector.classifyTime(
+            timeType, timeValue)) {
+          case UNREADABLE -> {
+            event.getMessage().reply("couldn't read that time, so nothing is set. try `r in 30`, "
+                + "`r in 1h30m`, `r at 9` or `r at 9:30pm` (up to 24 hours out)")
+                .mentionRepliedUser(false).queue();
+            return;
+          }
+          case NOT_A_TIME -> {
+            if (rTrigger != null) {
+              handleBotMention(event, rTrigger.text(), rTrigger.model());
+            }
+            return;
+          }
+          default -> { }
         }
       }
       handleRMessage(event, timeType, timeValue);
@@ -447,6 +459,7 @@ public final class MessageListener extends ListenerAdapter {
     // in favor of the start_coding_session flow.
     RebuildSummaryReporter.recordRebuildRequest(event.getChannel().getId(), userId, "");
     event.getMessage().addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("🔧"))
+        // On purpose not exitWhenIdle: "ree" is also how a stuck bot gets restarted.
         .queue(ok -> System.exit(42), err -> System.exit(42));
   }
 
@@ -612,7 +625,8 @@ public final class MessageListener extends ListenerAdapter {
       return false;
     }
     final String trimmed = content.trim();
-    return parseRTrigger(trimmed) != null && !R_PATTERN.matcher(trimmed).matches();
+    return parseRTrigger(trimmed) != null && !R_PATTERN.matcher(
+        com.projects.readycheck.utils.ReadyCheckIntentDetector.normalizeReady(trimmed)).matches();
   }
 
   /** Ready-check arguments for a replayed message; timeType null means a bare "r". */
@@ -637,7 +651,8 @@ public final class MessageListener extends ListenerAdapter {
       final long remaining = minutes - Math.max(0, elapsed);
       return remaining >= 1 ? new ReadyReplay("in", String.valueOf(remaining)) : null;
     }
-    final Matcher m = R_PATTERN.matcher(trimmed);
+    final Matcher m = R_PATTERN.matcher(
+        com.projects.readycheck.utils.ReadyCheckIntentDetector.normalizeReady(trimmed));
     if (m.matches() && m.group(1) == null) {
       return new ReadyReplay(null, null);
     }
@@ -919,6 +934,13 @@ public final class MessageListener extends ListenerAdapter {
           }
         }
 
+        final String readyStatus = event.isFromGuild() ? ReadyCheckManager.statusLine(
+            event.getGuild().getId(), event.getChannel().getId(), event.getJDA()) : null;
+        if (readyStatus != null) {
+          conversationContext = (conversationContext == null || conversationContext.isEmpty())
+              ? readyStatus : conversationContext + "\n\n" + readyStatus;
+        }
+
         // House rules from rules/*.md (e.g. the Wordle no-spoilers rule). Every turn, resumed too.
         conversationContext = com.projects.ai.RuleStore.inject(conversationContext, prompt);
 
@@ -1139,6 +1161,25 @@ public final class MessageListener extends ListenerAdapter {
     }
   }
 
+  /**
+   * One of R's own recent messages for the chat context, cards included. Cards (ready checks, match
+   * posts) and back-to-back posts used to be left out, so R denied things it had just posted.
+   */
+  static String ownPostLine(final String id, final String content,
+      final List<net.dv8tion.jda.api.entities.MessageEmbed> embeds) {
+    final StringBuilder sb = new StringBuilder(content);
+    for (final net.dv8tion.jda.api.entities.MessageEmbed e : embeds) {
+      sb.append(" [card: ").append(e.getTitle() == null ? "" : e.getTitle()).append(" - ")
+          .append(e.getDescription() == null ? "" : e.getDescription().replace('\n', ' '))
+          .append(']');
+    }
+    final String text = sb.toString().trim();
+    if (text.isEmpty()) {
+      return null;
+    }
+    return "Assistant [id:" + id + "]: " + (text.length() > 500 ? text.substring(0, 500) + "..." : text);
+  }
+
   private String buildConversationContext(final MessageReceivedEvent event) {
     try {
       final long selfId = event.getJDA().getSelfUser().getIdLong();
@@ -1187,10 +1228,10 @@ public final class MessageListener extends ListenerAdapter {
           continue;
         }
 
-        if (msg.getAuthor().getIdLong() == selfId && msg.getEmbeds().isEmpty() && !content.isEmpty()) {
-          if (!turns.isEmpty() && turns.get(turns.size() - 1).startsWith("User")) {
-            final String truncated = content.length() > 500 ? content.substring(0, 500) + "..." : content;
-            turns.add("Assistant [id:" + msg.getId() + "]: " + truncated);
+        if (msg.getAuthor().getIdLong() == selfId) {
+          final String own = ownPostLine(msg.getId(), content, msg.getEmbeds());
+          if (own != null) {
+            turns.add(own);
           }
         }
       }
@@ -1528,10 +1569,10 @@ public final class MessageListener extends ListenerAdapter {
           continue;
         }
 
-        if (msg.getAuthor().getIdLong() == selfIdLong && msg.getEmbeds().isEmpty() && !content.isEmpty()) {
-          if (!turns.isEmpty() && turns.get(turns.size() - 1).startsWith("User")) {
-            final String truncated = content.length() > 500 ? content.substring(0, 500) + "..." : content;
-            turns.add("Assistant [id:" + msg.getId() + "]: " + truncated);
+        if (msg.getAuthor().getIdLong() == selfIdLong) {
+          final String own = ownPostLine(msg.getId(), content, msg.getEmbeds());
+          if (own != null) {
+            turns.add(own);
           }
         }
       }
@@ -1954,7 +1995,10 @@ public final class MessageListener extends ListenerAdapter {
     final String existingId =
             ReadyCheckManager.findExistingReadyCheck(
                     event.getGuild().getId(), savedCheck, initiator.getId());
-    if (existingId != null) {
+    // Same people, but only if it was called here: "r" in one channel used to join another's check
+    // silently, with nothing showing where it was typed.
+    if (existingId != null && event.getChannel().getId().equals(
+        ReadyCheckManager.getActiveReadyCheck(existingId).getChannelId())) {
       ReadyCheckManager.ensureUserInReadyCheck(existingId, initiator.getId());
       handleExistingReadyCheck(existingId, initiator.getId(), timeType, timeValue, event);
       return;
@@ -2017,8 +2061,8 @@ public final class MessageListener extends ListenerAdapter {
         ReadyCheckManager.scheduleReadyAtSmart(readyCheckId, timeValue.trim(), userId, event.getJDA());
       }
     } catch (final Exception e) {
-      logger.debug("[text kept private]", e.getMessage());
-      ReadyCheckManager.markUserReady(readyCheckId, userId);
+      // Times are checked before a check is started, so this is unexpected: never guess "ready now".
+      logger.warn("Could not apply ready time '{}' for {}: {}", timeValue, userId, e.getMessage());
     }
   }
 

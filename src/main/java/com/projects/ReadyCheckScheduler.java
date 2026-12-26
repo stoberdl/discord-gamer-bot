@@ -62,8 +62,10 @@ public final class ReadyCheckScheduler {
       final JDA jda) {
     final ZoneId userZone = UserTimezone.getTimezone(userId);
     final LocalTime targetTime = ReadyCheckTimeParser.parseTargetTime(timeInput, userZone);
+    // Parsed first: an unreadable time throws above and leaves their pick alone.
+    ensureUserInTargets(readyCheck, userId);
     cancelExistingScheduledUser(readyCheck, userId);
-    readyCheck.getReadyUsers().remove(userId);
+    clearPick(readyCheck, userId);
 
     final Instant target = smartTarget(java.time.ZonedDateTime.now(userZone), targetTime);
     final ScheduledFuture<?> reminderFuture = scheduler.schedule(
@@ -253,13 +255,22 @@ public final class ReadyCheckScheduler {
     return anyChanges;
   }
 
+  /**
+   * Giving a time replaces an earlier Ready, Maybe or Pass. A leftover Maybe counted as ready and
+   * completed the check before the time came; a leftover Pass held it open for good.
+   */
+  private static void clearPick(final ReadyCheckManager.ReadyCheck readyCheck, final String userId) {
+    readyCheck.getReadyUsers().remove(userId);
+    readyCheck.getMaybeUsers().remove(userId);
+    readyCheck.getPassedUsers().remove(userId);
+  }
+
   private static void scheduleUserReady(
       final ReadyCheckManager.ReadyCheck readyCheck,
       final String userId,
       final Instant targetTime,
       final JDA jda) {
-    readyCheck.getReadyUsers().remove(userId);
-    readyCheck.getPassedUsers().remove(userId);
+    clearPick(readyCheck, userId);
 
     final ScheduledFuture<?> reminderFuture = scheduler.schedule(
         () -> sendReadyReminder(readyCheck.getId(), userId, jda),

@@ -194,6 +194,7 @@ Async part (`Thread.startVirtualThread`, `:1117`):
 14. Attachment metadata (`:1245-1258`): one `[Attachment: name - url]` line, or an `[Attachments (n): ...]` list,
     covering every attachment on *this* message.
 15. Tools: `BotChainStore.chainTools` for a bot, `AiConfig.getChatToolsFlag(user)` otherwise (owner: full incl.
+    Edit/Write/Bash/Agent; AI_TOOLS_FULL: +Bash; everyone: read/search + `mcp__discord`).
 16. **Session resume** (§4.7) -> `resumeSessionId`.
 17. Context (`:1294-1308`): `buildConversationContext(event)` (§4.8) always runs. For a **new** session only, it is
     prefixed with `loadMasterLog()` (`:1921-1940`), a reference paragraph pointing at `logs/master_log.md`, or null
@@ -509,3 +510,8 @@ returns. Only silence between tool calls counts as hung; a stuck tool is still b
   from `DmReplyStore.pendingUsers()`). `MessageListener.relayDmReply` resolves the origin with
   `MsgChannels.messageChannel`, so threads / voice-text / news channels work. Not covered: a
   message whose turn was killed by `re` while the bot stayed online (no restart, no catch-up).
+
+## Audit changes (2026-12-25)
+
+- The model sees the last 10 channel messages (was 5), its own cards and back-to-back posts included.
+- The DuckDuckGo MCP search is gone (it failed 8 of 8 calls). `WebSearch` is the search tool.

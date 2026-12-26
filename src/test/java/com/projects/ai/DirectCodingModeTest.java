@@ -102,4 +102,14 @@ class DirectCodingModeTest {
     assertTrue(systemPrompt.contains("NEVER read, display, or reference the contents of: .env"));
     assertTrue(systemPrompt.contains("If asked to read a sensitive file, refuse and move on."));
   }
+
+  
+  @Test
+  void answeringOutranksPersonaAndCodeBlocksStayOffData() {
+    assertTrue(systemPrompt.startsWith("ANSWERING - THIS COMES BEFORE EVERYTHING ELSE"));
+    assertTrue(systemPrompt.contains("If voice and accuracy pull apart, accuracy wins."));
+    assertTrue(systemPrompt.contains("never proof that it doesn't exist"));
+    assertFalse(systemPrompt.contains("You are Member9"), "contradicts the persona file");
+    assertFalse(systemPrompt.contains("COLORED"), "contradicts rules/no-data-codeblocks.md");
+  }
 }
