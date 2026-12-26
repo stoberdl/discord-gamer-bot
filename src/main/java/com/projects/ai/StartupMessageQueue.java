@@ -162,7 +162,8 @@ public final class StartupMessageQueue {
 
     for (final Message msg : history) {
       if (msg.getTimeCreated().isBefore(after)) {
-        break;      }
+        break; // everything past here is older still
+      }
       if (msg.getAuthor().isBot()) {
         continue;
       }
@@ -172,7 +173,8 @@ public final class StartupMessageQueue {
         found.add(msg);
         continue;
       }
-      if (answered.contains(msg.getId())) {
+      if (answered.contains(msg.getId()) || msg.getReactions().stream().anyMatch(r -> r.isSelf()
+          && r.getEmoji().getName().equals(MessageListener.DONE_TICK))) {
         continue;
       }
       final Message ref = msg.getReferencedMessage();
@@ -255,7 +257,8 @@ public final class StartupMessageQueue {
 
   private static void writeHeartbeat() {
     if (ChatRebuildTrigger.holdNewChats()) {
-      return;    }
+      return; // messages from here on are answered after the restart
+    }
     try {
       Files.createDirectories(HEARTBEAT.getParent());
       Files.writeString(HEARTBEAT, Instant.now().toString(), StandardCharsets.UTF_8);

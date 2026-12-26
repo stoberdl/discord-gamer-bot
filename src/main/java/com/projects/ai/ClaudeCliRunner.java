@@ -895,6 +895,13 @@ public final class ClaudeCliRunner {
     }
   }
 
+  private static final ThreadLocal<Boolean> ACTED = ThreadLocal.withInitial(() -> false);
+
+  /** True when this thread's last chat turn did something without a word about it. */
+  public static boolean actedSilently(final ChatTurn turn) {
+    return ACTED.get() && turn.postedIds().isEmpty() && (turn.text() == null || turn.text().isBlank());
+  }
+
   /** Tool calls of the turn that just finished on this thread, for {@link AnswerGate}. */
   private static final ThreadLocal<List<AnswerGate.ToolUse>> TURN_TOOLS =
       ThreadLocal.withInitial(List::of);
@@ -904,6 +911,7 @@ public final class ClaudeCliRunner {
       final String allowedTools, final String conversationContext,
       final String systemPromptOverride, final String resumeSessionId,
       final String userId, final String channelId, final String guildId) {
+    ACTED.set(false);
     final boolean recentLookup = AnswerGate.lookedUpRecently(resumeSessionId);
     ChatTurn turn = executeChatTurnInternal(message, model, allowedTools, conversationContext,
         systemPromptOverride, resumeSessionId, userId, channelId, guildId);
@@ -917,8 +925,9 @@ public final class ClaudeCliRunner {
       problem = turn.sessionId() == null || !answered(turn)
           ? null : AnswerGate.check(message, conversationContext, tools, turn.text(), recentLookup);
       // Something was already posted or changed: running it again could do it twice, so only label.
+      // LEFT_UNDONE is the exception: finishing the job is the whole point of that retry.
       if (problem == null || bounce == AnswerGate.MAX_BOUNCES || !turn.postedIds().isEmpty()
-          || AnswerGate.acted(tools)) {
+          || (AnswerGate.acted(tools) && problem != AnswerGate.Problem.LEFT_UNDONE)) {
         break;
       }
       logger.info("[GATE] {} after {} tool call(s), sending it back ({}/{})", problem, tools.size(),
@@ -938,6 +947,7 @@ public final class ClaudeCliRunner {
       turn = new ChatTurn(again.sessionId(), again.text(), posted);
     }
     AnswerGate.remember(turn.sessionId(), tools);
+    ACTED.set(AnswerGate.acted(tools));
     if (problem != null && answered(turn)) {
       logger.warn("[GATE] {}, posting with a label", problem);
       return new ChatTurn(turn.sessionId(), AnswerGate.labelled(ReplyFormat.clean(turn.text()),

@@ -280,7 +280,7 @@ public final class DiscordCommandExecutor {
           // === TOKEN STATS FOOTER ===
           case "token_footer" -> resultText = executeTokenFooter(cmd);
 
-          case "set_bot_avatar" -> resultText = executeSetBotAvatar(jda, cmd);
+          case "set_bot_avatar" -> resultText = executeSetBotAvatar(jda, cmd, owner);
           case "get_avatar" -> {
             final String avatarUrl = resolveAvatarUrl(jda, cmd);
             if (avatarUrl == null) {
@@ -2856,7 +2856,8 @@ public final class DiscordCommandExecutor {
 
   // ========== BOT AVATAR ==========
 
-  private static String executeSetBotAvatar(final JDA jda, final JsonObject cmd) {
+  private static String executeSetBotAvatar(final JDA jda, final JsonObject cmd,
+      final boolean owner) {
     if (!cmd.has("url")) return "[set_bot_avatar requires 'url']";
     String url = cmd.get("url").getAsString();
 
@@ -2882,7 +2883,8 @@ public final class DiscordCommandExecutor {
 
       com.projects.ReadyCheckManager.setManualAvatar(tmp);
       logger.info("Bot avatar set from URL: {}", url);
-      return null;
+      return owner && PersonaAvatar.adoptLive(tmp)
+          ? "[avatar set, and saved as this persona's picture]" : null;
     } catch (final Exception e) {
       logger.error("Failed to set bot avatar from URL: {}", url, e);
       return "[Failed to set bot avatar: " + e.getMessage() + "]";

@@ -1075,6 +1075,10 @@ public final class MessageListener extends ListenerAdapter {
 
         adoptLivePosts(event.getChannel(), turn.postedIds(), newSessionId,
             !result.hasText() || result.text().isBlank());
+        if (ClaudeCliRunner.actedSilently(turn)) {
+          event.getMessage().addReaction(
+              net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode(DONE_TICK)).queue(null, e -> { });
+        }
 
         // Queued last, so the agent's reply goes out before the JVM exits. No thread is
         // spawned: the edit, the reply and the rebuild notice all stay in this channel.
@@ -1341,6 +1345,9 @@ public final class MessageListener extends ListenerAdapter {
    * retry queue instead of posting the fallback gif - it gets re-sent for real
    * once session/weekly usage frees up.
    */
+  /** R's reaction for "done, nothing to say"; the catch-up scan counts it as an answer. */
+  public static final String DONE_TICK = "✅";
+
   /** REPLY TARGET block for a replayed message, or "" when it replied to nothing readable. */
   static String queuedReplyContext(final Message msg) {
     final Message ref = msg.getReferencedMessage();

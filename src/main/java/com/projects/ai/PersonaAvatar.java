@@ -207,6 +207,45 @@ public final class PersonaAvatar {
     applyAsync(personaName);
   }
 
+  
+  static boolean adoptLive(final File picture) {
+    return adoptLive(picture, PersonaRotation.activePersona(), DIR);
+  }
+
+  static synchronized boolean adoptLive(final File picture, final String persona, final Path dir) {
+    if (persona == null || picture.getName().endsWith(".gif")) {
+      return false;
+    }
+    File square = null;
+    try {
+      final var image = javax.imageio.ImageIO.read(picture);
+      if (image == null) {
+        return false;
+      }
+      loadState();
+      Files.createDirectories(dir);
+      square = File.createTempFile("face", ".png", dir.toFile());
+      if (!javax.imageio.ImageIO.write(image, "png", square)) {
+        return false;
+      }
+      Files.move(square.toPath(), dir.resolve(persona + ".png"),
+          java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+      // After the file is written, so the file never looks newer than the face that is up.
+      current = persona;
+      lastChange = Instant.now().plusSeconds(1);
+      pending = null;
+      saveState();
+      return true;
+    } catch (final Exception e) {
+      logger.warn("[PFP] live avatar not saved for {}: {}", persona, e.getMessage());
+      return false;
+    } finally {
+      if (square != null && square.exists() && !square.delete()) {
+        square.deleteOnExit();
+      }
+    }
+  }
+
   /** Test hook: reset the in-memory view without touching Discord. */
   static synchronized void resetForTest(final String wearing, final Instant changedAt) {
     stateLoaded = true;

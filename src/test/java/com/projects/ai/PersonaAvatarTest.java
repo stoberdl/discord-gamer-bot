@@ -164,4 +164,32 @@ class PersonaAvatarTest {
       out.delete();
     }
   }
+
+  
+  @org.junit.jupiter.api.Test
+  void aHandSetPictureIsSavedForThePersona(@org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir)
+      throws Exception {
+    final java.io.File pic = dir.resolve("new.png").toFile();
+    javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8, 8,
+        java.awt.image.BufferedImage.TYPE_INT_RGB), "png", pic);
+    final java.nio.file.Path state = java.nio.file.Paths.get(
+        com.projects.botconfig.AppPaths.PROJECT_DIR, "data", "persona_avatar_state.json");
+    final byte[] before = java.nio.file.Files.exists(state) ? java.nio.file.Files.readAllBytes(state) : null;
+    try {
+      org.junit.jupiter.api.Assertions.assertTrue(PersonaAvatar.adoptLive(pic, "riddim", dir));
+      final java.io.File saved = dir.resolve("riddim.png").toFile();
+      org.junit.jupiter.api.Assertions.assertTrue(saved.isFile());
+      org.junit.jupiter.api.Assertions.assertEquals("riddim", PersonaAvatar.currentForTest());
+      org.junit.jupiter.api.Assertions.assertFalse(
+          PersonaAvatar.imageChangedSince(saved, java.time.Instant.now().plusSeconds(1)));
+      org.junit.jupiter.api.Assertions.assertFalse(PersonaAvatar.adoptLive(pic, null, dir));
+    } finally {
+      if (before == null) {
+        java.nio.file.Files.deleteIfExists(state);
+      } else {
+        java.nio.file.Files.write(state, before);
+      }
+      PersonaAvatar.resetForTest(null, java.time.Instant.EPOCH);
+    }
+  }
 }

@@ -325,12 +325,15 @@ turns). It collects the turn's tool calls and holds the reply until `AnswerGate.
 | `GAVE_UP_EARLY` | "can't find" before 4 different lookups, or "doesn't exist" with no page opened |
 | `NOT_RECHECKED` | the person said it's wrong and nothing was looked up |
 | `NEVER_TRIED` | "I can't" with no tool call |
+| `LEFT_UNDONE` | asked to do something, it did part and asked leave for the rest ("say the word") |
 | `CLAIMED_NOT_DONE` | "done" with no tool call and no `%%CMD` |
 
 A failing reply goes back to the same session with the reason, once (each retry costs plan usage). If it still fails it is
 posted with a small `-# ⚠️` line, never silently. A short follow-up may rest on a page opened in the
 same session in the last 15 minutes. Wordle, image requests and secrets are exempt. Log tag: `[GATE]`.
 
+A turn that already posted, edited or ran an action is only labelled, never run again (except
+`LEFT_UNDONE`). A turn that acted and said nothing gets a ✅ on the message, which the catch-up scan
 the question and the draft, because another person's turn may have used the session in between.
 
 Limits: it checks that work happened, not that the answer is true. Posts made live through the

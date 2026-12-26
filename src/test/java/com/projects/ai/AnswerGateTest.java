@@ -133,7 +133,7 @@ class AnswerGateTest {
   @Test
   void turnsThatActedAreNotRunAgain() {
     assertTrue(AnswerGate.acted(List.of(new ToolUse("Edit", "{}"))));
-    assertTrue(AnswerGate.acted(List.of(new ToolUse("Bash", "{\"command\":\"discord cmd '{}'\"}"))));
+    assertTrue(AnswerGate.acted(List.of(new ToolUse("Bash", "{\"command\":\"discord run '{}'\"}"))));
     assertFalse(AnswerGate.acted(List.of(S1, F1, new ToolUse("Bash", "{\"command\":\"curl -s https://x.org\"}"))));
     final String b = AnswerGate.bounce(Problem.NOT_LOOKED_UP, "[from bob] when?", "june");
     assertTrue(b.contains("\"when?\"") && b.contains("\"june\""), "someone else's turn may sit between");
@@ -143,5 +143,27 @@ class AnswerGateTest {
   void theRestartCheckPromptIsRecognised() {
     assertTrue(RebuildResume.prompt(new RebuildResume.Pending("c", "m", "u", "s", "x", "r", 0, 0L, "o"))
         .startsWith(RebuildResume.RESUME_PREFIX));
+  }
+
+  
+  @Test
+  void halfAJobIsSentBack() {
+    assertEquals(Problem.LEFT_UNDONE, check("set ur new pfp when the rate limit is available",
+        "new face up. Say di word and mi swap dat file too", new ToolUse("mcp__discord__discord", "{}")));
+    assertNull(check("set ur new pfp", "new face up, saved too", F1));
+  }
+
+  @Test
+  void discordActionsCountAsActing() {
+    for (final String in : new String[] {
+        "{\"sub\": \"run\", \"args\": [\"{\\\"action\\\":\\\"set_bot_avatar\\\"}\"]}"}) {
+      assertTrue(AnswerGate.acted(List.of(new ToolUse("mcp__discord__discord", in))));
+    }
+    assertTrue(AnswerGate.acted(List.of(new ToolUse("Bash",
+        "{\"command\":\"discord run '{\\\"action\\\":\\\"set_nickname\\\"}'\"}"))));
+    assertFalse(AnswerGate.acted(List.of(new ToolUse("Bash",
+        "{\"command\":\"discord run '{\\\"action\\\":\\\"query_audit_log\\\"}'\"}"))));
+    assertFalse(AnswerGate.acted(List.of(new ToolUse("mcp__discord__discord",
+        "{\"sub\":\"history\",\"args\":[\"5\"]}"))));
   }
 }

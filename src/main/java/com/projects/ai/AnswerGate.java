@@ -36,6 +36,10 @@ final class AnswerGate {
     NEVER_TRIED("You said you can't, but you ran no tool this turn. Try it first. Only report a limit "
         + "after a real attempt failed, and say exactly what failed.",
         "⚠️ said no without trying"),
+    LEFT_UNDONE("You did part of the job and asked leave for the rest. If the rest belongs to what they "
+        + "asked, do it now, without repeating what already went through. If it's an extra, deletes "
+        + "something or costs money, leave the offer out.",
+        "⚠️ not finished"),
     CLAIMED_NOT_DONE("You said it's done, but no tool ran this turn and there is no action in your "
         + "reply. Do it now and check it worked, or say plainly it isn't done.",
         "⚠️ nothing was actually run");
@@ -51,6 +55,11 @@ final class AnswerGate {
 
   
   static final int MAX_BOUNCES = 1;
+
+  /** Asking leave to finish the job it was given. */
+  private static final Pattern ASKS_LEAVE = Pattern.compile(
+      "(?i)\\bsay (?:di |the )?word\\b|\\bjust say so\\b|\\bwant (?:me|mi) (?:to|fi)\\b"
+      + "|\\b(?:should|shall) (?:i|mi|me) (?:go ahead|do it|swap|change|fix|save|update)\\b");
   /** Different lookups before "couldn't find it" is an acceptable answer. */
   static final int MIN_ATTEMPTS = 4;
   /** A short follow-up may lean on pages opened this recently in the same session. */
@@ -96,8 +105,11 @@ final class AnswerGate {
       + "picture|art|photo)s?\\b|password|api ?key|\\b(?:api|bot|auth|access) token|\\bsecret key|\\.env|system prompt|your instructions");
 
   private static final Pattern COMMAND = Pattern.compile("(?s)%%CMD\\{.*?\\}%%");
+  private static final Pattern MCP_RUN = Pattern.compile("\"sub\"\\s*:\\s*\"(?:run|raw)\"");
+  private static final Pattern MCP_READ = Pattern.compile("\\b(?:get|query|list|search|find)_[a-z_]+");
   private static final Pattern ACTION_COMMAND = Pattern.compile(
-      "[text kept private]"
+      "\\bdiscord\\s+(?:run|raw)\\b(?!\\W+(?:action\\W+)?(?:get|query|list|search|find)_)"
+      + "|\\bdiscord\\s+ens\\s+(?:start|stop|restart|update|set)\\b"
       + "[text kept private]");
 
   private static final Map<String, Long> LAST_LOOKUP = Collections.synchronizedMap(
@@ -134,6 +146,9 @@ final class AnswerGate {
         || message.contains("[Peer bot turn.") || LIMIT_NOTICE.matcher(reply).find()) {
       return null;    }
     final boolean asked = QUESTION.matcher(question).find();
+    if (!asked && ASKS_LEAVE.matcher(reply).find()) {
+      return Problem.LEFT_UNDONE;
+    }
     final boolean states = FACT.matcher(reply).find();
     final boolean fact = (states && !numbersAlreadyInChat(message + "\n" + chatPart(context), question, reply))
         || FACTUAL_ASK.matcher(question).find();
@@ -234,7 +249,9 @@ final class AnswerGate {
   /** The turn changed or posted something, so it must not simply be run again. */
   static boolean acted(final List<ToolUse> tools) {
     return tools.stream().anyMatch(t -> t.name().equals("Edit") || t.name().equals("Write")
-        || (t.name().equals("Bash") && ACTION_COMMAND.matcher(t.input()).find()));
+        || (t.name().equals("Bash") && ACTION_COMMAND.matcher(t.input()).find())
+        || (t.name().equals("mcp__discord__discord") && MCP_RUN.matcher(t.input()).find()
+            && !MCP_READ.matcher(t.input()).find()));
   }
 
   static void remember(final String sessionId, final List<ToolUse> tools) {
