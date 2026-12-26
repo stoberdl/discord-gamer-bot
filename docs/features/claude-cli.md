@@ -325,6 +325,7 @@ turns). It collects the turn's tool calls and holds the reply until `AnswerGate.
 | `NEVER_TRIED` | "I can't" with no tool call |
 | `CLAIMED_NOT_DONE` | "done" with no tool call and no `%%CMD` |
 
+A failing reply goes back to the same session with the reason, once (each retry costs plan usage). If it still fails it is
 posted with a small `-# ⚠️` line, never silently. A short follow-up may rest on a page opened in the
 same session in the last 15 minutes. Wordle, image requests and secrets are exempt. Log tag: `[GATE]`.
 

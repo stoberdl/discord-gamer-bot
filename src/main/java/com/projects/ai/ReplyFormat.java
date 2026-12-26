@@ -44,7 +44,21 @@ final class ReplyFormat {
     return sb.append(dashes(out.substring(from))).toString();
   }
 
+  /** Links and command blocks are left exactly as written. */
+  private static final Pattern VERBATIM = Pattern.compile("(?s)%%CMD\\{.*?\\}%%|https?://\\S+");
+
   private static String dashes(final String s) {
+    final StringBuilder sb = new StringBuilder();
+    final Matcher m = VERBATIM.matcher(s);
+    int from = 0;
+    while (m.find()) {
+      sb.append(plainDashes(s.substring(from, m.start()))).append(m.group());
+      from = m.end();
+    }
+    return sb.append(plainDashes(s.substring(from))).toString();
+  }
+
+  private static String plainDashes(final String s) {
     return s.replaceAll("(?<=\\d)[\\u2013\\u2014](?=\\d)", "-")
         .replaceAll("[ \\t]*\\u2014[ \\t]*", " - ").replace('\u2013', '-');
   }

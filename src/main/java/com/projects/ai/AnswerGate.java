@@ -6,7 +6,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-
+/**
+ * Checks a finished chat answer against what the turn actually did, before anything is posted.
+ *
+ *
+ * <p>Pure functions over (question, tools, reply), so every decision has a test.
+ */
 final class AnswerGate {
 
   /** One tool call of the turn: its name and its arguments as JSON text. */
@@ -44,7 +49,8 @@ final class AnswerGate {
     }
   }
 
-  static final int MAX_BOUNCES = 2;
+  
+  static final int MAX_BOUNCES = 1;
   /** Different lookups before "couldn't find it" is an acceptable answer. */
   static final int MIN_ATTEMPTS = 4;
   /** A short follow-up may lean on pages opened this recently in the same session. */

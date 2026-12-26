@@ -27,6 +27,8 @@ class ReplyFormatTest {
     assertEquals("a - b, 3-1", ReplyFormat.clean("a \u2014 b, 3\u20131"));
     assertEquals("```java\nx = \"\u2014\";\n```", ReplyFormat.clean("```java\nx = \"\u2014\";\n```"));
     assertEquals("yo it out", ReplyFormat.clean("It is out.\n\nIn character: yo it out"));
+    final String link = "https://x.org/2026\u201327 %%CMD{\"name\":\"a \u2014 b\"}%%";
+    assertEquals(link, ReplyFormat.clean(link));
     assertEquals("", ReplyFormat.clean(""));
   }
 }
