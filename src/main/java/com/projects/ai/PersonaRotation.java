@@ -94,8 +94,11 @@ public final class PersonaRotation {
     logger.info("[PERSONA] active persona for today: {}", activePersona());
     final long delay = secondsUntilNextRotation(ZonedDateTime.now(ZONE));
     logger.info("[PERSONA] next rotation in {}h {}m", delay / 3600, (delay % 3600) / 60);
-    SCHEDULER.scheduleAtFixedRate(
-        PersonaRotation::rotate, delay, TimeUnit.DAYS.toSeconds(1), TimeUnit.SECONDS);
+    PersonaAvatar.applyAsync(activePersona());
+    SCHEDULER.scheduleAtFixedRate(() -> {
+      rotate();
+      PersonaAvatar.applyAsync(activePersona());
+    }, delay, TimeUnit.DAYS.toSeconds(1), TimeUnit.SECONDS);
   }
 
   /** Seconds from {@code now} to the next {@link #ROTATE_HOUR}:00 in server-local time. */
