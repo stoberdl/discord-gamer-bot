@@ -51,7 +51,8 @@ public final class ChatRebuildTrigger {
    */
   public static String snapshot(final String userId) {
     if (userId == null || !AiConfig.canEdit(userId)) {
-      return null;    }
+      return null; // only users who actually hold Edit/Write can have changed anything
+    }
     final List<String> diffArgs = new ArrayList<>(List.of("diff", "HEAD", "--"));
     diffArgs.addAll(SOURCE_PATHS);
     final List<String> untrackedArgs =
@@ -82,7 +83,8 @@ public final class ChatRebuildTrigger {
       }
       return sb.toString();
     } catch (final NoSuchAlgorithmException e) {
-      return Integer.toHexString(payload.hashCode());    }
+      return Integer.toHexString(payload.hashCode()); // SHA-256 is always present; belt and braces
+    }
   }
 
   /** True only when both fingerprints were taken and they differ. */
@@ -123,11 +125,24 @@ public final class ChatRebuildTrigger {
     exitWhenIdle(userId);
   }
 
-  
-  static final long MAX_DRAIN_MS = TimeUnit.MINUTES.toMillis(10);
+  /** Longest a restart waits for answers still being written: a turn may run 20 minutes. */
+  static final long MAX_DRAIN_MS = TimeUnit.MINUTES.toMillis(25);
 
   private static final java.util.concurrent.atomic.AtomicBoolean EXITING =
       new java.util.concurrent.atomic.AtomicBoolean();
+  private static volatile long exitRequestedMs;
+
+  /** After this long, steady chat may no longer push the restart back. */
+  static final long HOLD_AFTER_MS = TimeUnit.MINUTES.toMillis(3);
+
+  /**
+   * True while a restart has waited long enough that new channel messages should be left for
+   * {@link StartupMessageQueue}, which answers them right after the restart. Its "last alive" stamp
+   * stops moving at the same moment, so the scan starts from here.
+   */
+  public static boolean holdNewChats() {
+    return EXITING.get() && System.currentTimeMillis() - exitRequestedMs > HOLD_AFTER_MS;
+  }
 
   
   public static void exitWhenIdle(final String userId) {
@@ -135,6 +150,7 @@ public final class ChatRebuildTrigger {
       logger.info("[CHAT-REBUILD] restart already waiting, request from {} joins it", userId);
       return;
     }
+    exitRequestedMs = System.currentTimeMillis();
     Thread.ofPlatform().name("rebuild-drain").start(() -> {
       if (!awaitIdle(ClaudeCliRunner::activeChatTurns, MAX_DRAIN_MS, 1000,
           REPLY_GRACE_SECONDS * 1000)) {

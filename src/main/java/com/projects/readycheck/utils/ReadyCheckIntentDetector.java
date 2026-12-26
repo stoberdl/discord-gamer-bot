@@ -93,8 +93,13 @@ public final class ReadyCheckIntentDetector {
       return null;
     }
     final String trimmed = message.trim();
+    if (TIMED_READY.matcher(trimmed).matches()) {
+      return trimmed.replaceFirst("[!.\\s]+$", ""); // "r at 9!!" is "r at 9"
+    }
     return BARE_READY.matcher(trimmed).matches() ? "r" : trimmed;
   }
+
+  private static final Pattern TIMED_READY = Pattern.compile("(?is)^r\\s+(?:in|at)\\s.*[!.]\\s*$");
 
   /** What to do with the value of "r in X" / "r at X". */
   public enum TimeKind { TIME, UNREADABLE, NOT_A_TIME }

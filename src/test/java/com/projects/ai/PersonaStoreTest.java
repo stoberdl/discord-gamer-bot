@@ -527,7 +527,7 @@ class PersonaStoreTest {
   
   @Test
   void personaFilesStayInsideTheCapAndNeverTeachRefusing() throws IOException {
-    for (final String name : List.of("peon", "riddim")) {
+    for (final String name : PersonaStore.available()) {
       final String body = Files.readString(DIR.resolve(name + ".md"));
       assertTrue(body.length() <= PersonaRefine.MAX_CHARS, name + " is " + body.length());
       assertFalse(body.contains("refusal"), name);

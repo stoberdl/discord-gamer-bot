@@ -393,8 +393,12 @@ public final class ReadyCheckScheduler {
     readyCheck.getTargetUsers().add(userId);
   }
 
-  private static boolean isUserAlreadyProcessed(final ReadyCheckManager.ReadyCheck readyCheck, final String userId) {
-    return readyCheck.getReadyUsers().contains(userId) || readyCheck.getPassedUsers().contains(userId) || readyCheck.getMaybeUsers().contains(userId);
+  /**
+   * Someone who gave a time is left alone until it comes: "r in 30" typed while sitting in voice used
+   * to be marked ready by the next one-minute tick. The reminder itself readies voice users.
+   */
+  static boolean isUserAlreadyProcessed(final ReadyCheckManager.ReadyCheck readyCheck, final String userId) {
+    return readyCheck.getScheduledUsers().containsKey(userId) || readyCheck.getReadyUsers().contains(userId) || readyCheck.getPassedUsers().contains(userId) || readyCheck.getMaybeUsers().contains(userId);
   }
 
   private static boolean shouldAutoReadyUserInVoice(final Member member) {

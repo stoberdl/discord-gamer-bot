@@ -103,7 +103,7 @@ public final class PersonaRefine {
       return "audit notes (dates, counts) written into the persona";
     }
     final boolean oversized = before.length() > MAX_CHARS;
-    if (after.length() > MAX_CHARS && (!oversized || after.length() >= before.length())) {
+    if (after.length() > MAX_CHARS && (!oversized || after.length() > before.length() * 0.85)) {
       return "over the " + MAX_CHARS + " char cap: " + before.length() + " to " + after.length();
     }
     // An oversized file is allowed to come down to the cap in one night.

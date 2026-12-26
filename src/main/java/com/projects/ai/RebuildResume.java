@@ -97,8 +97,11 @@ public final class RebuildResume {
   }
 
   /** The prompt for the continuation turn. */
+  /** Start of the "check your rebuild" prompt; AnswerGate leaves those turns alone. */
+  static final String RESUME_PREFIX = "[system: the bot just restarted";
+
   public static String prompt(final Pending p) {
-    return "[text kept private]"
+    return RESUME_PREFIX + " after the rebuild your last turn triggered. Outcome: "
         + p.outcome() + ". You are now running on that build. Continue the task the user asked "
         + "for (\"" + p.request() + "\"): actually verify the change works on the live bot "
         + "(journalctl -u gamer-bot -n 300 --no-pager, run or exercise what you changed) and "

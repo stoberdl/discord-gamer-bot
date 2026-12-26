@@ -119,7 +119,8 @@ class DiscordSetReadyCheckTest {
       when(guild.getMemberById(REQUESTER_ID)).thenReturn(requester);
       when(guild.getMemberById(USER_A)).thenReturn(userA);
       when(guild.getMemberById(BOT_ID)).thenReturn(bot);
-      when(guild.getMemberById(USER_B)).thenReturn(null);
+      when(guild.getMemberById(USER_B)).thenReturn(null); // left the server
+
       final List<Member> result =
           callMembersFromIds(guild, List.of(REQUESTER_ID, USER_A, BOT_ID, USER_B), requester);
 
@@ -199,11 +200,15 @@ class DiscordSetReadyCheckTest {
     }
 
     @Test
-    @DisplayName("[text kept private]")
+    @DisplayName("No time, or a time just now, means no timer")
     void noTimer() {
       assertNull(DiscordCommandExecutor.readyTimerMinutes(new JsonObject(), REQUESTER_ID, now));
       assertNull(DiscordCommandExecutor.readyTimerMinutes(
-          withTime("2026-10-17T13:00:00-04:00"), REQUESTER_ID, now));
+          withTime("2026-10-17T13:21:00-04:00"), REQUESTER_ID, now));
+      // Well past means the model got the date or am/pm wrong: an error, never "ready now".
+      org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+          () -> DiscordCommandExecutor.readyTimerMinutes(
+              withTime("2026-10-17T13:00:00-04:00"), REQUESTER_ID, now));
     }
   }
 }

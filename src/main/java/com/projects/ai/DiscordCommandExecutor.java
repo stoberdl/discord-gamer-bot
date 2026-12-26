@@ -2097,7 +2097,7 @@ public final class DiscordCommandExecutor {
     return base;
   }
 
-  
+  /** Whole minutes from now until the command's time, or null for no time / right now. */
   static Long readyTimerMinutes(final JsonObject cmd, final String userId, final OffsetDateTime now) {
     if (!cmd.has("time") || cmd.get("time").getAsString().isBlank()) {
       return null;
@@ -2106,6 +2106,10 @@ public final class DiscordCommandExecutor {
     final long minutes = Math.round(secs / 60.0);
     if (minutes > 1440) {
       throw new IllegalArgumentException("more than 24 hours ahead");
+    }
+    if (minutes < -2) {
+      // Null means "ready now", which is never what a wrong date or am/pm meant.
+      throw new IllegalArgumentException("that time is already past");
     }
     return minutes >= 1 ? minutes : null;
   }

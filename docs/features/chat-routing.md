@@ -23,6 +23,7 @@ if the turn changed code.
 | `src/main/java/com/projects/ai/DmReplyStore.java` | `data/dm_reply_origins.json`: where each `dm_user` DM came from, so the user's DM reply is relayed back. |
 | `src/main/java/com/projects/ai/JailbreakFilter.java` | Six labelled regex rules plus a WARN log line for each trip (mirrored to the logs channel). |
 | `src/main/java/com/projects/ai/OpSecFilter.java` | Regex detector for addresses, school/neighbourhood, empty-home schedules, and name+location. |
+| `src/main/java/com/projects/ai/FlairWordList.java` | Supabase-backed list (max 100) of words that replace "flair" in every reply at send time. |
 | `src/main/java/com/projects/ai/QueueEmoji.java` | `:patrick:` queue-marker emoji: find, or create from the bundled `/patrick_queue.png`. |
 | `src/main/java/com/projects/ai/FallbackGif.java` | Random sleeping-Frieren `send_gif` CMD carrying a `"fallback":true` marker; `isFallback` detects it. |
 | `src/main/java/com/projects/ai/TokenStatsFooter.java` | Optional `-# tokens: msg · convo · context` line, toggled by `data/token_footer.json`. |
@@ -34,6 +35,8 @@ if the turn changed code.
 | `data/dm_reply_origins.json` | DmReplyStore persistence. |
 | `data/token_footer.json` | `{"enabled":true\|false}`. Currently `true` on this host. |
 | `logs/master_log.md` | Long-term memory. Never inlined; only referenced by `loadMasterLog()`. |
+| Supabase table `flair_words` | FlairWordList persistence (`SupabasePersistence.loadFlairWords/saveFlairWord/deleteFlairWord`). |
+| Tests: `src/test/java/com/projects/listeners/{RTriggerPrefixTest,ChatModelChoiceTest,ForwardedMessageTest,MessageListenerPeerbotReviewTest,SlashTannerResumeTest}.java`, `src/test/java/com/projects/ai/{BotChainStoreTest,ChatSessionStoreTest,ChatRebuildTriggerTest,JailbreakFilterTest,OpSecFilterTest,ServerContextBuilderTest,TokenStatsFooterTest}.java` | See §9. |
 
 Neighbouring docs: [ready-check.md](ready-check.md) (the `r` ready-check branch, `handleRMessage`
 and below), [claude-cli.md](claude-cli.md) (`runChatTurn`, `run`, models, tool lists,
@@ -52,7 +55,9 @@ usage/limits), [discord-tools.md](discord-tools.md) (`DiscordCommandExecutor.par
 | Usage-limit retry | `ClaudeUsageMonitor.enqueueRetry(msgId, () -> processQueuedMention(...))` from `:1657`, `:1712`, `:1772` |
 | `:patrick:` reaction removed (cancels queued reply) | `ReactionListener.onMessageReactionRemove` (`ReactionListener.java:91-110`) -> `ClaudeUsageMonitor.cancel` |
 | `dm_user` CMD records DM origin | `DiscordCommandExecutor.executeDmUser` -> `DmReplyStore.record` (`DiscordCommandExecutor.java:633`) |
+| `flair_add_word` / `flair_remove_word` / `flair_list_words` CMDs, `/flair add` slash | `DiscordCommandExecutor.java:1797-1822`, `CommandListener.java:505` |
 | `token_footer` CMD | `DiscordCommandExecutor.java:1824-1831` |
+| Flair list load at startup | `Bot.java:88` |
 | Message delete / bulk delete | `MessageDeleteListener.java:14-22` |
 
 ## 4. Paths
@@ -121,6 +126,8 @@ First match wins (`:294-453`):
 | 1b | Thread, no in-memory session, non-blank, `CodingFlow.resumeFromMessage(...)` true | Resumed; return. |
 | 3 | exactly `re` (case-insensitive) | `handleStopClaudes` (`:494-507`): gated by `canRebuild`, otherwise "nope". `ClaudeStreamSession.closeAll()` + `ClaudeCliRunner.stopAllRunning()`, then reports counts. |
 | 4 | `startsWith("ree")` (case-**sensitive**) | `handleRebuild` (`:515-531`): `canRebuild` or "nope". Records the rebuild request, reacts 🔧, then `System.exit(42)` on success or failure of the reaction. |
+| 5 | `!daily-test` from 100000000000000001 | `DailyMessageScheduler.triggerNow` + "daily message triggered ✅". |
+| 6 | `!rename-channels...` from 100000000000000001 | `handleRenameChannels` (§4.13). |
 | 7 | Reply to an R message that has a recorded session (`ChatSessionStore.get(ref.id)`) | `handleBotMention(event)`. |
 | 9 | `ChatSessionStore.hasPendingAsk(channel, user)` | `handleBotMention(event)`. The user's next message counts as the answer. |
 | 10 | @-mentions R | `handleBotMention(event)`. |
@@ -204,6 +211,7 @@ Async part (`Thread.startVirtualThread`, `:1117`):
     sessions are multi-user.
 19. `preEditFingerprint = ChatRebuildTrigger.snapshot(user)` (§4.10). This is null unless the user is the owner.
 20. `ClaudeCallLog.mark(USER, "mention", channel, user)`, then **hand-off**: `ClaudeCliRunner.runChatTurn(finalPrompt, model,
+    tools, context, user, resumeSessionId, flair ? FLAIR_OVERRIDE_PROMPT : null, channelId, guildId)` returns
     `ChatTurn(sessionId, text)`. Persona pick, avatar swap, the bridge token, `PersonaStore.bind` and
     `TokenStatsFooter.record` all happen inside the runner. See [claude-cli.md](claude-cli.md). On a non-zero
     exit the runner returns `FallbackGif.command()` with the *resume* id. On timeout it returns "Request timed
@@ -216,6 +224,8 @@ Async part (`Thread.startVirtualThread`, `:1117`):
     reply (ping off), mapping the embed's id to the session. Return. The rest of the reply text (and any CMDs) is
     **discarded**. If the JSON is invalid, the reply falls through to normal handling with the raw `%%ASK` text in it.
 24. `DiscordCommandExecutor.parseAndExecute(botInvoked ? stripCommands(resp) : resp, jda, channel, member,
+    msgId)` runs the CMDs and returns `Result`. Inside it, after the CMDs, `FlairWordList.applySubstitution`
+    replaces every whole-word `flair` with a random list word (`DiscordCommandExecutor.java:317`), then URL embeds
     are suppressed. See [discord-tools.md](discord-tools.md).
 25. Output order: image files (deleted after upload), then gif URLs (each its own message; this is how the fallback
     gif is posted), then embeds.
@@ -225,6 +235,7 @@ Async part (`Thread.startVirtualThread`, `:1117`):
       (first person + past-tense change verb + code noun within 60 chars), R logs WARN `[TRIPWIRE]` and appends
       `-# ⚠️ this claims a code change but nothing changed on disk ...`.
     - `PersonaStore.appendPersonaFooter(text, session)`: emoji resolution, then the token-stats line if on, then
+    - `ConversationLogger.logResponse(text, model[/flair])`.
     - `sendChunked` (§4.15).
 28. If `rebuildNow` -> `ChatRebuildTrigger.fireAfterReply(channel, user, "<name>: <mentionText>")`.
 29. `finally`: stop typing and delete the temp image.
@@ -291,6 +302,7 @@ Typing stops and the temp file is deleted, but the user gets no reply.
 7. Finally it removes R's `:patrick:` reaction (`QueueEmoji.find`).
 
 What a queued reply does *not* do, unlike a live one: jailbreak check, `o/f/u/t` prefix and forced-model handling,
+`flair ` override, reply-target/forward/X/link context, image vision, the `%%ASK` handling, `putChannelSession`,
 `ChatSessionStore.put` of sent ids (so replying to a queued answer will not resume it), `seedReactions`, the
 tripwire, or the ChatRebuildTrigger backstop. A `rebuild` CMD in it is ignored. The test
 `TokenStatsFooterTest.queuedMentionPathCarriesSessionForFooter` pins that this path uses `runChatTurn` and
@@ -384,6 +396,7 @@ calls appear as `PROGRAMMATIC/unattributed`.
 | `BotChainStore.LAST_HUMAN` | `ConcurrentHashMap` channel -> (user, at); entries never removed | memory |
 | `BotChainStore` config | `volatile` fields read from env at class init | process |
 | `TokenStatsFooter.enabled` / `LINES` | static Boolean under `synchronized`, lazy from `data/token_footer.json`; `ConcurrentHashMap` session -> rendered line, never evicted | flag persisted; lines in memory |
+| `FlairWordList.words` | `CopyOnWriteArrayList`; add/remove are check-then-act and not atomic | Supabase `flair_words`, loaded once at startup |
 | `DmReplyStore` | `synchronized` static load-modify-save of `data/dm_reply_origins.json` `{userId: {channelId, messageId}}` (one per user, newest wins) | survives restart |
 | `UserTokenStore` | `synchronized` load-modify-save of `logs/user_tokens.json` `{userId: {tokens, cost, requests}}` | survives restart |
 | `ConversationLogger` | unsynchronized `Files.writeString(..., APPEND)` | daily files |
@@ -416,6 +429,7 @@ pre-restart R message falls through the ladder: the session lookup at row 7 fail
   Messages for op-sec), reactions, typing.
 - **claude CLI** via `ClaudeCliRunner.runChatTurn` / `run` ([claude-cli.md](claude-cli.md)).
 - **CcquotaTracker / ClaudeUsageMonitor / ClaudeSessionLimitManager** for usage gating.
+- **Supabase** `flair_words` (REST via `SupabasePersistence`).
 - **git** on PATH (ChatRebuildTrigger).
 
 ## 8. Invariants & gotchas
@@ -437,6 +451,7 @@ pre-restart R message falls through the ladder: the session lookup at row 7 fail
 - **Human activity forgives the cap**: "the cap only makes sense if a person can lift it" (`BotChainStore.java:212-214`).
 - **Coding threads interrupt, never queue** (`:301-305`).
 - **The tripwire** exists because the bot claimed code changes when none happened ("You changed code but never
+  started a coding session… what", `:1409-1412`).
 - **FallbackGif detection goes only through the `"fallback":true` marker.** The URL is random, so never substring-match
   a gif URL (`FallbackGif.java:9-14`).
 - **Op-sec runs first on every guild message**, before routing, with no LLM call (`OpSecFilter.java:6-15`). The
@@ -451,6 +466,7 @@ pre-restart R message falls through the ladder: the session lookup at row 7 fail
 - `ChatModelChoiceTest`: chain override = opus-high beats prefixes; `o/u/t/f` prefixes and stripping.
 - `ForwardedMessageTest`: text, attachment-only (image surfaced), embed, multi-snapshot ordering, FORWARD ref
   without snapshots, normal message.
+- `MessageListenerPeerbotReviewTest`: `isVerificationRequest` positives/negatives/null.
 - `BotChainStoreTest`: allowlist, turn cap + hard stop, human reset, duplicate stop, CMD stripping + CHAIN_TOOLS,
   kill phrase, cooldown, ADJOURNED/ADJOURN, ADJOURN_NOTE, opener restart, sponsor-based Bash + expiry.
 - `ChatSessionStoreTest`: channel session put/get/latest/null-safety, pending ask consumed once, msg->session.
@@ -466,6 +482,7 @@ pre-restart R message falls through the ladder: the session lookup at row 7 fail
 **Gaps:** nothing exercises `onMessageReceived` routing order, `handleBotMention` prompt assembly (reply target,
 forward block, image fallback), `handleAiChat` (resume precedence, the `%%ASK` path, tripwire, chunking,
 `seedReactions`), `processQueuedMention` behaviour, `handleDmReply`/`DmReplyStore`, `ConversationLogger`
+(including `findMessageById`), `FlairWordList`, `QueueEmoji`, `FallbackGif`, `UserTokenStore`, `ClaudeCallLog`, or
 `MessageDeleteListener`. There are no OpSecFilter negative tests for "N <words> lane/way" phrasing (see below).
 
 ## Live posts and optional final reply (2026-10-28)
@@ -482,9 +499,11 @@ forward block, image fallback), `handleAiChat` (resume precedence, the `%%ASK` p
 ## Hung live process
 `ChatStreamPool.awaitTurn` polls every 5s and abandons a live turn after `STALL_MS` (4 min) with no
 stream output (instead of the full 20 min `TIMEOUT_SECONDS`), then interrupts + closes the process so
+the per-session queue frees. Requested by owner 2026-10-28.
 The stall check is skipped while a tool call is in flight (`ClaudeStreamSession.isToolRunning`:
 tool_use seen, its tool_result not yet), because a long Bash/build/ens update prints nothing until it
 returns. Only silence between tool calls counts as hung; a stuck tool is still bounded by the 20 min
+deadline. owner 2026-10-28: "Mmm not rare".
 
 ## Rebuild resume, task status, silence (2026-10-28 evening)
 
@@ -514,4 +533,7 @@ returns. Only silence between tool calls counts as hung; a stuck tool is still b
 ## Audit changes (2026-12-25)
 
 - The model sees the last 10 channel messages (was 5), its own cards and back-to-back posts included.
+- A rebuild waits for running answers (`ChatRebuildTrigger.awaitIdle`, 25 minutes at most) before it
+  restarts. After 3 minutes new channel messages are left for `StartupMessageQueue`, which answers them
+  right after the restart. The `ree` command still restarts at once: it is how a stuck bot gets unstuck.
 - The DuckDuckGo MCP search is gone (it failed 8 of 8 calls). `WebSearch` is the search tool.

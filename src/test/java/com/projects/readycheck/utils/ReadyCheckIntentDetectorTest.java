@@ -191,4 +191,11 @@ class ReadyCheckIntentDetectorTest {
     assertEquals(chat, ReadyCheckIntentDetector.classifyTime("at", "what lvl do u get talents"));
     assertEquals(chat, ReadyCheckIntentDetector.classifyTime("in", "depth explanation"));
   }
+
+  @Test
+  void shoutedTimesAreTimes() {
+    assertEquals("r at 9", ReadyCheckIntentDetector.normalizeReady("r at 9!"));
+    assertEquals("R in 30", ReadyCheckIntentDetector.normalizeReady("R in 30 !!!"));
+    assertEquals("r at 9?", ReadyCheckIntentDetector.normalizeReady("r at 9?"));
+  }
 }

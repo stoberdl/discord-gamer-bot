@@ -254,6 +254,8 @@ public final class StartupMessageQueue {
   }
 
   private static void writeHeartbeat() {
+    if (ChatRebuildTrigger.holdNewChats()) {
+      return;    }
     try {
       Files.createDirectories(HEARTBEAT.getParent());
       Files.writeString(HEARTBEAT, Instant.now().toString(), StandardCharsets.UTF_8);

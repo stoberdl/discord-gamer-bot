@@ -151,6 +151,11 @@ public final class PersonaStore {
     if (body.length() <= PersonaRefine.MAX_CHARS || scenes < 0) {
       return body;
     }
+    if (scenes > PersonaRefine.MAX_CHARS) {
+      // The rules alone are over: dropping every scene would still not fit and would cost the voice.
+      logger.warn("Persona file is {} chars and its rules alone pass the cap - shorten it", body.length());
+      return body;
+    }
     final List<String> blocks = new ArrayList<>(List.of(body.substring(scenes).split("\n\n")));
     int size = body.length();
     while (size > PersonaRefine.MAX_CHARS && blocks.size() > 2) {

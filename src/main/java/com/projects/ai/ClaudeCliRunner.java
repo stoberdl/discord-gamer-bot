@@ -908,20 +908,22 @@ public final class ClaudeCliRunner {
     ChatTurn turn = executeChatTurnInternal(message, model, allowedTools, conversationContext,
         systemPromptOverride, resumeSessionId, userId, channelId, guildId);
     // Side jobs with their own prompt, and the "verify your rebuild" turn, aren't questions.
-    if (systemPromptOverride != null || message.startsWith("[rebuild")) {
+    if (systemPromptOverride != null || message.contains(RebuildResume.RESUME_PREFIX)) {
       return turn;
     }
     final List<AnswerGate.ToolUse> tools = new ArrayList<>(TURN_TOOLS.get());
     AnswerGate.Problem problem = null;
     for (int bounce = 0; ; bounce++) {
       problem = turn.sessionId() == null || !answered(turn)
-          ? null : AnswerGate.check(message, tools, turn.text(), recentLookup);
-      if (problem == null || bounce == AnswerGate.MAX_BOUNCES) {
+          ? null : AnswerGate.check(message, conversationContext, tools, turn.text(), recentLookup);
+      // Something was already posted or changed: running it again could do it twice, so only label.
+      if (problem == null || bounce == AnswerGate.MAX_BOUNCES || !turn.postedIds().isEmpty()
+          || AnswerGate.acted(tools)) {
         break;
       }
       logger.info("[GATE] {} after {} tool call(s), sending it back ({}/{})", problem, tools.size(),
           bounce + 1, AnswerGate.MAX_BOUNCES);
-      final ChatTurn again = executeChatTurnInternal(AnswerGate.bounce(problem), model, allowedTools,
+      final ChatTurn again = executeChatTurnInternal(AnswerGate.bounce(problem, message, turn.text()), model, allowedTools,
           conversationContext, null, turn.sessionId(), userId, channelId, guildId);
       tools.addAll(TURN_TOOLS.get());
       final List<String> posted = new ArrayList<>(turn.postedIds());
@@ -937,8 +939,7 @@ public final class ClaudeCliRunner {
     }
     AnswerGate.remember(turn.sessionId(), tools);
     if (problem != null && answered(turn)) {
-      logger.warn("[text kept private]", problem,
-          AnswerGate.MAX_BOUNCES);
+      logger.warn("[GATE] {}, posting with a label", problem);
       return new ChatTurn(turn.sessionId(), AnswerGate.labelled(ReplyFormat.clean(turn.text()),
           problem), turn.postedIds());
     }

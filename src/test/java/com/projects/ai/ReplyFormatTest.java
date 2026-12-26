@@ -31,4 +31,13 @@ class ReplyFormatTest {
     assertEquals(link, ReplyFormat.clean(link));
     assertEquals("", ReplyFormat.clean(""));
   }
+
+  @Test
+  void configTreesAndTranslationsAreLeftAlone() {
+    for (final String t : new String[] {"```\nservices:\n  web:\n    image: nginx\n```",
+        "```text\nroot\n  child one\n  child two\n```", "In English: hello\nIn patois: wah gwaan",
+        "a long explanation of the whole thing that runs on\nin character: heh"}) {
+      assertEquals(t, ReplyFormat.clean(t));
+    }
+  }
 }

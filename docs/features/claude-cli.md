@@ -320,7 +320,9 @@ turns). It collects the turn's tool calls and holds the reply until `AnswerGate.
 
 | Problem | Fires when |
 |---|---|
+| `NOT_LOOKED_UP` | a question was answered with a number, date, price or link that isn't in the message or the recent chat, or it asks whether something is out/real/won, and nothing was opened |
 | `SNIPPETS_ONLY` | same, but there was a search and no page was opened |
+| `GAVE_UP_EARLY` | "can't find" before 4 different lookups, or "doesn't exist" with no page opened |
 | `NOT_RECHECKED` | the person said it's wrong and nothing was looked up |
 | `NEVER_TRIED` | "I can't" with no tool call |
 | `CLAIMED_NOT_DONE` | "done" with no tool call and no `%%CMD` |
@@ -328,6 +330,8 @@ turns). It collects the turn's tool calls and holds the reply until `AnswerGate.
 A failing reply goes back to the same session with the reason, once (each retry costs plan usage). If it still fails it is
 posted with a small `-# ⚠️` line, never silently. A short follow-up may rest on a page opened in the
 same session in the last 15 minutes. Wordle, image requests and secrets are exempt. Log tag: `[GATE]`.
+
+the question and the draft, because another person's turn may have used the session in between.
 
 Limits: it checks that work happened, not that the answer is true. Posts made live through the
 `discord` helper during the turn are formatted but not gated.

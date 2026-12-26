@@ -714,7 +714,10 @@ class ReadyCheckManagerTest {
             String id = createTestReadyCheck(USER_A, USER_B, USER_C);
 
             // Initiator ready (auto)
-            ReadyCheckManager.markUserMaybe(id, USER_A);            ReadyCheckManager.markUserPassed(id, USER_B);            ReadyCheckManager.markUserReady(id, USER_C);
+            ReadyCheckManager.markUserMaybe(id, USER_A);   // maybe = counts
+            ReadyCheckManager.markUserPassed(id, USER_B);   // passed = blocks
+            ReadyCheckManager.markUserReady(id, USER_C);    // ready
+
             assertFalse(ReadyCheckManager.checkIfAllReady(id));
         }
 
@@ -879,7 +882,8 @@ class ReadyCheckManagerTest {
                 mock(net.dv8tion.jda.api.requests.RestAction.class);
             when(channel.retrieveMessageById(anyString())).thenReturn(retrieve);
             JDA before = ReadyCheckManager.getJDA();
-            ReadyCheckManager.setJDA(jda);            java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+            ReadyCheckManager.setJDA(jda); // the summary embed reads the global JDA
+            java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
             List<Thread> threads = new java.util.ArrayList<>();
             for (int i = 0; i < 8; i++) {
                 threads.add(Thread.startVirtualThread(() -> {
@@ -940,6 +944,8 @@ class ReadyCheckManagerTest {
                 }
                 final var rc = ReadyCheckManager.getActiveReadyCheck(id);
                 assertFalse(rc.getMaybeUsers().contains("late"));
+                assertTrue(ReadyCheckScheduler.isUserAlreadyProcessed(rc, "late"),
+                        "the voice tick must not ready someone who gave a time");
                 assertFalse(rc.getPassedUsers().contains("late"));
                 assertTrue(rc.getScheduledUsers().containsKey("late"));
                 assertFalse(ReadyCheckManager.checkIfAllReady(id));

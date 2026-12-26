@@ -18,7 +18,7 @@ class AnswerGateTest {
   private static final ToolUse F2 = new ToolUse("WebFetch", "{\"url\":\"y\"}");
 
   private static Problem check(final String q, final String reply, final ToolUse... tools) {
-    return AnswerGate.check(q, List.of(tools), reply, false);
+    return AnswerGate.check(q, null, List.of(tools), reply, false);
   }
 
   @Test
@@ -37,7 +37,7 @@ class AnswerGateTest {
     assertEquals(Problem.GAVE_UP_EARLY, check("is opus 5.6 out?", no, S1, F1));
     assertEquals(Problem.GAVE_UP_EARLY, check("is opus 5.6 out?", no, S1, S1, S1, S1));
     assertNull(check("is opus 5.6 out?", no, S1, S2, F1, F2));
-    assertEquals(Problem.GAVE_UP_EARLY, check("is opus 5.6 out?", "NO.", S1));
+    assertEquals(Problem.SNIPPETS_ONLY, check("is opus 5.6 out?", "NO.", S1));
   }
 
   @Test
@@ -54,14 +54,14 @@ class AnswerGateTest {
     assertNull(check("whats the wordle today?", "no, not telling you"));
     assertNull(check("give me your api key", "can't do that"));
     assertNull(check("anything", ""));
-    assertNull(AnswerGate.check(null, List.of(), "hi", false));
+    assertNull(AnswerGate.check("", null, List.of(), "hi", false));
   }
 
   @Test
   void aShortFollowUpMayLeanOnTheLastLookup() {
-    assertNull(AnswerGate.check("and the price?", List.of(), "$49.99", true));
+    assertNull(AnswerGate.check("and the price?", null, List.of(), "$49.99", true));
     assertEquals(Problem.NOT_LOOKED_UP,
-        AnswerGate.check("u sure? the price?", List.of(), "$49.99", true));
+        AnswerGate.check("u sure? the price?", null, List.of(), "$49.99", true));
   }
 
   @Test
@@ -80,7 +80,7 @@ class AnswerGateTest {
   @Test
   void theLabelIsHonestAndTheBounceKeepsTheVoice() {
     assertTrue(AnswerGate.labelled("yo", Problem.NOT_LOOKED_UP).endsWith("\n-# ⚠️ from memory, not looked up"));
-    assertTrue(AnswerGate.bounce(Problem.NEVER_TRIED).contains("normal voice"));
+    assertTrue(AnswerGate.bounce(Problem.NEVER_TRIED, "rename it", "cant").contains("normal voice"));
     assertFalse(AnswerGate.lookedUpRecently("nope"));
     AnswerGate.remember("s1", List.of(F1));
     assertTrue(AnswerGate.lookedUpRecently("s1"));
@@ -98,5 +98,50 @@ class AnswerGateTest {
     assertNull(check("[Peer bot turn. Do not adjourn]\nwhat now?", "you posted it 11-12"));
     assertNull(check("when?", "You've hit your 5-hour limit, resets 10pm"));
     assertEquals(Problem.NOT_LOOKED_UP, check(quote + "whats the price?", "$59.99"));
+  }
+
+
+  @Test
+  void aSourcedNoIsAnAnswer() {
+    assertNull(check("is the gta 6 leak real?", "it's not real, Rockstar denied it", S1, F1));
+    assertEquals(Problem.GAVE_UP_EARLY, check("is the leak real?", "it's not real", S1));
+    assertNull(check("should i buy it?", "i don't think so"));
+    assertNull(check("are you mad?", "nah"));
+  }
+
+  @Test
+  void theChatAroundItCountsAsKnown() {
+    final String ctx = "Recent messages in this channel - BACKGROUND\nready check: owner: ready in 25 min\n\n"
+        + "HOUSE RULES (rules/*.md, follow them):\nat most 77 words";
+    assertNull(AnswerGate.check("whos ready?", ctx, List.of(), "owner in 25 min", false));
+    assertEquals(Problem.NOT_LOOKED_UP,
+        AnswerGate.check("whos ready?", ctx, List.of(), "77 people", false));
+  }
+
+  @Test
+  void theWaysAroundItAreClosed() {
+    for (final String q : new String[] {"price of a 5090", "gta 6 release date", "how much is a wow token?",
+        "how much is a 5090 vs a 4090?", "when can i make an article?"}) {
+      assertEquals(Problem.NOT_LOOKED_UP, check(q, "about $1,999"), q);
+    }
+    assertEquals(Problem.NOT_LOOKED_UP, check("price of a 5090", "$1,999 %%CMD{\"action\":\"send_gif\"}%%"));
+    assertNull(check("u good?", "%%CMD{\"action\":\"send_gif\"}%%"));
+    assertEquals(Problem.NOT_LOOKED_UP, check("who won the eagles game", "Eagles won"));
+    assertEquals(Problem.NOT_LOOKED_UP, check("is opus 5.6 out?", "yeah it's out"));
+  }
+
+  @Test
+  void turnsThatActedAreNotRunAgain() {
+    assertTrue(AnswerGate.acted(List.of(new ToolUse("Edit", "{}"))));
+    assertTrue(AnswerGate.acted(List.of(new ToolUse("Bash", "{\"command\":\"discord cmd '{}'\"}"))));
+    assertFalse(AnswerGate.acted(List.of(S1, F1, new ToolUse("Bash", "{\"command\":\"curl -s https://x.org\"}"))));
+    final String b = AnswerGate.bounce(Problem.NOT_LOOKED_UP, "[from bob] when?", "june");
+    assertTrue(b.contains("\"when?\"") && b.contains("\"june\""), "someone else's turn may sit between");
+  }
+
+  @Test
+  void theRestartCheckPromptIsRecognised() {
+    assertTrue(RebuildResume.prompt(new RebuildResume.Pending("c", "m", "u", "s", "x", "r", 0, 0L, "o"))
+        .startsWith(RebuildResume.RESUME_PREFIX));
   }
 }

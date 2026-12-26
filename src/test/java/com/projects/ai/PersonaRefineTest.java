@@ -55,6 +55,7 @@ class PersonaRefineTest {
     assertNotNull(PersonaRefine.validate(huge, huge));
     assertNotNull(PersonaRefine.validate(huge, huge + "x"));
     assertNull(PersonaRefine.validate(huge, big));
+    assertNotNull(PersonaRefine.validate(huge, huge.substring(1)), "one character less is not shrinking");
     assertNotNull(PersonaRefine.validate(huge, GOOD));
   }
 

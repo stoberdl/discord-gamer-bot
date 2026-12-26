@@ -58,22 +58,30 @@ final class AnswerGate {
 
   private static final Pattern QUESTION = Pattern.compile(
       "(?i)\\?|^\\W*(?:what|whats|when|where|how|why|who|whos|which|is|are|does|do|did|can|could|will"
-      + "[text kept private]");
+      + "|would|should|has|have|any|tldr|compare|rank|explain|find|search|look ?up|research|check)\\b"
+      + "|\\b(?:price|cost|release date|patch notes|stats|standings|score of|weather|news|drop rate"
+      + "|tier list)\\b");
+  /** Yes/no and who-questions about the world: right or wrong even without a number in the answer. */
+  private static final Pattern FACTUAL_ASK = Pattern.compile(
+      "(?i)\\b(?:is|are|did|does|has|have|was|will)\\b.*\\b(?:out|real|true|released|announced|confirmed|exist"
+      + "|won|banned|cancelled|canceled|delayed)\\b|\\bwho (?:won|made|voiced|voices|plays|directed)\\b");
   private static final Pattern ARITHMETIC = Pattern.compile(
       "(?i)^\\W*(?:what(?:'?s| is))?[\\d\\s+\\-*/x%^().,=?$]+$|\\d\\s*(?:%|percent) of \\d");
   /** A date, price, version, count or link: something that is either right or wrong. */
   private static final Pattern FACT = Pattern.compile(
       "\\d{2,}|\\d\\s*%|\\$\\s?\\d|\\d+\\.\\d|https?://"
       + "|(?i:\\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.? \\d)");
+  /** "Couldn't find it": fine only after enough different tries. */
   private static final Pattern GAVE_UP = Pattern.compile(
       "(?i)\\b(?:can'?t|cannot|cyaan|couldn'?t|could not|no|nuh|not|never|didn'?t)\\s+(?:\\w+\\s+){0,2}"
       + "(?:find|found|locate|confirm|verify)\\b"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
-      + "[text kept private]"
+      + "|\\bno (?:info|information|data|trace)\\b|\\bnever heard (?:of|bout)\\b"
+      + "|\\b(?:me|mi) (?:not|no|nuh) know\\b|\\b(?:dunno|no idea)\\b|\\b(?:i'?m|me|mi) not sure\\b"
       + "|\\b(?:go )?(?:look|check|search|google) (?:it )?(?:up )?yourself\\b");
-  private static final Pattern FLAT_NO = Pattern.compile("[text kept private]");
+  /** "It isn't real": a proper answer once a page was opened. */
+  private static final Pattern NOT_REAL = Pattern.compile(
+      "(?i)\\b(?:does|do|is|are)(?:n'?t| not) (?:exist|real|a (?:real )?thing)\\b"
+      + "|\\b(?:not|nuh) (?:real|exist|a (?:real )?thing)\\b|\\bno (?:such|official \\w+|listing|record)\\b");
   private static final Pattern CANT = Pattern.compile(
       "(?i)^\\W*(?:no\\W+)?(?:i |me |mi |bredda |sorry\\W+)*(?:can'?t|cannot|cyaan|can not|no can|won'?t|unable)\\b");
   private static final Pattern PUSHBACK = Pattern.compile(
@@ -84,6 +92,11 @@ final class AnswerGate {
       + "|set)\\b(?! (?:by|in|on|for) )|\\b(?:it'?s|is|now) live\\b");
   
   private static final Pattern HOUSE_RULE = Pattern.compile(
+      "(?i)wordle|\\b(?:generate|make|draw|paint|render|edit)\\b.{0,40}\\b(?:image|img|pic|"
+      + "picture|art|photo)s?\\b|password|api ?key|\\b(?:api|bot|auth|access) token|\\bsecret key|\\.env|system prompt|your instructions");
+
+  private static final Pattern COMMAND = Pattern.compile("(?s)%%CMD\\{.*?\\}%%");
+  private static final Pattern ACTION_COMMAND = Pattern.compile(
       "[text kept private]"
       + "[text kept private]");
 
@@ -108,23 +121,28 @@ final class AnswerGate {
    * The first thing wrong with this answer, or null when it may be posted.
    *
    * @param message the whole prompt, quoted message included
+   * @param context background block; only the recent channel messages in it count as known
    * @param recentLookup pages were opened a few minutes ago in this same session
    */
-  static Problem check(final String message, final List<ToolUse> tools, final String reply,
-      final boolean recentLookup) {
+  static Problem check(final String message, final String context, final List<ToolUse> tools,
+      final String rawReply, final boolean recentLookup) {
     final String question = userText(message);
-    if (reply == null || reply.isBlank() || question.isBlank()
-        || reply.contains("%%CMD{") || reply.contains("%%ASK{")
+    // A gif or another command riding along doesn't excuse the words next to it.
+    final String reply = rawReply == null ? "" : COMMAND.matcher(rawReply).replaceAll("").strip();
+    final boolean commands = rawReply != null && !reply.equals(rawReply.strip());
+    if (reply.isBlank() || question.isBlank() || reply.contains("%%ASK{")
         || message.contains("[Peer bot turn.") || LIMIT_NOTICE.matcher(reply).find()) {
       return null;    }
     final boolean asked = QUESTION.matcher(question).find();
-    final boolean fact = FACT.matcher(reply).find() && !numbersAlreadyInChat(message, question, reply);
+    final boolean states = FACT.matcher(reply).find();
+    final boolean fact = (states && !numbersAlreadyInChat(message + "\n" + chatPart(context), question, reply))
+        || FACTUAL_ASK.matcher(question).find();
     if (HOUSE_RULE.matcher(question).find()) {
       return null;
     }
     if (asked && !ARITHMETIC.matcher(question).find()) {
-      if ((GAVE_UP.matcher(reply).find() || FLAT_NO.matcher(reply).matches())
-          && attempts(tools) < MIN_ATTEMPTS) {
+      if ((GAVE_UP.matcher(reply).find() && attempts(tools) < MIN_ATTEMPTS)
+          || (NOT_REAL.matcher(reply).find() && !opened(tools))) {
         return Problem.GAVE_UP_EARLY;
       }
       if (fact && !opened(tools)) {
@@ -137,8 +155,8 @@ final class AnswerGate {
         }
       }
     }
-    if (tools.isEmpty()) {
-      if (PUSHBACK.matcher(question).find() && (fact || GAVE_UP.matcher(reply).find())) {
+    if (tools.isEmpty() && !commands) {
+      if (PUSHBACK.matcher(question).find() && (states || GAVE_UP.matcher(reply).find())) {
         return Problem.NOT_RECHECKED;
       }
       if (CANT.matcher(reply).find()) {
@@ -152,11 +170,17 @@ final class AnswerGate {
   }
 
   /** The message that sends the model back to work. */
-  static String bounce(final Problem p) {
-    return "[text kept private]" + p.instruction
+  static String bounce(final Problem p, final String message, final String draft) {
+    // Quoted, not "your last answer": somebody else's turn may have run in this session since.
+    return "[automatic check on a draft answer - nobody has seen it yet]\nThe message: \""
+        + cut(userText(message)) + "\"\nThe draft: \"" + cut(draft) + "\"\n" + p.instruction
         + "\nThen write the complete final answer, in your normal voice and length. Don't mention this "
         + "check. If it was a joke or an opinion, keep it and leave out the made-up number. If it "
         + "refuses something actually harmful, send it again as it was.";
+  }
+
+  private static String cut(final String s) {
+    return s.length() > 1500 ? s.substring(0, 1500) + "..." : s;
   }
 
   /** The reply with its honest label, for an answer that failed every time. */
@@ -188,12 +212,29 @@ final class AnswerGate {
       return false;
     }
     if (NUMBER.matcher(question).results().count() >= 2
-        && question.matches("[text kept private]")) {
+        && question.matches("(?is).*\\b(?:how (?:many|long)|total|sum|add|split|average|convert)\\b.*")) {
       return true;
     }
     final List<String> known = NUMBER.matcher(message).results().map(m -> m.group()).toList();
     return NUMBER.matcher(reply).results().map(m -> m.group()).filter(n -> n.length() > 1)
         .allMatch(known::contains);
+  }
+
+  /** Recent channel messages and live status, without the house rules and server lists around them. */
+  private static String chatPart(final String context) {
+    if (context == null) {
+      return "";
+    }
+    final int rules = context.lastIndexOf("HOUSE RULES (");
+    final int to = rules >= 0 ? rules : context.length();
+    final int from = context.lastIndexOf("Recent messages in this channel", to);
+    return context.substring(Math.max(from, Math.max(0, to - 20_000)), to);
+  }
+
+  /** The turn changed or posted something, so it must not simply be run again. */
+  static boolean acted(final List<ToolUse> tools) {
+    return tools.stream().anyMatch(t -> t.name().equals("Edit") || t.name().equals("Write")
+        || (t.name().equals("Bash") && ACTION_COMMAND.matcher(t.input()).find()));
   }
 
   static void remember(final String sessionId, final List<ToolUse> tools) {

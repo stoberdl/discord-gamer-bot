@@ -736,6 +736,12 @@ public final class MessageListener extends ListenerAdapter {
     final String requesterName = event.getAuthor().getName();
 
     Thread.startVirtualThread(() -> {
+      // A restart is waiting: leave this one for the catch-up scan right after it.
+      if (event.getChannelType() == net.dv8tion.jda.api.entities.channel.ChannelType.TEXT
+          && com.projects.ai.ChatRebuildTrigger.holdNewChats()) {
+        logger.info("[QUEUE] restart waiting - message {} is answered after it", event.getMessageId());
+        return;
+      }
       // Usage maxed - queue the mention for a real reply after the limit resets instead of
       // burning the call just to get the fallback gif.
       if (deferMentionIfUsageMaxed(event)) {

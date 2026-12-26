@@ -11,6 +11,7 @@
 | `src/main/java/com/projects/ReadyCheckScheduler.java` | The shared 4-thread `ScheduledExecutorService`, `r in`/`r at` scheduling, reminder firing, the 1-minute periodic updater (removes bots, auto-readies voice users, refreshes the embed), and the hardcoded Karrigan birthday messages. |
 | `src/main/java/com/projects/ReadyCheckEmbedBuilder.java` | Renders the live embed (title, status line, mentions, member list) and the cancelled embed, and builds the ping string (`createMentions`). |
 | `src/main/java/com/projects/readycheck/GrindTheme.java` | Per-channel themed titles and per-user custom emojis for GRIND channels, matched by channel name. |
+| `src/main/java/com/projects/readycheck/SupabasePersistence.java` | OkHttp + Gson REST client for the Supabase tables `saved_configs` and `ready_checks`. It also hosts the `flair_words` CRUD (`:156-218`), which is not part of ready checks; `ai/FlairWordList` uses it. |
 | `src/main/java/com/projects/readycheck/exceptions/*.java` | `ReadyCheckException` (base, checked), `InvalidTimeFormatException`, `DatabasePersistenceException`, and `ReadyCheckNotFoundException` (never thrown in main code). |
 | `src/main/java/com/projects/readycheck/utils/ReadyCheckTimeParser.java` | Parses durations for `r in X`: bare minutes, `1h37m`, `1:37`, `an hour 37 minutes`, `half an hour` (1..1440 min). An unreadable `r in X` gets a reply instead of a silently untimed check. Parses clock times for `r at X` and Ready At, with smart AM/PM. |
 | `src/main/java/com/projects/readycheck/utils/ReadyCheckIntentDetector.java` | Matches the relative rally (`R in 25 for either`), detects, resolves and strips timezone tokens, computes `nextOccurrence`, and builds the AI detection directive. |
@@ -369,6 +370,7 @@ The model sees the tool descriptions at `ClaudeCliRunner.java:1076-1079`. It rea
   - `retrieveApplicationEmojis` (GrindTheme)
   - `getMembersWithRoles` and `getMembersByEffectiveName` (member cache)
 - Hardcoded Discord ids:
+  - override channel `1094773741977600004` (also the Karrigan channel)
   - override users and preset rosters in `CommandListener.java:216-227`
   - the user timezones in `UserTimezone.java:11-19`
   - the GrindTheme user ids
@@ -486,3 +488,6 @@ Where this section disagrees with older text above, this section is right.
   unreadable time, or one over 24 h away, is an error the model has to fix.
 - `r` only answers a check in its own channel.
 - The chat model is told about a running check (`ReadyCheckManager.statusLine`).
+- **Being in voice no longer overrides a time.** `r in 30` while in voice used to become ready on the
+  next one-minute tick; now the tick skips anyone with a time, and the reminder readies them.
+- `r at 9!` is read as `r at 9`. A `set_ready_check` time well in the past is an error, not "ready now".
