@@ -166,4 +166,21 @@ class AnswerGateTest {
     assertFalse(AnswerGate.acted(List.of(new ToolUse("mcp__discord__discord",
         "{\"sub\":\"history\",\"args\":[\"5\"]}"))));
   }
+
+  
+  @Test
+  void fileEditsThroughBashCountAsActing() {
+    for (final String cmd : new String[] {
+        "python3 - <<'E'\\np='personas/_shared.md'; open(p,'w').write(s)\\nE",
+        "sed -i 's/60/35/' personas/_shared.md",
+        "sed -E -i 's/60/35/' personas/_shared.md",
+        "cat > rules/x.md <<'E'\\nhi\\nE"}) {
+      assertTrue(AnswerGate.acted(List.of(new ToolUse("Bash", "{\"command\":\"" + cmd + "\"}"))), cmd);
+    }
+    for (final String cmd : new String[] {
+        "sed -n 1,20p rules/x.md", "cat rules/x.md 2>/dev/null | head", "grep -rin foo rules",
+        "cat > /tmp/x.py <<'E'\\nprint(1)\\nE"}) {
+      assertFalse(AnswerGate.acted(List.of(new ToolUse("Bash", "{\"command\":\"" + cmd + "\"}"))), cmd);
+    }
+  }
 }

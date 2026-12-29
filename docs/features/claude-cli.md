@@ -334,6 +334,7 @@ same session in the last 15 minutes. Wordle, image requests and secrets are exem
 
 A turn that already posted, edited or ran an action is only labelled, never run again (except
 `LEFT_UNDONE`). A turn that acted and said nothing gets a ✅ on the message, which the catch-up scan
+counts as answered. File edits made through Bash (`sed -i`, python `.write(`, `cat >`) count as acting. The retry quotes
 the question and the draft, because another person's turn may have used the session in between.
 
 Limits: it checks that work happened, not that the answer is true. Posts made live through the

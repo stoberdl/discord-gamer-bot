@@ -38,16 +38,16 @@ import org.slf4j.LoggerFactory;
 
 public final class FoodLog extends ListenerAdapter {
   private static final Logger logger = LoggerFactory.getLogger(FoodLog.class);
-  static final String OWNER = "100000000000000001";
+  public static final String OWNER = "100000000000000001";
   static final String PREFIX = "food:";
   private static final long MAX_BYTES = 20_000_000;
   private static final Path KEY = Path.of(System.getProperty("user.home"), ".gamer-bot", "food-key");
-  private static final String URL = "http://192.168.1.86:8791/food/";
+  private static final String URL = "http://192.168.1.86:8791/";
   private static final HttpClient HTTP =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
   /** What the host answered, or why it could not. */
-  record Answer(JsonObject json, String problem) {}
+  public record Answer(JsonObject json, String problem) {}
 
   /** A photo from the owner in their DM. A photo sent as a Discord reply is a normal DM reply. */
   public static boolean wants(final Message m) {
@@ -81,7 +81,7 @@ public final class FoodLog extends ListenerAdapter {
         final JsonObject body = new JsonObject();
         body.add("images", images);
         body.addProperty("note", m.getContentRaw());
-        final Answer r = post("read", body.toString(), Duration.ofSeconds(240));
+        final Answer r = post("food/read", body.toString(), Duration.ofSeconds(240));
         if (r.json() == null) {
           m.reply(r.problem()).queue();
           return;
@@ -123,7 +123,7 @@ public final class FoodLog extends ListenerAdapter {
       if (value != null) {
         body.addProperty("value", value);
       }
-      final Answer r = post("act", body.toString(), Duration.ofSeconds(90));
+      final Answer r = post("food/act", body.toString(), Duration.ofSeconds(90));
       if (r.json() == null) {
         event.getHook().sendMessage(r.problem()).queue(null, e -> {});
         return;
@@ -135,6 +135,11 @@ public final class FoodLog extends ListenerAdapter {
 
   /** One card from the host as a Discord message. */
   static MessageCreateData render(final JsonObject card) {
+    return render(card, PREFIX, "Pick the product");
+  }
+
+  /** Also used by the to-do DMs ({@code com.projects.todo.TodoDm}), which have their own prefix. */
+  public static MessageCreateData render(final JsonObject card, final String prefix, final String menuHint) {
     final MessageCreateBuilder b = new MessageCreateBuilder()
         .setContent(card.get("text").getAsString())
         .setAllowedMentions(List.of());
@@ -143,7 +148,7 @@ public final class FoodLog extends ListenerAdapter {
     final JsonArray menu = card.getAsJsonArray("menu");
     if (!menu.isEmpty()) {
       final StringSelectMenu.Builder s =
-          StringSelectMenu.create(PREFIX + "pick:" + ticket).setPlaceholder("Pick the product");
+          StringSelectMenu.create(prefix + "pick:" + ticket).setPlaceholder(menuHint);
       for (final JsonElement o : menu) {
         final JsonArray x = o.getAsJsonArray();
         s.addOption(x.get(1).getAsString(), x.get(0).getAsString(), x.get(2).getAsString());
@@ -155,7 +160,7 @@ public final class FoodLog extends ListenerAdapter {
       final JsonArray x = o.getAsJsonArray();
       buttons.add(Button.of(
           "green".equals(x.get(2).getAsString()) ? ButtonStyle.SUCCESS : ButtonStyle.SECONDARY,
-          PREFIX + x.get(0).getAsString() + ":" + ticket, x.get(1).getAsString()));
+          prefix + x.get(0).getAsString() + ":" + ticket, x.get(1).getAsString()));
     }
     if (!buttons.isEmpty()) {
       rows.add(ActionRow.of(buttons));
@@ -163,7 +168,7 @@ public final class FoodLog extends ListenerAdapter {
     return b.setComponents(rows).build();
   }
 
-  private static Answer post(final String path, final String body, final Duration timeout) {
+  public static Answer post(final String path, final String body, final Duration timeout) {
     try {
       final HttpRequest req = HttpRequest.newBuilder(URI.create(URL + path)).timeout(timeout)
           .header("Authorization", "Bearer " + Files.readString(KEY).trim())

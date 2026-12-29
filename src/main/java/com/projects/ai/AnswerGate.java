@@ -110,7 +110,10 @@ final class AnswerGate {
   private static final Pattern ACTION_COMMAND = Pattern.compile(
       "\\bdiscord\\s+(?:run|raw)\\b(?!\\W+(?:action\\W+)?(?:get|query|list|search|find)_)"
       + "|\\bdiscord\\s+ens\\s+(?:start|stop|restart|update|set)\\b"
-      + "[text kept private]");
+      + "|\\bgit (?:commit|push)|\\brm |\\bmv |\\bsystemctl |\\bcurl\\b.*(?:-X|--data|-d )"
+      + "|\\bsed\\s+(?:-[a-zA-Z]+\\s+)*(?:-[a-zA-Z]*i|--in-place)|\\bperl\\s+-[a-z]*i"
+      + "|(?<!stdout|stderr)\\.write(?:_text|lines)?\\(|\\bwriteFileSync\\("
+      + "|\\b(?:cat\\s*>>?|tee(?:\\s+-a)?)\\s*(?!\\s|/tmp/|/dev/)[\\w./-]");
 
   private static final Map<String, Long> LAST_LOOKUP = Collections.synchronizedMap(
       new LinkedHashMap<>(64, 0.75f, true) {
@@ -144,7 +147,8 @@ final class AnswerGate {
     final boolean commands = rawReply != null && !reply.equals(rawReply.strip());
     if (reply.isBlank() || question.isBlank() || reply.contains("%%ASK{")
         || message.contains("[Peer bot turn.") || LIMIT_NOTICE.matcher(reply).find()) {
-      return null;    }
+      return null; // silence, a question back, an action that runs after the turn, or bot chatter
+    }
     final boolean asked = QUESTION.matcher(question).find();
     if (!asked && ASKS_LEAVE.matcher(reply).find()) {
       return Problem.LEFT_UNDONE;

@@ -131,6 +131,11 @@ public final class MessageListener extends ListenerAdapter {
       com.projects.food.FoodLog.handle(dm);
       return true;
     }
+    // Same for the owner's to-do list (docs/features/todo-dm.md): private, never relayed.
+    if (com.projects.todo.TodoDm.wants(dm)) {
+      com.projects.todo.TodoDm.handle(dm);
+      return true;
+    }
     final com.projects.ai.DmReplyStore.Origin origin =
         com.projects.ai.DmReplyStore.take(dm.getAuthor().getId());
     if (origin == null) {
@@ -2134,7 +2139,8 @@ public final class MessageListener extends ListenerAdapter {
         } else {
           final java.util.List<Message> history = event.getChannel()
               .getHistory()
-              .retrievePast(3)              .complete();
+              .retrievePast(3) // Small window to avoid fetching too much
+              .complete();
 
           for (int i = 0; i < history.size(); i++) {
             if (history.get(i).getId().equals(jarvisAnswer.getId()) && i + 1 < history.size()) {
@@ -2168,7 +2174,8 @@ public final class MessageListener extends ListenerAdapter {
         reviewPrompt.append("Flag any unsupported claims, unconfirmed facts, incomplete answers, or missing context. ");
         reviewPrompt.append("Be specific: cite which parts are unverified. Keep it brief.");
 
-        Thread.sleep(100);        handleAiChat(event, reviewPrompt.toString(), reviewPrompt.toString(), null, jarvisAnswer,
+        Thread.sleep(100); // Brief delay to let event processing settle
+        handleAiChat(event, reviewPrompt.toString(), reviewPrompt.toString(), null, jarvisAnswer,
             BotChainStore.CHAIN_MODEL);
       } catch (final InterruptedException e) {
         Thread.currentThread().interrupt();

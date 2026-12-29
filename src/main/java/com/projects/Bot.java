@@ -77,6 +77,7 @@ public final class Bot {
               .addEventListeners(new RivalsCommandListener())
               .addEventListeners(new com.projects.gameserver.EnshroudedControls())
               .addEventListeners(new com.projects.food.FoodLog())
+              .addEventListeners(new com.projects.todo.TodoDm())
               .build();
 
       jda.awaitReady();
