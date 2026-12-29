@@ -719,15 +719,33 @@ public final class ClaudeCliRunner {
     return out;
   }
 
-  
+  /**
+   * The {@code "type":"result"} line of streamed output, or the text unchanged if none. A background
+   * command that finishes after the answer wakes claude for a second result, often just
+   * {@code DONE_MARKER}; the last result that says something wins, so that can't erase the answer.
+   */
   static String resultLine(final String raw) {
     String last = null;
+    String lastWithText = null;
     for (final String line : raw.split("\n")) {
       if (line.startsWith("{") && line.contains("\"type\":\"result\"")) {
         last = line;
+        if (saysSomething(line)) {
+          lastWithText = line;
+        }
       }
     }
-    return last != null ? last : raw;
+    return lastWithText != null ? lastWithText : last != null ? last : raw;
+  }
+
+  private static boolean saysSomething(final String resultLine) {
+    try {
+      final com.google.gson.JsonElement r = com.google.gson.JsonParser.parseString(resultLine)
+          .getAsJsonObject().get("result");
+      return r != null && !r.isJsonNull() && !finalText(r.getAsString(), 1).isEmpty();
+    } catch (final RuntimeException e) {
+      return false;
+    }
   }
 
   /** Ends a turn whose output already went out live: the model's sign-off for "no reply". */

@@ -72,6 +72,17 @@ class TaskStatusTest {
         "--verbose", "--model", "x"), cmd);
   }
 
+  
+  @Test
+  void lateSignOffDoesNotReplaceTheAnswer() {
+    final String answer = "{\"type\":\"result\",\"session_id\":\"s1\",\"result\":\"the answer\"}";
+    final String done = "{\"type\":\"result\",\"session_id\":\"s1\",\"result\":\"%%DONE%%\"}";
+    final String update = "{\"type\":\"result\",\"session_id\":\"s1\",\"result\":\"newer\"}";
+    assertEquals(answer, ClaudeCliRunner.resultLine(answer + "\n" + done));
+    assertEquals(update, ClaudeCliRunner.resultLine(answer + "\n" + update + "\n" + done));
+    assertEquals(done, ClaudeCliRunner.resultLine(done), "asked for silence stays silent");
+  }
+
   @Test
   void resumePromptCarriesOutcomeAndRequest() {
     final var p = new RebuildResume.Pending("c", "m", "u", "s", "opus", "fix the queue", 1, 0L,

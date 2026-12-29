@@ -332,6 +332,9 @@ A failing reply goes back to the same session with the reason, once (each retry 
 posted with a small `-# ⚠️` line, never silently. A short follow-up may rest on a page opened in the
 same session in the last 15 minutes. Wordle, image requests and secrets are exempt. Log tag: `[GATE]`.
 
+One turn can print several `result` events: a background command finishing after the answer wakes
+claude again. `resultLine` takes the last one with text, so a late `%%DONE%%` can't erase the answer.
+
 A turn that already posted, edited or ran an action is only labelled, never run again (except
 `LEFT_UNDONE`). A turn that acted and said nothing gets a ✅ on the message, which the catch-up scan
 counts as answered. File edits made through Bash (`sed -i`, python `.write(`, `cat >`) count as acting. The retry quotes
