@@ -174,7 +174,8 @@ public final class BackgroundCodeReview {
 
   static void check(final JDA jda) {
     if ("0".equals(System.getenv("BG_CODE_REVIEW"))) {
-      return;    }
+      return; // read per run: .env is re-sourced on every ree
+    }
     if (running != null || lockHeld(read(LOCK))) {
       logger.debug("[CODE-REVIEW] a reviewer is still running - later");
       return;
@@ -185,14 +186,16 @@ public final class BackgroundCodeReview {
     }
     final State state = parseState(read(STATE));
     if (state == null || git("cat-file", "-e", state.sha() + "^{commit}") == null) {
-      writeState(head, 0);      return;
+      writeState(head, 0); // first run, or history rewritten: start from here, no backlog
+      return;
     }
     final List<String> logArgs = new ArrayList<>(List.of("log", "--no-merges",
         "--format=%H %ct", "--grep=^" + SUBJECT + "$", state.sha() + "..HEAD", "--"));
     logArgs.addAll(List.of(PATHS));
     final String log = git(logArgs.toArray(new String[0]));
     if (log == null) {
-      return;    }
+      return; // git failed (mid-commit, gc...): never read that as "nothing to review"
+    }
     final List<Commit> commits = parseCommits(log);
     if (commits.isEmpty()) {
       if (!head.equals(state.sha())) {
@@ -203,7 +206,7 @@ public final class BackgroundCodeReview {
     if (!quiet(commits, System.currentTimeMillis())) {
       return;
     }
-    if (!usageAllows(CcquotaTracker.getCached(), System.currentTimeMillis())) {
+    if (!usageAllows(CcquotaTracker.refresh(USAGE_MAX_AGE_MS), System.currentTimeMillis())) {
       logger.debug("[CODE-REVIEW] usage too high, unknown or stale - later");
       return;
     }
@@ -234,11 +237,12 @@ public final class BackgroundCodeReview {
       if (findings == null || (!isClean(findings) && countFindings(findings) == 0)) {
         logger.warn("[CODE-REVIEW] reviewer gave no usable answer: {}",
             findings == null ? "none" : abbreviate(findings));
-        return;      }
+        return; // the attempt is already counted
+      }
       String verdicts = null;
       List<String> confirmed = List.of();
       if (!isClean(findings)) {
-        if (!usageAllows(CcquotaTracker.getCached(), System.currentTimeMillis())) {
+        if (!usageAllows(CcquotaTracker.refresh(USAGE_MAX_AGE_MS), System.currentTimeMillis())) {
           logger.info("[CODE-REVIEW] usage rose during the review - refuting later");
           return;
         }
@@ -454,7 +458,8 @@ public final class BackgroundCodeReview {
         return null;
       }
       reader.join(5000);
-      p.descendants().forEach(ProcessHandle::destroyForcibly);      final String text = out.toString().strip();
+      p.descendants().forEach(ProcessHandle::destroyForcibly); // a grep left holding stdout
+      final String text = out.toString().strip();
       return p.exitValue() == 0 && !text.isEmpty() ? text : null;
     } catch (final IOException e) {
       logger.warn("[CODE-REVIEW] claude failed: {}", e.toString());
@@ -522,7 +527,8 @@ public final class BackgroundCodeReview {
         }
       });
       if (!p.waitFor(60, TimeUnit.SECONDS)) {
-        p.destroyForcibly();        return null;
+        p.destroyForcibly(); // a hung git must not wedge the scheduler
+        return null;
       }
       reader.join(5000);
       return p.exitValue() == 0 && out.get() != null ? out.get().strip() : null;

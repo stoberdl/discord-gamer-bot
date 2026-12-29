@@ -6,23 +6,31 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.OnlineStatus;
 import net.dv8tion.jda.api.entities.Activity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
+/**
+ * Keeps the bot's Discord status showing the real Claude session usage (percent + reset time)
+ * and holds a retry queue for work that was deferred because usage was exhausted.
+ *
+ * <p>Every {@code rate_limit_event} a chat turn produces updates the status at once
+ * ({@link #onReading}). A tick (every {@code TICK_SECONDS}) handles what no event announces: a
+ * window that reset, deferred retries waiting on it, and a missing or hour-old reading.
+ */
 public final class ClaudeUsageMonitor {
   private static final Logger logger = LoggerFactory.getLogger(ClaudeUsageMonitor.class);
 
-  private static final long TICK_SECONDS = 120;  private static final long PERIODIC_REFRESH_MS = 5 * 60 * 1000L;  private static final long POST_CALL_DELAY_SEC = 8;
+  private static final long TICK_SECONDS = 120;                 // retry poll while maxed
+  /** Quiet this long: spend one tiny call, since usage also moves outside the bot. */
+  private static final long IDLE_REFRESH_MS = 60 * 60 * 1000L;
+
   /** One deferred retry; {@code key} (message id) makes it cancellable/replaceable, null = anonymous. */
   private record Pending(String key, Runnable retry) {}
 
   private static final Queue<Pending> PENDING = new ConcurrentLinkedQueue<>();
-  private static final AtomicBoolean refreshScheduled = new AtomicBoolean(false);
   private static final ScheduledExecutorService SCHED =
       Executors.newSingleThreadScheduledExecutor(r -> {
         final Thread t = new Thread(r, "claude-usage-monitor");
@@ -31,9 +39,6 @@ public final class ClaudeUsageMonitor {
       });
 
   private static JDA jda;
-  private static volatile long lastStatusUpdate;
-  
-  private static volatile int sessionPercentBeforeCall = -1;
 
   private ClaudeUsageMonitor() {}
 
@@ -44,22 +49,14 @@ public final class ClaudeUsageMonitor {
     logger.info("ClaudeUsageMonitor started");
   }
 
-  
-  public static void notifyClaudeUsed() {
-    if (jda == null) {
-      return;    }
-    if (refreshScheduled.compareAndSet(false, true)) {
-      final Usage before = CcquotaTracker.getCached();
-      sessionPercentBeforeCall = before != null ? before.sessionPercent() : -1;
-      SCHED.schedule(() -> {
-        refreshScheduled.set(false);
-        try {
-          final Usage after = applyUsage(CcquotaTracker.forceFetch());
-          logSessionDelta(sessionPercentBeforeCall, after);
-        } catch (final Exception e) {
-          logger.debug("post-call usage refresh failed: {}", e.getMessage());
-        }
-      }, POST_CALL_DELAY_SEC, TimeUnit.SECONDS);
+  /**
+   * A new reading arrived: show it. Retries are left to the tick, because a retry that fails emits
+   * an event of its own and draining on that would loop without a pause.
+   */
+  static void onReading() {
+    final Usage usage = CcquotaTracker.getCached();
+    if (usage != null) {
+      updateStatus(usage);
     }
   }
 
@@ -100,11 +97,8 @@ public final class ClaudeUsageMonitor {
   private static void tick() {
     try {
       final boolean queuePending = !PENDING.isEmpty();
-      final boolean statusStale =
-          System.currentTimeMillis() - lastStatusUpdate >= PERIODIC_REFRESH_MS;
-      if (!queuePending && !statusStale) {
-        return;      }
-      final Usage usage = applyUsage(CcquotaTracker.fetch());
+      final Usage usage = CcquotaTracker.refresh(IDLE_REFRESH_MS);
+      applyUsage(usage);
       if (queuePending && (usage == null || !usage.hasHeadroom())) {
         logger.info("[USAGE] {} retr(ies) waiting - session {}%",
             PENDING.size(), usage != null ? usage.sessionPercent() : -1);
@@ -115,15 +109,13 @@ public final class ClaudeUsageMonitor {
   }
 
   /** Updates the status from a reading and drains retries if usage has headroom. */
-  private static Usage applyUsage(final Usage usage) {
+  private static void applyUsage(final Usage usage) {
     if (usage != null) {
       updateStatus(usage);
-      lastStatusUpdate = System.currentTimeMillis();
       if (!PENDING.isEmpty() && usage.hasHeadroom()) {
         drainQueue();
       }
     }
-    return usage;
   }
 
   /** Runs each currently-pending retry once; ones that fail again re-enqueue themselves. */
@@ -143,25 +135,12 @@ public final class ClaudeUsageMonitor {
     }
   }
 
-  
-  private static void logSessionDelta(final int before, final Usage after) {
-    if (after == null || after.sessionPercent() < 0) {
-      return;    }
-    final int afterPct = after.sessionPercent();
-    if (before < 0) {
-      logger.info("[text kept private]", afterPct);
-      return;
-    }
-    logger.info("[USAGE] claude call session% delta: {}% -> {}% ({}{}%)",
-        before, afterPct, afterPct - before >= 0 ? "+" : "", afterPct - before);
-  }
-
   private static void updateStatus(final Usage usage) {
     if (jda == null) {
       return;
     }
     try {
-      final String reset = usage.sessionReset().replaceAll("\\s*\\(.*\\)", "").trim();
+      final String reset = usage.sessionReset();
       final StringBuilder status = new StringBuilder();
       status.append("Session ").append(usage.sessionPercent()).append('%');
       if (!reset.isEmpty()) {

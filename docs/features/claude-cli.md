@@ -16,6 +16,8 @@ usage is exhausted. It also covers the long-lived OAuth credential the CLI runs 
 |---|---|
 | `src/main/java/com/projects/ai/ClaudeCliRunner.java` | All one-shot CLI paths: command builder, locks, process lifecycle, output parsing, the chat `SYSTEM_PROMPT`, coding prompt/tools, persona one-shot, `stopAllRunning`, arg-size logging |
 | `src/main/java/com/projects/ai/ClaudeSessionLimitManager.java` | Parses CLI stderr for "usage limit" / "Session limit resets" lines, sets Discord custom status, exposes `wasLimitedRecently()` |
+| `src/main/java/com/projects/ai/ClaudeUsageMonitor.java` | Shows each new usage reading in the status text + ONLINE/DND; 120 s tick holds the deferred-reply retry queue |
+| `src/main/java/com/projects/ai/CcquotaTracker.java` | Reads session/weekly usage from the CLI's `rate_limit_event` stream lines; one tiny haiku probe when there is no recent reading |
 | `src/main/java/com/projects/ai/ClaudeCallLog.java` | ThreadLocal call attribution (`mark` by callers, `emit` by runner) -> `[CLAUDE-CALL]` audit log line |
 | `src/main/java/com/projects/ai/FallbackGif.java` | The "Claude failed" response: a `send_gif` CMD carrying `"fallback":true`; `isFallback()` is how callers detect a failed CLI call |
 | `src/main/java/com/projects/ai/UserTokenStore.java` | `logs/user_tokens.json` per-user tokens/cost totals; written by coding usage only |
@@ -40,6 +42,8 @@ Public API of `ClaudeCliRunner` and the callers that use it (callers' internals 
 | `runWaiting(...)` 5-arg `:448`, 6-arg `:457` | Nightly compaction `NightlyCompactionScheduler.java:229` (sonnet, `Read,Write,Edit,Glob,Grep`, 300 s); persona mood `PersonaMood.java:113` (sonnet, `Read,Grep,Glob`, 300 s); persona refine `PersonaRefine.java:80` (opus, `Read,Grep,Glob,Edit`, 900 s); persona avatar `PersonaRefine.java:155` (sonnet, `...,Bash`, 600 s); League analysis `LeagueAnalyzer.java:165,207` (opus, tools null, 180 s); daily message `DailyMessageScheduler.java:331` (disabled, `Bot.java:95-96`) |
 | `runAsPersona(persona, prompt, model)` `:1484` | Persona death eulogy `PersonaEulogy.java:108` (model `opus-medium`) |
 | `stopAllRunning()` `:112` | `re` text command -> `MessageListener.java:328` -> `handleStopClaudes` `:494-507` (gated by `canRebuild`: opus guild or `canCode`) |
+| `runUnderCliLock(timeout, task)` `:159` | `CcquotaTracker.refresh` |
+| `FLAIR_OVERRIDE_PROMPT` `:1289` | Passed as `systemPromptOverride` by `MessageListener.java:1327` when `flair ` prefix + `canCode` (`:1069-1073`) |
 | `runCodingTurn`, `runWithTracking`, `runWithTrackingOverride` | **No callers** (dead) |
 
 Other entry points:
@@ -47,6 +51,7 @@ Other entry points:
 - `ClaudeUsageMonitor.enqueueRetry` from `MessageListener.java:1657` (`queueMentionForRetry`), `:1712`, `:1772`; `ClaudeUsageMonitor.cancel` from `ReactionListener.java:105` (queue emoji removed).
 - `CcquotaTracker.getCached()` read by `MessageListener.java:1637` (`deferMentionIfUsageMaxed`) and `:1708`.
 - `ClaudeSessionLimitManager.wasLimitedRecently()/getLastSessionLimit()` read by `MessageListener.java:1335-1337`.
+- `AiConfig` gates read by: `MessageListener` (`canRebuild` `:510-513`, flair `:1070`, opus guild `:1076,1755`, tools `:1264,1733`), `CommandListener.java:554,559`, `ReactionListener.java:254`, `BotChainStore.java:250` (`canUseShell` of the human sponsor), `ChatRebuildTrigger.java:64` (`canCode`), `DiscordCommandExecutor.java:252-267` (coding-session flag, `canCode`), `RivalsMatchTracker.java:501,528` and `ApexSessionManager.java:510` (`isFullToolsUser` as a crew list).
 
 ## 4. Paths
 
@@ -81,6 +86,7 @@ When `allowedTools == null` no `--tools` is emitted and, with `--dangerously-ski
 9. Non-zero exit -> `ChatTurn(resume, FallbackGif.command())` (`:648-651`). stdout is discarded on this path.
 10. Parse: first `{` in stdout onward as JSON (`:654-661`). No `{` -> returns raw stdout or "No response.". `session_id` (fallback: the resume id) and `result` (fallback ""). `PersonaStore.bind(sessionId, persona)`, `TokenStatsFooter.record(sessionId, env)` (`:667-668`). Empty result -> "No response.".
 11. Any exception (including a JSON parse error) -> `ChatTurn(resume, "Failed to run Claude: " + msg)` (`:671-673`).
+12. Back in `runChatTurn`: release global, release user, `ClaudeCallLog.clear()`.
 
 Callers then detect failure with `FallbackGif.isFallback(text)` and, if `wasLimitedRecently()`, queue the mention (chat-routing.md).
 
@@ -88,10 +94,12 @@ Callers then detect failure with `FallbackGif.isFallback(text)` and, if `wasLimi
 
 - `run` (`:430`): per-user slot (same queueing as 4.2), then `execute`. `runWithTracking`/`runWithTrackingOverride` are identical shapes with no callers.
 - `runWaiting` (`:457`): `SYSTEM_LOCK` (single shared `Semaphore(1)`, `:47`) with the caller's `waitSeconds`; timeout or interrupt -> returns **null** (callers must null-check). Then `execute`.
+- `execute` (`:684`): `GLOBAL_CLI_LOCK.tryAcquire(300 s)`; failures return the same strings as 4.2. Calls `executeInternal`, then releases.
 - `executeInternal` (`:706`): `buildCommand` 4-arg (persona = active rotation persona appended even to custom system prompts like compaction/LeagueAnalyzer), `ClaudeCallLog.emit("execute", ...)`, size log, spawn, stdin pipe, 1200 s timeout -> "Request timed out."; stderr -> `processStderr`; non-zero exit -> `FallbackGif.command()`; else trimmed stdout (plain text, no JSON) or "No response."; exception -> "Failed to run Claude: …".
 
 ### 4.4 Model selection and opus downgrade (`effectiveModel` `:141-152`)
 
+Any requested model whose lowercase contains `opus` becomes `"sonnet"` when `CcquotaTracker.getCached().sessionPercent() >= 70` (`USAGE_DOWNGRADE_THRESHOLD`, `:60`). Reads only the cache (no extra call). Null cache -> no downgrade. Logged `[USAGE] session N% >= 70% - downgrading`. Applied in `buildCommand`, `codingModel()`, and `runCodingTurn`. Weekly % is not considered.
 
 ### 4.5 Tool tiers (`AiConfig.java`)
 
@@ -110,6 +118,7 @@ Callers then detect failure with `FallbackGif.isFallback(text)` and, if `wasLimi
 
 ### 4.7 Persona one-shot (`runAsPersona` `:1484-1551`)
 
+Null persona/prompt -> null. `GLOBAL_CLI_LOCK.tryAcquire(60 s)` (no per-user or system lock). `buildCommand(model, null, null, PERSONA_ONESHOT_PROMPT, null, personaName, false)`: named persona appended, no tools flag (so default tools), no JSON/MCP. Prompt on stdin. 180 s timeout -> null; non-zero exit -> null; stderr is never read. Success -> trimmed stdout or null if empty.
 
 ### 4.8 Coding (`:183-420`)
 
@@ -130,8 +139,15 @@ Run before every spawn in the runner. Sums UTF-8 bytes, itemises args >= 1 KB by
 
 Regexes in order (`:83-113`): `usage limit reached|<epoch>` -> formatted `h:mma z` in America/New_York (format failure -> "soon"); `Session limit resets <h:mm>AM|PM (<tz>)`; generic `limit will reset at|resets <time>`. On match: stores `lastSessionLimit`, `lastLimitCaptureMs`, sets JDA custom status "Session limit resets X" (if `init` ran), returns a FallbackGif command (callers ignore it). `wasLimitedRecently()` = capture within 60 s. Only chat and `executeInternal` feed it.
 
-### 4.13 Usage monitoring (`ClaudeUsageMonitor`, `CcquotaTracker`, `claude-usage.sh`)
+### 4.13 Usage monitoring (`CcquotaTracker`, `ClaudeUsageMonitor`)
 
+- Source: `{"type":"rate_limit_event","rate_limit_info":{...,"unifiedWindows":{"five_hour":{"utilization":0.24,"resetsAt":<epoch s>},"seven_day":{...}}}}`, which the CLI adds to stream-json output on a model response. Works with the setup-token; no interactive login. `unifiedWindows` is not in the SDK types (anthropics/claude-code#91857), so a CLI update could change it.
+- `observe` is called from `ClaudeStreamSession.dispatch` (live chat and coding), `observeLine` from the one-shot chat path. Text/json one-shots (persona, scheduled jobs) emit no event; the next chat turn catches up.
+- `parse`: percent is floored (99.6 -> 99). Top-level `status: rejected` makes the window named by `rateLimitType` 100. A window the event doesn't mention keeps its old value. No numbers at all -> WARN with the raw event.
+- `getCached()` reads a window as 0 % once its `resetsAt` passes. A maxed bot makes no calls, so no event would announce the reset.
+- `refresh(maxAge)`: when the last reading is older, runs `claude --print --model haiku ... "ok"` from the temp dir under the CLI lock (60 s), at most every 5 min. Used by the tick (60 min) and `BackgroundCodeReview` (15 min).
+- `tick` (first at 20 s, then every 120 s): `refresh`, status update, and with headroom `drainQueue` runs each pending retry once; callers re-enqueue themselves on failure. New events update only the status: draining on them would loop, since a failed retry emits an event too.
+- Status: `Session N% · Resets h:mmPM[ · Wk W%]` (weekly at >= 80 %), `DO_NOT_DISTURB` when either is >= 100 else `ONLINE`.
 - `enqueueRetry(key, r)` replaces any entry with the same key (message id); `cancel(key)` removes it.
 
 ### 4.14 Credential renewal (removed)
@@ -146,19 +162,25 @@ Regexes in order (`:83-113`): `usage limit reached|<epoch>` -> formatted `h:mma 
 | `USER_LOCKS` | `:45`, `ConcurrentHashMap<userId, Semaphore(1, fair)>` | Grows forever (one entry per user ever seen) |
 | `SYSTEM_LOCK` | `:47`, `Semaphore(1)` | Serialises all `runWaiting` callers |
 | `ClaudeCallLog.CURRENT` | ThreadLocal | Cleared in each public entry's finally |
+| `CcquotaTracker.latest` | volatile `Reading` | Lost on restart; the first tick (20 s) probes for a new one |
 | `ClaudeUsageMonitor.PENDING` | `ConcurrentLinkedQueue<Pending>` | In-memory only: queued replies are lost on restart (chat-routing has a separate offline-message catch-up) |
 | `ClaudeSessionLimitManager.lastSessionLimit` / `lastLimitCaptureMs` | static (the former not volatile) | Lost on restart |
 | claude session transcripts | CLI's own store under `~/.claude` | Resume ids are kept by ChatSessionStore (chat-routing.md) |
 
 ## 6. Timing & concurrency
 
+- Lock order for user paths: per-user slot (900 s) -> global (300 s). `runWaiting`: SYSTEM (caller's wait) -> global (300 s). `runAsPersona`, `runCodingTurn`: global only (60 s). usage probe: global (60 s).
 - A user's second message waits behind their first (fair per-user semaphore), so worst-case wait before spawn is 900 + 300 s.
+- Process timeouts: chat/execute/coding one-shot 1200 s; persona one-shot 180 s; usage probe 60 s.
 - On timeout only the `claude` process is `destroyForcibly`'d, not its descendants.
+- Usage monitor: tick every 120 s (first at 20 s); idle probe when the reading is over 60 min old.
 - `ClaudeStreamSession` (coding) and `RebuildSummaryReporter` run claude outside the global semaphore.
+- Startup: `ClaudeSessionLimitManager.init` and `ClaudeUsageMonitor.start` run after `jda.awaitReady()` (`Bot.java:84,86`); calls before that skip status updates.
 
 ## 7. External dependencies
 
 - MCP servers (chat only): `node scripts/discord-mcp.js`.
+- Playwright + Chromium (renewal); Discord REST (renewal DMs).
 - Env vars: `CLAUDE_CLI_CONCURRENCY` (4), `CLAUDE_USER_QUEUE_WAIT_SECONDS` (900), `AI_TOOLS_FULL`, `AI_TOOLS_READ`, `AI_TOOLS_NONE` (unused), `AI_OPUS_GUILD`, `AI_CODING_SESSIONS`, `CLAUDE_CODE_OAUTH_TOKEN` (from claude-auth.env), `PROJECT_DIR` (via `AppPaths`), child env `DISCORD_BRIDGE_URL`/`DISCORD_BRIDGE_TOKEN`/`PATH`.
 - `AiConfig` reads env once at class load; editing `.env` needs a JVM restart (`ree` re-sources it, host-rebuild.sh:60-70).
 
@@ -185,6 +207,7 @@ Other must-holds:
 
 Covered: concurrency defaults and queue message; arg-size log levels; `--tools` presence and MCP stripping; opus constant; direct-coding flag and prompt sections; persona/context/anchor single-flag ordering; tool tiers and `builtinTools`.
 
+Gaps: no test for argv ordering vs variadic flags; no test of `effectiveModel` downgrade at 70 %, model suffix parsing (`-think`, `-high`, `xhigh`), or `opus` alias; nothing for `ClaudeSessionLimitManager` regexes, `ClaudeUsageMonitor` queue/drain/status; nothing for timeout/exit-code/JSON-parse branches of `executeChatTurnInternal`; nothing for `stopAllRunning` matching.
 
 ## Persistent chat processes (`ai/ChatStreamPool`, 2026-10-28)
 

@@ -122,7 +122,11 @@ public final class ClaudeCliRunner {
     return info.commandLine().map(line -> line.contains("claude")).orElse(false);
   }
 
-  
+  /**
+   * Conserves the Claude session limit by downgrading opus requests to sonnet once usage is high.
+   * Only models containing "opus" are affected; sonnet/haiku pass through unchanged. Reads the
+   * last usage reading from {@link CcquotaTracker}, which every chat response updates.
+   */
   private static String effectiveModel(final String requestedModel) {
     if (requestedModel == null || !requestedModel.toLowerCase().contains("opus")) {
       return requestedModel;
@@ -136,7 +140,11 @@ public final class ClaudeCliRunner {
     return requestedModel;
   }
 
-  
+  /**
+   * Runs {@code task} while holding the global CLI lock, so external tools that spawn
+   * their own claude process (e.g. the usage probe) don't run concurrently with a bot claude
+   * call and OOM the 1GB box. Returns false if the lock couldn't be acquired in time.
+   */
   public static boolean runUnderCliLock(final long timeoutSeconds, final Runnable task) {
     try {
       if (!GLOBAL_CLI_LOCK.tryAcquire(timeoutSeconds, TimeUnit.SECONDS)) {
@@ -342,7 +350,6 @@ public final class ClaudeCliRunner {
       logger.error("[CODING] Coding turn failed", e);
       return null;
     } finally {
-      ClaudeUsageMonitor.notifyClaudeUsed();
       GLOBAL_CLI_LOCK.release();
       ClaudeCallLog.clear();
     }
@@ -494,7 +501,11 @@ public final class ClaudeCliRunner {
     }
   }
 
-  
+  /**
+   * Like run(), but reserved for the per-user request path. Token/usage tracking is handled by
+   * {@link ClaudeUsageMonitor} (real session% from the CLI's rate_limit_event) rather than
+   * the old, dead ccusage token diff.
+   */
   public static String runWithTracking(final String message, final String model,
       final String allowedTools, final String conversationContext, final String userId) {
     final Semaphore lock = lockFor(userId);
@@ -891,10 +902,8 @@ public final class ClaudeCliRunner {
                 "Cannot check the code tree right now, so no edit turn. Try again in a bit.");
           }
         }
-        final ChatTurn turn = gatedChatTurn(message, model, allowedTools,
+        return gatedChatTurn(message, model, allowedTools,
             conversationContext, systemPromptOverride, resumeSessionId, userId, channelId, guildId);
-        ClaudeUsageMonitor.notifyClaudeUsed();
-        return turn;
       } finally {
         try {
           if (editBase != null) {
@@ -1085,6 +1094,7 @@ public final class ClaudeCliRunner {
           while ((line = reader.readLine()) != null) {
             TaskStatus.progress(statusKey, line);
             compaction.observe(line);
+            CcquotaTracker.observeLine(line);
             if (!stdout.isEmpty()) stdout.append("\n");
             stdout.append(line);
           }
@@ -1184,10 +1194,7 @@ public final class ClaudeCliRunner {
       return "Interrupted waiting for CLI slot.";
     }
     try {
-      final String result =
-          executeInternal(message, model, allowedTools, conversationContext, systemPromptOverride);
-      ClaudeUsageMonitor.notifyClaudeUsed();
-      return result;
+      return executeInternal(message, model, allowedTools, conversationContext, systemPromptOverride);
     } finally {
       GLOBAL_CLI_LOCK.release();
     }
@@ -1302,7 +1309,8 @@ public final class ClaudeCliRunner {
    * Linux caps a single argv entry at MAX_ARG_STRLEN (32 pages = 131072 bytes), independent of the
    * ~2MB total ARG_MAX. Passing one arg over this fails exec with errno 7 ("Argument list too long").
    */
-  private static final int MAX_ARG_BYTES = 128 * 1024;  /** Start warning once any single arg passes this share of the hard limit, before it actually breaks. */
+  private static final int MAX_ARG_BYTES = 128 * 1024; // 131072
+  /** Start warning once any single arg passes this share of the hard limit, before it actually breaks. */
   private static final int ARG_WARN_BYTES = 100 * 1024;
 
   /**
@@ -1320,7 +1328,8 @@ public final class ClaudeCliRunner {
     for (int i = 0; i < command.size(); i++) {
       final int bytes = command.get(i).getBytes(StandardCharsets.UTF_8).length;
       total += bytes;
-      if (bytes >= 1024) {        final String owner = (i > 0 && command.get(i - 1).startsWith("--")) ? command.get(i - 1) : "arg" + i;
+      if (bytes >= 1024) { // only itemize the heavy value args (system prompts / context)
+        final String owner = (i > 0 && command.get(i - 1).startsWith("--")) ? command.get(i - 1) : "arg" + i;
         if (heavy.length() > 0) heavy.append(", ");
         heavy.append(owner).append('=').append(bytes);
         if (bytes > maxBytes) { maxBytes = bytes; maxWhat = owner; }
@@ -1868,7 +1877,6 @@ public final class ClaudeCliRunner {
         return null;
       }
       final String text = stdout.toString().trim();
-      ClaudeUsageMonitor.notifyClaudeUsed();
       return text.isEmpty() ? null : text;
     } catch (final Exception e) {
       logger.error("[PERSONA] one-shot for {} failed", personaName, e);

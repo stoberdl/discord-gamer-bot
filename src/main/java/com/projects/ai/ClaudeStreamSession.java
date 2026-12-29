@@ -404,7 +404,8 @@ public final class ClaudeStreamSession implements AutoCloseable {
         try {
           e = JsonParser.parseString(line).getAsJsonObject();
         } catch (final RuntimeException ex) {
-          continue;        }
+          continue; // non-JSON noise on stdout is not fatal
+        }
         try {
           dispatch(e);
         } catch (final RuntimeException ex) {
@@ -429,10 +430,12 @@ public final class ClaudeStreamSession implements AutoCloseable {
   }
 
   private void dispatch(final JsonObject e) {
+    CcquotaTracker.observe(e); // before the listener check: usage counts between turns too
     // Snapshot it: a turn can end (and the next begin) while events are in flight.
     final Listener l = this.listener;
     if (l == null) {
-      return;    }
+      return; // between turns - nothing is listening, and that is fine
+    }
     switch (str(e, "type")) {
       case "system" -> {
         final String sub = str(e, "subtype");
@@ -473,7 +476,7 @@ public final class ClaudeStreamSession implements AutoCloseable {
               toolsInFlight.incrementAndGet();
               l.onToolUse(name, in);
             }
-            default -> {  }
+            default -> { /* thinking blocks carry no text - only the signature */ }
           }
         }
       }
@@ -503,7 +506,7 @@ public final class ClaudeStreamSession implements AutoCloseable {
             e.has("total_cost_usd") && !e.get("total_cost_usd").isJsonNull()
                 ? e.get("total_cost_usd").getAsDouble() : null);
       }
-      default -> {  }
+      default -> { /* control_response, etc - nothing to render */ }
     }
   }
 
