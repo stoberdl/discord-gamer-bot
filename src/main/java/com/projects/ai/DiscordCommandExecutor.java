@@ -247,6 +247,7 @@ public final class DiscordCommandExecutor {
 
           // === REMINDERS ===
           case "set_reminder" -> resultText = executeSetReminder(cmd, channelId);
+          case "cancel_reminder" -> resultText = executeCancelReminder(cmd);
 
           // === READY CHECKS ===
           case "set_ready_check" -> resultText = executeSetReadyCheck(jda, channelId, cmd,
@@ -1885,6 +1886,16 @@ public final class DiscordCommandExecutor {
     }
   }
 
+  static String executeCancelReminder(final JsonObject cmd) {
+    try {
+      return cmd.has("id")
+          ? ReminderScheduler.cancel(cmd.get("id").getAsLong())
+          : "[cancel_reminder: missing required field: id]";
+    } catch (final RuntimeException e) {
+      return "[cancel_reminder failed: " + e.getMessage() + "]";
+    }
+  }
+
   // ========== READY CHECKS ==========
 
   /**
@@ -2122,7 +2133,8 @@ public final class DiscordCommandExecutor {
   private static OffsetDateTime resolveReadyCheckTime(final JsonObject cmd, final String userId) {
     final String time = cmd.get("time").getAsString().trim();
     try {
-      return OffsetDateTime.parse(time);    } catch (final DateTimeParseException ignored) {
+      return OffsetDateTime.parse(time); // ISO 8601 with offset
+    } catch (final DateTimeParseException ignored) {
       ZoneId zone = cmd.has("timezone")
           ? ReadyCheckIntentDetector.resolveTimezone(cmd.get("timezone").getAsString()) : null;
       if (zone == null) {

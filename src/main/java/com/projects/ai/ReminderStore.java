@@ -107,6 +107,35 @@ public final class ReminderStore {
     return reminders;
   }
 
+  /**
+   * Marks a still-pending reminder as fired so it never sends.
+   *
+   * @return true if a pending row was changed, false if there was none, null on a database error
+   */
+  public static Boolean cancel(final long id) {
+    final JsonObject body = new JsonObject();
+    body.addProperty("fired", true);
+
+    final Request req = new Request.Builder()
+        .url(SUPABASE_URL + "/rest/v1/reminders?id=eq." + id + "&fired=eq.false")
+        .header("apikey", SUPABASE_KEY)
+        .header("Authorization", "Bearer " + SUPABASE_KEY)
+        .header("Prefer", "return=representation")
+        .patch(RequestBody.create(gson.toJson(body), JSON))
+        .build();
+
+    try (Response resp = client.newCall(req).execute()) {
+      if (resp.isSuccessful() && resp.body() != null) {
+        final JsonArray arr = gson.fromJson(resp.body().string(), JsonArray.class);
+        return arr != null && arr.size() > 0;
+      }
+      logger.warn("cancel reminder id={} got status {}", id, resp.code());
+    } catch (final Exception e) {
+      logger.error("Failed to cancel reminder id={}", id, e);
+    }
+    return null;
+  }
+
   /** Marks a reminder as fired so it won't be re-loaded on restart. */
   public static void markFired(final long id) {
     final JsonObject body = new JsonObject();

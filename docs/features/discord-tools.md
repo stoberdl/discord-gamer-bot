@@ -20,8 +20,10 @@ live and reads the result back.
 | `src/main/java/com/projects/ai/ChannelRenameQueue.java` | Rate-limited, deduplicating rename queue used by `rename_channel`/`rename_voice_channel`, plus `!rename-channels` verification. |
 | `src/main/java/com/projects/ai/ServerIconPicker.java` | `propose_server_icons`: posts candidate embeds with `srvicon:` buttons. A click sets the icon (gated on MANAGE_SERVER). |
 | `src/main/java/com/projects/ai/DmReplyStore.java` | Persists where a `dm_user` DM came from, so the recipient's DM reply gets forwarded back (`data/dm_reply_origins.json`). |
+| `src/main/java/com/projects/ai/FlairWordList.java` | `flair_*` actions plus the `flair` substitution applied to every executor output (Supabase-backed). |
 | `scripts/discord` | Bash/Python helper that Claude's Bash tool calls. Turns subcommands into bridge JSON and POSTs them with `X-Bridge-Token`. |
 | `scripts/discord-mcp.js` | Dependency-free stdio MCP server exposing one tool, `discord`, with a whitelist of read subs plus `ens`. Lets non-Bash users reach the bridge. |
+| `mcp.json` | Registers the `discord` MCP server (`node /home/bot/Gamer-Bot/scripts/discord-mcp.js`, line 7-10). |
 | `src/main/java/com/projects/ai/ClaudeCliRunner.java` | Issues/revokes the bridge token and injects env + PATH (`:584-597`, `:675`), adds `--mcp-config` (`:1583-1587`), and holds the `SYSTEM_PROMPT` action catalog the model sees (`:845-1250`). |
 | `src/main/java/com/projects/botconfig/AiConfig.java` | `canCode` (owner only, `:45-47`), `canUseShell` (`:57-59`), `getChatToolsFlag` (adds `mcp__discord` for every tier, `:118-130`), `areCodingSessionsEnabled` (`:62`). |
 | `src/main/java/com/projects/ai/BotChainStore.java` | `stripCommands` (`:148-150`) removes every `%%CMD` from bot-to-bot turns before execution. |
@@ -71,6 +73,7 @@ internals (`ReadyCheckManager`) are in [ready-check.md](ready-check.md). Reminde
 5. Unknown action: logs WARN and appends `[⚠️ unknown action: X — nothing was executed]` (`:296-300`).
 6. Any exception (bad JSON, missing required field leading to an NPE, JDA error not caught in the handler)
    appends `[⚠️ command failed: <message or class>]` (`:306-313`). Later blocks still run.
+7. After the loop, the tail text is appended, then `FlairWordList.applySubstitution` runs, then
    `suppressUrlEmbeds` (`:316-318`). This wraps bare `https?://` in `<...>` (`:387-390`, regex `:57`).
 8. Returns `Result(text, embeds, imagePaths, gifUrls, codingSessionStarted, rebuildRequested)`
    (`:2740-2746`). **The caller** posts the media. The executor only posts directly for actions
@@ -88,6 +91,7 @@ the reply text is sent.
 - The bot's own Discord permissions are the final gate. JDA throws `InsufficientPermissionException`
   / `HierarchyException`, which surface as `[Failed to ...: msg]` or `[⚠️ command failed: ...]`.
 - Code-level identity gates exist only for `rebuild` and `start_coding_session`
+  (`AiConfig.canCode`, owner id `100000000000000001` and present in `AI_TOOLS_FULL`) and for
   `set_ready_check` (requester must be non-null).
 - On the bridge, `run_command` requires `scope.fullTools`, which is `canCode(userId)`
   (`ClaudeCliRunner.java:587`), so it is **owner only**. Everything after that uses the same member-based gates.
@@ -112,6 +116,7 @@ appended to the reply. Missing required fields marked *req* throw an NPE, which 
 | `rename_channel`, `rename_voice_channel` | name, channel_id (default src ch) | **none** | `ChannelRenameQueue.enqueue`. Async, rate-limited, no status. Missing name is silent. | `:120-126` |
 | `run_slash` | command (`rg`/`usage`), options | none | `BotSlashExecutor.execute` (§4.7). | `:127` |
 | `delete_user_messages` | *user_id*, count (1-50, default 5) | **none** | Scans last 100 msgs in src ch for that author (skipping trigger) and deletes them. `[No messages found from that user]`. | `:130`, `:478-514` |
+| `send_to_channel` | *channel_id*, *message* | **none** | Posts to **any** text channel the bot can see (any guild), embeds suppressed. No flair substitution. | `:131`, `:538-546` |
 | `react` | *emoji*, message_id (default latest) | none | Adds reaction. A custom emoji is detected by `<` or `:`. | `:132`, `:548-568` |
 | `remove_reactions` | message_id, emoji? | **none** | Clears one emoji's reactions or all of them. | `:133`, `:570-595` |
 | `create_thread` | *name*, message_id? | P(CREATE_PUBLIC_THREADS) | Thread on a message or channel. `auto_archive_minutes` (in prompt) is ignored. | `:134`, `:597-620` |
@@ -124,6 +129,7 @@ appended to the reply. Missing required fields marked *req* throw an NPE, which 
 | `delete_channel` | *channel_id* | G, P(MANAGE_CHANNEL) | **Archives**, not deletes: moves a text or voice channel under the first category whose name contains "archive" (case-insensitive), creating `Archive` if none exists. Other channel types → `[Channel type not supported for archiving]`. | `:143`, `:748-785` |
 | `set_channel_topic` | *topic*, channel_id? | P(MANAGE_CHANNEL) | Sets topic on any text channel by id. | `:144`, `:787-802` |
 | `set_slowmode` | *seconds*, channel_id? | P(MANAGE_CHANNEL) | Slowmode. | `:145`, `:804-820` |
+| `set_age_restricted` | *enabled*, channel_id? | P(MANAGE_CHANNEL) | AGE_RESTRICTED flag. | `:146`, `:822-838` |
 | `move_channel` | *channel_id*, *category_id* | G, P(MANAGE_CHANNEL) | Reparents a text or voice channel. | `:147`, `:840-866` |
 | `shuffle_channels` | — | G, P(MANAGE_CHANNEL) | Randomly reorders **all** text channel positions in the guild. Not in the system prompt. | `:148`, `:868-892` |
 | `set_channel_permissions` | *channel_id*, *target_id*, *target_type* (`role`/else member), allow[], deny[] | G, P(MANAGE_CHANNEL), P(MANAGE_PERMISSIONS) | `upsertPermissionOverride`. Unknown perm names are **dropped** with a WARN (`resolvePermission` → null). | `:149`, `:894-948`, `:408-434` |
@@ -157,10 +163,12 @@ appended to the reply. Missing required fields marked *req* throw an NPE, which 
 | `list_invites` | — | G, P(MANAGE_SERVER) | Markdown list into the reply. | `:201`, `:1687-1709` |
 | `delete_invite` | *invite_code* | P(MANAGE_SERVER) | `Invite.resolve(...).delete()`. Works on any resolvable invite (the bot's own perms apply). | `:202`, `:1711-1724` |
 | `set_reminder` | *user_id*, *message*, *trigger_time* (ISO w/ offset) | **none** | **Always** delivered as a DM to `user_id` (`ReminderScheduler.dmTarget`). `channel_id`/`dm` are ignored. Returns `reminder saved (id=N)` (no brackets) into the reply. | `:205`, `:1835-1857` |
+| `cancel_reminder` | *id* | **none** | Cancels a pending reminder in memory and in Supabase. | `executeCancelReminder` |
 | `set_ready_check` | time?, message?, channel_id?, role_id?, timezone? | requester **must be non-null** (no Discord perm) | §4.8. | `:208`, `:1861-1961` |
 | `add_to_ready_check` | *user_id* (non-digits stripped), id?, channel_id? | **none** | `addUserToReadyCheck` plus embed refresh. Returns `[added user …]` or `[… already in …]`. | `:210`, `:2034-2056` |
 | `set_persona` | name, pin? | **none** (global 10-min cooldown in `PersonaRotation`) | §4.10. | `:213`, `:1738-1781` |
 | `list_personas` | — | none | `[personas (N): slug (Name), … \| active: slug]`. | `:214`, `:1784-1795` |
+| `flair_add_word` / `flair_remove_word` / `flair_list_words` | word | **none** | Mutates the Supabase-backed list (max 100, case-insensitive dedupe). | `:217-219`, `:1799-1822` |
 | `token_footer` | enabled? | **none** | No `enabled` → reports state. Otherwise `TokenStatsFooter.setEnabled` → `data/token_footer.json`. | `:222`, `:1824-1831` |
 | `get_avatar` | *user_id* (or `"self"`), size 512/1024 | none | Resolves the avatar URL and downloads it into `imagePaths`. Not in the system prompt. | `:225-236`, `:2679-2697` |
 | `get_presence` | *user_id* | G | `[presence for X: status=…; playing=… (state)]` from the member cache. | `:239`, `:2714-2738` |
@@ -336,6 +344,7 @@ A failure posts a follow-up message.
 | Bridge port | ephemeral, `baseUrl` volatile | — | new port every start |
 | Rename queue | `pendingRenames` (LinkedHashMap, guarded by `synchronized`), `lastRenameTime`/`batchExpected` (CHM) | as noted | lost: pending renames and the verification are dropped |
 | DM reply origins | `data/dm_reply_origins.json` (`DmReplyStore`, pretty JSON `{userId:{channelId,messageId}}`) | `synchronized` statics, full read-modify-write each call | survives. Consumed by `MessageListener.handleDmReply` (`:134-153`) |
+| Flair words | Supabase via `SupabasePersistence` and an in-memory `CopyOnWriteArrayList` | COW | reloaded on startup (`Bot.java:88`) |
 | Token footer flag | `data/token_footer.json` `{"enabled":bool}` | `synchronized` | survives |
 | Reminders | `ReminderStore` (see schedulers.md) | — | survives (replayed) |
 | Event auto-start | `ReadyCheckScheduler` executor task | — | **lost** |
@@ -362,8 +371,10 @@ A failure posts a follow-up message.
 - Discord via JDA: every action depends on the **bot's** guild permissions and role hierarchy.
 - `node` plus `scripts/render-card.js` (Puppeteer/Chromium) for `send_card`. Env `CARD_SCRIPT_PATH` overrides the path.
 - Arbitrary image hosts (download UA dance, §4.5).
+- Supabase (flair words), Riot/Enshrouded host API (through the game tools).
 - Env: `DISCORD_BRIDGE_URL`, `DISCORD_BRIDGE_TOKEN` (set per turn), `AI_TOOLS_FULL` (`canCode`/`canUseShell`),
   `AI_CODING_SESSIONS` (start_coding_session), `CARD_SCRIPT_PATH`.
+- Config file `mcp.json` (absolute path `/home/bot/Gamer-Bot/scripts/discord-mcp.js`).
 - `python3` is needed by `scripts/discord`.
 
 ## 8. Invariants & gotchas
@@ -378,6 +389,7 @@ A failure posts a follow-up message.
 - Role "all"/"full" grants only what the bot itself holds, and position is clamped below the bot (pinned request above, §4.4).
 - Enshrouded control is open to every scope on purpose (`DiscordBridge.java:139-142`, `discord-mcp.js:11-13`), and the `[BRIDGE]` log line is the audit trail.
 - `RENDER_TIMEOUT_SECONDS` (120) must stay above render-card's 100s hard timeout. `LetterboxdTracker.java:91` says to keep its own value equal to this one.
+- The executor resolves `guild` from the **source** channel. A `channel_id` that points at another guild's channel works for jda-based actions (topic/slowmode/age_restricted/invite/webhook/send_to_channel), and the perm check is against the requester's perms in the *source* guild.
 - `edit_message`, `react`, `remove_reactions`, `get_reactions`, `send_poll` and pin/delete all act only in the source channel (the scope channel on the bridge).
 
 ## 9. Tests
@@ -396,9 +408,11 @@ Live counts: every ⭐ add or remove on an already-posted message re-reads the o
 One-time board repost (`Starboard.repostAll`, flag `reposted2` in `data/starboard.json`): on boot
 it deletes every bot post in the board (old headers, forwards, in-place repainted cards), reads
 each post's jump link (`boardTarget`: content text, else the card's author url), and resends every
+original as a fresh card oldest first. owner asked for this at 15:57 after the in-place repaint
 came out bugged. The first run (flag `reposted`) wiped 7 and matched 0 back, so the originals now
 come from the saved `forwarded` id list, each found by trying its known channel then every text
 channel (`findMessage`). Clear `reposted2` to run it again.
+Requested by owner, 2026-10-26.
 
 
 ## Channel name lookups and the Halloween theme
@@ -422,6 +436,7 @@ category and channel, re-checked each name, retried misses once and reported to 
   `sendChunked` and `send_to_channel` record into it.
 - **`send_to_channel`** now takes `message` (or `text`), optional `channel_id` (default: this channel),
   `reply_to` (any message id), `file_path` (owner only). Non-owners get `PostGuard.SAFE_MENTIONS`
+  (no @everyone/@here/roles). Flair substitution + URL embed suppression applied. The sent id goes
   into `Result.postedIds`.
 - **`delete_message`** now requires `message_id` and is ledger-gated; `react`/`edit_message` accept
   `channel_id` and are gated too. Channel lookups use `MsgChannels.messageChannel` (threads + DMs).

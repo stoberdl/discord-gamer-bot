@@ -65,6 +65,7 @@ and `:533-655` (`!rename-channels`), `DCE:120-126` (`rename_channel`/`rename_voi
 | Schedule: startup scan 3 s after start | `StartupMessageQueue.java:61-74` |
 | Schedule: rename drain every 30 s (first at +30 s) | `ChannelRenameQueue.java:41-45` |
 | Schedule: rename verification `5*N + 5` min after `!rename-channels` | `MessageListener:642-643` → `ChannelRenameQueue.java:75-130` |
+| Text: `!daily-test` (author id `100000000000000001` only) → `triggerNow` | `MessageListener:338-344` |
 | AI CMD: `set_reminder` | `DCE:205` → `:1835-1857` |
 | AI CMD: `set_ready_check` with `role_id`/saved role **and** `time` → role-ping reminder | `DCE:1948-1960` |
 | AI CMD: `rename_channel` / `rename_voice_channel` → `enqueue` | `DCE:120-126` |
@@ -80,6 +81,7 @@ and `:533-655` (`!rename-channels`), `DCE:120-126` (`rename_channel`/`rename_voi
    the time until today 23:59:00 ET, or tomorrow's if 23:59 has already passed.
 2. It writes `Scheduler started - next run in Xh Ym` to the debug log and posts
    `:clock1130: Nightly compaction scheduled - next run in ...` to #tasks (`STATUS_CHANNEL_ID
+   1424909087539200010`, `:49`). It posts this **on every startup** (`:76-77`).
 3. `scheduleAtFixedRate(() -> Thread.startVirtualThread(runCompactionForToday), delay, 86400 s)`
    (`:79-84`). Each run is handed to its own virtual thread, so the single scheduler thread
    never blocks.
@@ -134,6 +136,7 @@ Today is never caught up. A missed "today" is left to the 23:59 run.
   `scheduleAtFixedRate` at the next 11:00 ET with a 24 h period (`:244-252`, `:271-278`). The
   class javadoc says "10 AM" (`:23`), but the code uses 11.
 - `triggerNow` (`:256-269`) runs `runDailyMessage` on a virtual thread. `MessageListener:339-344`
+  gates it to author `100000000000000001` and replies `daily message triggered ✅` immediately,
   whatever the outcome.
 - `debugLog` (`:283-293`) appends to the relative path `logs/daily_debug.log` and mirrors to
   `logger.info("DAILY-DEBUG: ...")`. The flag files use relative `logs/` too (`:295-305`).
@@ -310,6 +313,7 @@ It is stateless: the URL is read back from the clicked message, so proposals sur
 
 Paths: compaction and the heartbeat use `AppPaths.PROJECT_DIR` (env `PROJECT_DIR`, else
 `user.dir`). The daily message (`logs/...`) uses a **relative**
+path and depends on the CWD. `gamer-bot.service` sets `WorkingDirectory=/home/bot/Gamer-Bot`, so
 it resolves to the same place today.
 
 ## 6. Timing & concurrency

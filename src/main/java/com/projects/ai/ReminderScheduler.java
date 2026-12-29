@@ -4,8 +4,12 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
@@ -34,6 +38,11 @@ public final class ReminderScheduler {
         return t;
       });
 
+  /** Booked but not yet fired reminders by id, so {@link #cancel} can stop one. */
+  private static final Map<Long, ScheduledFuture<?>> pendingFires = new ConcurrentHashMap<>();
+
+  static final Set<Long> CANCELLED_ON_START = Set.of(58L, 59L);
+
   private static JDA jda;
 
   private ReminderScheduler() {}
@@ -44,6 +53,10 @@ public final class ReminderScheduler {
     final List<ReminderStore.Reminder> pending = ReminderStore.loadPending();
     logger.info("Loaded {} pending reminder(s) from database", pending.size());
     for (final ReminderStore.Reminder r : pending) {
+      if (CANCELLED_ON_START.contains(r.id())) {
+        logger.info("Reminder id={}: {}", r.id(), cancel(r.id()));
+        continue;
+      }
       scheduleReminder(r.id(), r.channelId(), r.message(), r.triggerTime());
     }
   }
@@ -61,6 +74,36 @@ public final class ReminderScheduler {
     }
     scheduleReminder(id, channelId, message, triggerTime);
     return "reminder saved (id=" + id + ")";
+  }
+
+  /**
+   * Cancels a reminder that has not fired yet, in memory and in Supabase.
+   *
+   * @return human-readable result; only says cancelled when the stored row was changed
+   */
+  public static String cancel(final long id) {
+    stopPending(id);
+    final Boolean cancelled = ReminderStore.cancel(id);
+    if (cancelled == null) {
+      return "[cancel_reminder: database error, id=" + id + " may come back after a restart]";
+    }
+    return cancelled
+        ? "reminder cancelled (id=" + id + ")"
+        : "[cancel_reminder: no pending reminder with id=" + id + "]";
+  }
+
+  /** Books {@code fire} under {@code id} so {@link #stopPending} can stop it. */
+  static void book(final long id, final Runnable fire, final long delaySeconds) {
+    pendingFires.put(id, scheduler.schedule(() -> {
+      pendingFires.remove(id);
+      fire.run();
+    }, delaySeconds, TimeUnit.SECONDS));
+  }
+
+  /** Stops a booked reminder. False when none is booked under that id. */
+  static boolean stopPending(final long id) {
+    final ScheduledFuture<?> future = pendingFires.remove(id);
+    return future != null && future.cancel(false);
   }
 
   private static void scheduleReminder(final long id, final String channelId,
@@ -81,7 +124,7 @@ public final class ReminderScheduler {
       return;
     }
 
-    scheduler.schedule(() -> fireReminder(id, channelId, message), delaySeconds, TimeUnit.SECONDS);
+    book(id, () -> fireReminder(id, channelId, message), delaySeconds);
     logger.info("Scheduled reminder id={} to fire in {}s (at {})", id, delaySeconds, triggerTime);
   }
 
