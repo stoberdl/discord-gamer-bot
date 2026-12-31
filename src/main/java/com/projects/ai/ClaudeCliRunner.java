@@ -582,7 +582,9 @@ public final class ClaudeCliRunner {
         "/" + PROJECT_DIR + "/CLAUDE.md", "/" + PROJECT_DIR + "/.env*",
         "/" + home + "/.claude/**", "/" + home + "/.claude.json*", "/" + home + "/.gamer-bot/**",
         "/" + home + "/.ssh/**", "/" + home + "/.config/**", "/" + home + "/.bashrc",
-        "/" + home + "/.profile", "/" + home + "/.local/**"};
+        "/" + home + "/.profile", "/" + home + "/.local/**",
+        "/" + home + "/.*", "/" + PROJECT_DIR + "/.*", "/" + PROJECT_DIR + "/.claude/**",
+        "/" + PROJECT_DIR + "/CLAUDE.local.md"};
     final StringBuilder deny = new StringBuilder();
     for (final String p : fenced) {
       for (final String tool : new String[] {"Edit", "Write"}) {
@@ -683,6 +685,8 @@ public final class ClaudeCliRunner {
     } catch (final java.io.IOException | RuntimeException e) {
       logger.warn("Could not list {} for the contributor fence: {}", home, e.toString());
     }
+    fenced.add("/" + home + "/.*");
+    fenced.add("/" + PROJECT_DIR + "/.*");
     for (final String p : fenced) {
       for (final String tool : new String[] {"Edit", "Write"}) {
         deny.add(tool + "(" + p + ")");

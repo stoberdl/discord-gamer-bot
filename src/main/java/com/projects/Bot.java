@@ -63,6 +63,7 @@ public final class Bot {
               .enableCache(CacheFlag.MEMBER_OVERRIDES, CacheFlag.ACTIVITY, CacheFlag.ONLINE_STATUS, CacheFlag.EMOJI,
                   CacheFlag.SCHEDULED_EVENTS)
               .setMemberCachePolicy(MemberCachePolicy.ALL)
+              .setEventManager(new com.projects.botconfig.HomeGate())
               .addEventListeners(new CommandListener())
               .addEventListeners(new MessageListener())
               .addEventListeners(new ModalListener())
