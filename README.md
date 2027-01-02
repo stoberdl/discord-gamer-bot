@@ -1,6 +1,6 @@
 # Gamer Bot
 
-A Discord bot for a group of friends who play games together, built with Claude and with Claude inside it. It started in July 2025 as a small ready-check bot and grew from there.
+A Discord bot for a group of friends who play games together, with Claude inside it. It started in July 2025 as a small ready-check bot and grew from there.
 
 ## What it does
 
